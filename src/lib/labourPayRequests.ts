@@ -30,6 +30,9 @@ export type RequestLine = {
   verified: boolean; held: boolean; expense_codes: string | null
   /** Piece or fixed-price work, in words ("150 m² putty work"); days count day work only (535). */
   piece_work?: string | null
+  /** Overtime inside gross (550): hours and what they pay. */
+  overtime_hours?: number | null
+  overtime_amount?: number | null
 }
 
 export type RequestRow = {
