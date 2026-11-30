@@ -323,6 +323,9 @@ function Line({ id, l, editable, sharedWith, onChange }: { id: string; l: Reques
         </div>
         <div className="text-right">
           <p className="text-sm font-semibold">{fmtMoney(l.net)}</p>
+          {Number(l.overtime_amount) > 0 && (
+            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">incl. overtime {Number(l.overtime_hours) > 0 ? `${Number(l.overtime_hours).toLocaleString('en-US', { maximumFractionDigits: 2 })} h · ` : ''}{fmtMoney(Number(l.overtime_amount))}</p>
+          )}
           {Number(l.deduction) > 0 && <p className="text-[11px] text-slate-500">{fmtMoney(l.gross)} − {fmtMoney(l.deduction)} advance</p>}
           {editable && !open && <button onClick={() => setOpen(true)} className="text-[11px] font-medium text-brand">Deduct an advance</button>}
         </div>
