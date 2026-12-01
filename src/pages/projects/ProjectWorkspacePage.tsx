@@ -1073,7 +1073,7 @@ export default function ProjectWorkspacePage() {
 
             <BudgetGroupBar title="Budget vs actual by cost group" groups={groups} />
             <AwaitingDeliveryCard projectId={id!} />
-            <ProjectLedgerCard projectId={id!} />
+            <ProjectLedgerCard projectId={id!} projectName={project.project_name} />
             {canManageBudget && (
               <div className="flex flex-wrap items-center gap-2">
                 {!isLocked && (

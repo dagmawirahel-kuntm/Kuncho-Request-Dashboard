@@ -1,10 +1,11 @@
--- 552: What makes up one ledger line of a project's P&L.
+-- 552: What makes up a project's P&L from the ledger, and how it moved.
 --
 -- The project's Budget tab shows its P&L from the ledger (526) by account.
--- This lists, for one project and one account, every document that booked
--- to it — a GRN, an expense, an invoice, petty cash — with its net amount
--- (postings and their later changes netted, so a reversed and re-posted
--- bill shows once), and the items behind it:
+--
+-- project_pl_account_detail(project, account) lists every document that
+-- booked to an account for the project — a GRN, an expense, an invoice,
+-- petty cash — with its net amount (postings and their later changes netted,
+-- so a reversed and re-posted bill shows once), and the items behind it:
 --
 --   • a GRN: the items received under this account, from grn_line_postings
 --     (521). ledger_sync keeps one line per account, so several items on one
@@ -14,26 +15,51 @@
 --   • an expense raised from a PO: the PO's items for this project.
 --   • anything else: its own description.
 --
--- Runs as the caller, so the same rows are visible as on the card itself.
+-- With no account it lists every account's documents, for the export.
+--
+-- It runs as its owner: read as the signed-in user, row-level security on
+-- every GRN, order and bundle row (and inside each grn_line_postings call)
+-- took 2.8 s for one account and 46 s for a whole project, past the API's
+-- 8 s limit (the same problem 553 fixes for Item Ledgers). Who may read it
+-- is checked once instead: the roles that see a project's costs, and a
+-- project's own manager.
+--
+-- project_pl_by_month(project): invoiced and cost booked per month, for the
+-- card's chart. Journal lines are readable by everyone signed in (as the
+-- card itself), so this one runs as the caller.
 
 SET search_path TO public;
 
-CREATE OR REPLACE FUNCTION public.project_pl_account_detail(p_project uuid, p_account uuid)
-RETURNS TABLE (source_table text, source_id uuid, doc_date date, kind text,
+CREATE OR REPLACE FUNCTION public.can_see_project_costs(p_project uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public AS $f$
+  SELECT COALESCE(get_user_role()::text IN ('admin', 'executive', 'finance', 'procurement_officer', 'project_manager'), false)
+      OR is_ops_manager()
+      OR p_project IN (SELECT my_managed_project_ids());
+$f$;
+
+DROP FUNCTION IF EXISTS public.project_pl_account_detail(uuid, uuid);
+
+CREATE FUNCTION public.project_pl_account_detail(p_project uuid, p_account uuid DEFAULT NULL)
+RETURNS TABLE (account_id uuid, account_code text, account_name text, nature text,
+               source_table text, source_id uuid, doc_date date, kind text,
                reference text, link text, po_id uuid, po_code text,
                party text, description text, amount numeric, items jsonb)
-LANGUAGE sql STABLE SET search_path TO public AS $f$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public AS $f$
   WITH d AS (
-    SELECT je.source_table, je.source_id,
+    SELECT l.account_id, je.source_table, je.source_id,
            min(je.entry_date) AS entry_date,
            sum(l.debit - l.credit) AS net,
            (array_agg(je.description ORDER BY je.created_at, je.id))[1] AS je_desc,
            (array_agg(l.notes ORDER BY je.created_at, je.id)
               FILTER (WHERE l.notes IS NOT NULL AND l.notes <> 'Reversed'))[1] AS note
-      FROM journal_lines l JOIN journal_entries je ON je.id = l.journal_entry_id
-     WHERE l.project_id = p_project AND l.account_id = p_account
+      FROM journal_lines l
+      JOIN journal_entries je ON je.id = l.journal_entry_id
+      JOIN chart_of_accounts c ON c.id = l.account_id AND c.nature IN ('Revenue', 'Expense')
+     WHERE l.project_id = p_project
+       AND (p_account IS NULL OR l.account_id = p_account)
        AND je.entry_type::text NOT IN ('opening_balance', 'closing')
-     GROUP BY je.source_table, je.source_id
+       AND (SELECT can_see_project_costs(p_project))
+     GROUP BY l.account_id, je.source_table, je.source_id
     HAVING round(sum(l.debit - l.credit), 2) <> 0
   ), src AS (
     SELECT d.*,
@@ -45,7 +71,8 @@ LANGUAGE sql STABLE SET search_path TO public AS $f$
                 THEN d.source_id END AS sale_id
       FROM d
   )
-  SELECT s.source_table, s.source_id,
+  SELECT ca.id, ca.account_code, ca.account_name, ca.nature,
+         s.source_table, s.source_id,
          COALESCE(g.received_at::date, e.date, sa.date, s.entry_date),
          CASE s.source_table
            WHEN 'grn_cost' THEN 'Goods received'
@@ -75,7 +102,7 @@ LANGUAGE sql STABLE SET search_path TO public AS $f$
          round(CASE WHEN ca.nature = 'Revenue' THEN -s.net ELSE s.net END, 2),
          COALESCE(gi.items, pi.items)
     FROM src s
-    JOIN chart_of_accounts ca ON ca.id = p_account
+    JOIN chart_of_accounts ca ON ca.id = s.account_id
     LEFT JOIN goods_received_notes g ON s.source_table = 'grn_cost' AND g.id = s.source_id
     LEFT JOIN expenses e ON e.id = s.expense_id
     LEFT JOIN sales sa ON sa.id = s.sale_id
@@ -95,7 +122,7 @@ LANGUAGE sql STABLE SET search_path TO public AS $f$
                 LEFT JOIN goods_received_note_items gri ON gri.id = p.grn_item_id
                 LEFT JOIN sourcing_bundle_items sbi ON sbi.id = gri.sourcing_bundle_item_id
                 LEFT JOIN order_items oi ON oi.id = sbi.order_item_id
-               WHERE p.account_id = p_account AND p.project_id = p_project AND p.amount > 0) x
+               WHERE p.account_id = s.account_id AND p.project_id = p_project AND p.amount > 0) x
        WHERE x.k IS NOT NULL
     ) gi ON g.id IS NOT NULL
     -- An expense raised from a PO: the PO's items for this project.
@@ -112,6 +139,25 @@ LANGUAGE sql STABLE SET search_path TO public AS $f$
        WHERE sbi.bundle_id = e.sourcing_bundle_id
          AND (o.project_id IS NULL OR o.project_id = p_project)
     ) pi ON g.id IS NULL AND e.sourcing_bundle_id IS NOT NULL
-   ORDER BY 3 DESC NULLS LAST, 11 DESC
+   ORDER BY ca.account_code, 7 DESC NULLS LAST, 15 DESC
 $f$;
-GRANT EXECUTE ON FUNCTION public.project_pl_account_detail(uuid, uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.project_pl_by_month(p_project uuid)
+RETURNS TABLE (month date, invoiced numeric, cost numeric)
+LANGUAGE sql STABLE SET search_path TO public AS $f$
+  SELECT date_trunc('month', je.entry_date)::date,
+         round(sum(CASE WHEN c.nature = 'Revenue' THEN l.credit - l.debit ELSE 0 END), 2),
+         round(sum(CASE WHEN c.nature = 'Expense' THEN l.debit - l.credit ELSE 0 END), 2)
+    FROM journal_lines l
+    JOIN journal_entries je ON je.id = l.journal_entry_id
+    JOIN chart_of_accounts c ON c.id = l.account_id AND c.nature IN ('Revenue', 'Expense')
+   WHERE l.project_id = p_project
+     AND je.entry_type::text NOT IN ('opening_balance', 'closing')
+   GROUP BY 1
+   ORDER BY 1
+$f$;
+
+REVOKE ALL ON FUNCTION public.can_see_project_costs(uuid), public.project_pl_account_detail(uuid, uuid),
+  public.project_pl_by_month(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.can_see_project_costs(uuid), public.project_pl_account_detail(uuid, uuid),
+  public.project_pl_by_month(uuid) TO authenticated;

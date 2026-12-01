@@ -29,22 +29,32 @@ function cellValue(v: string | number | null | undefined, kind: XlsxKind): strin
 /** Today as yyyy-mm-dd, for file names. */
 export const fileDate = () => new Date().toISOString().slice(0, 10)
 
-export async function downloadXlsx<T>(filename: string, sheetName: string, columns: XlsxColumn<T>[], rows: T[]) {
+export interface XlsxSheet<T> {
+  name: string
+  columns: XlsxColumn<T>[]
+  rows: T[]
+}
+
+/** One workbook, several sheets — e.g. a P&L, its purchases and their items. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function downloadXlsxSheets(filename: string, sheets: XlsxSheet<any>[]) {
   const ExcelJS = (await import('exceljs')).default
   const wb = new ExcelJS.Workbook()
   wb.created = new Date()
-  const ws = wb.addWorksheet(sheetName.slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] })
-  ws.columns = columns.map((c, i) => ({
-    key: String(i),
-    header: c.header,
-    width: c.width ?? Math.min(40, Math.max(c.header.length + 2, 12)),
-    style: { numFmt: FORMATS[c.kind ?? 'text'] },
-  }))
-  for (const r of rows) {
-    ws.addRow(Object.fromEntries(columns.map((c, i) => [String(i), cellValue(c.value(r), c.kind ?? 'text')])))
+  for (const sheet of sheets) {
+    const ws = wb.addWorksheet(sheet.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] })
+    ws.columns = sheet.columns.map((c, i) => ({
+      key: String(i),
+      header: c.header,
+      width: c.width ?? Math.min(40, Math.max(c.header.length + 2, 12)),
+      style: { numFmt: FORMATS[c.kind ?? 'text'] },
+    }))
+    for (const r of sheet.rows) {
+      ws.addRow(Object.fromEntries(sheet.columns.map((c, i) => [String(i), cellValue(c.value(r), c.kind ?? 'text')])))
+    }
+    ws.getRow(1).font = { bold: true }
+    if (sheet.columns.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columns.length } }
   }
-  ws.getRow(1).font = { bold: true }
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } }
 
   const buf = await wb.xlsx.writeBuffer()
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
@@ -56,4 +66,8 @@ export async function downloadXlsx<T>(filename: string, sheetName: string, colum
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function downloadXlsx<T>(filename: string, sheetName: string, columns: XlsxColumn<T>[], rows: T[]) {
+  await downloadXlsxSheets(filename, [{ name: sheetName, columns, rows }])
 }
