@@ -1,13 +1,17 @@
 // The project's own P&L from the ledger (526): revenue invoiced to it and
 // cost booked to it, under the account headings with subtotals — the same
-// table as Reports → P&L, for one project.
+// table as Reports → P&L, for one project. Clicking an account lists the
+// purchases and items booked to it (552).
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BookOpen } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency } from '@/lib/utils'
 import { LedgerTree, type LedgerRow } from '@/components/reports/LedgerTree'
+import { LedgerAccountDetailModal } from './LedgerAccountDetailModal'
 
 export function ProjectLedgerCard({ projectId }: { projectId: string }) {
+  const [openAccount, setOpenAccount] = useState<LedgerRow | null>(null)
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ['project-pl-ledger', projectId],
     queryFn: async () => {
@@ -37,13 +41,20 @@ export function ProjectLedgerCard({ projectId }: { projectId: string }) {
           </span>
         </span>
       </div>
-      {revenue.length > 0 && <LedgerTree rows={revenue} openDepth={1} />}
+      {revenue.length > 0 && <LedgerTree rows={revenue} openDepth={1} onAccountClick={setOpenAccount} />}
       <div className={revenue.length > 0 ? 'border-t dark:border-slate-700' : ''}>
-        <LedgerTree rows={cost} openDepth={2} shareOf={spent} emptyText="No cost booked yet" />
+        <LedgerTree rows={cost} openDepth={2} shareOf={spent} emptyText="No cost booked yet" onAccountClick={setOpenAccount} />
       </div>
       <p className="border-t px-5 py-2 text-[11px] text-slate-400 dark:border-slate-700">
-        Click a heading to open it; % is of the project’s cost. Goods count when received on a GRN; anything paid and not yet delivered is under Awaiting delivery above.
+        Click a heading to open it, or an account to see the purchases and items booked to it; % is of the project’s cost. Goods count when received on a GRN; anything paid and not yet delivered is under Awaiting delivery above.
       </p>
+      {openAccount?.account_id && (
+        <LedgerAccountDetailModal
+          projectId={projectId}
+          account={{ account_id: openAccount.account_id, account_code: openAccount.account_code, account_name: openAccount.account_name, amount: Number(openAccount.amount) }}
+          onClose={() => setOpenAccount(null)}
+        />
+      )}
     </div>
   )
 }
