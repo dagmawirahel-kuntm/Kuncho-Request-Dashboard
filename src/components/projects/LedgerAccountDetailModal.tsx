@@ -10,7 +10,7 @@ import { Search, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
-interface Item {
+export interface LedgerDocItem {
   name: string | null
   qty: number | null
   unit: string | null
@@ -18,7 +18,11 @@ interface Item {
   amount: number | null
 }
 
-interface DocRow {
+export interface LedgerDocRow {
+  account_id: string
+  account_code: string
+  account_name: string
+  nature: string
   source_table: string | null
   source_id: string | null
   doc_date: string | null
@@ -30,7 +34,7 @@ interface DocRow {
   party: string | null
   description: string | null
   amount: number
-  items: Item[] | null
+  items: LedgerDocItem[] | null
 }
 
 const qtyText = (n: number | null) =>
@@ -56,7 +60,7 @@ export function LedgerAccountDetailModal({ projectId, account, onClose }: {
         p_project: projectId, p_account: account.account_id,
       })
       if (error) throw error
-      return (data ?? []) as DocRow[]
+      return (data ?? []) as LedgerDocRow[]
     },
   })
 

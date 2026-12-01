@@ -292,7 +292,7 @@ export default function ProjectManagerViewPage() {
                 <ProgressVsSpendCard physicalProgress={activeProject.physical_progress} budgetUsedPct={budgetUsedPct} />
               </div>
               <AwaitingDeliveryCard projectId={activeProjectId!} />
-              <ProjectLedgerCard projectId={activeProjectId!} />
+              <ProjectLedgerCard projectId={activeProjectId!} projectName={activeProject?.project_name} />
             </>
           )}
 
