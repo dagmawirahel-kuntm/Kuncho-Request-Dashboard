@@ -37,7 +37,7 @@ export default function ItemLedgersPage() {
     .filter((c: { category_name: string }) => c.category_name !== 'Multiple' && c.category_name !== 'Inventory')
     .map((c: { id: string; category_name: string }) => ({ id: c.id, label: c.category_name })), [categories])
 
-  const { data: need = [] } = useQuery({
+  const { data: need = [], error: needError, isLoading: needLoading } = useQuery({
     queryKey: ['grn-lines-needing-ledger'],
     queryFn: async () => {
       const { data, error } = await supabase.from('v_grn_lines_needing_ledger').select('*').order('value_at_order_price', { ascending: false })
@@ -45,7 +45,7 @@ export default function ItemLedgersPage() {
       return (data ?? []) as NeedRow[]
     },
   })
-  const { data: items = [] } = useQuery({
+  const { data: items = [], error: itemsError, isLoading: itemsLoading } = useQuery({
     queryKey: ['item-ledger-review'],
     queryFn: async () => {
       const { data, error } = await supabase.from('v_item_ledger_review').select('*').order('received_value', { ascending: false })
@@ -53,7 +53,7 @@ export default function ItemLedgersPage() {
       return (data ?? []) as ItemRow[]
     },
   })
-  const { data: equipment = [] } = useQuery({
+  const { data: equipment = [], error: equipmentError } = useQuery({
     queryKey: ['equipment-to-register'],
     queryFn: async () => {
       const { data, error } = await supabase.from('v_equipment_to_register').select('*').order('received_on', { ascending: false })
@@ -157,6 +157,10 @@ export default function ItemLedgersPage() {
     refresh()
   }
 
+  // A list that failed to load must not look like an empty one (553).
+  const loadError = (needError ?? itemsError ?? equipmentError) as Error | null
+  const loading = needLoading || itemsLoading
+
   const tabBtn = (t: Tab, label: string, count: number) => (
     <button onClick={() => setTab(t)}
       className={`rounded-md px-3 py-1.5 text-xs font-medium ${tab === t ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
@@ -173,6 +177,14 @@ export default function ItemLedgersPage() {
           follows. A receipt whose item has no ledger is not guessed: it stays in Purchases awaiting delivery until you set one.
         </p>
       </div>
+
+      {loadError && (
+        <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Some lists didn’t load, so the counts below may be short. Reload the page; if it keeps happening, tell the system admin. ({loadError.message})</span>
+        </div>
+      )}
+      {loading && !loadError && <p className="text-sm text-slate-400">Loading items…</p>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Receipts waiting" value={need.length} sub={formatCurrency(needValue)} tone={need.length ? 'amber' : undefined} />
