@@ -3,6 +3,7 @@ import {
   Boxes, CalendarRange, IdCard, LayoutGrid,
   GitPullRequestArrow,
   Handshake,
+  Gauge,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -218,6 +219,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Collect', label: 'Proformas', to: '/proformas', icon: FileText, roles: ['admin', 'executive', 'finance', 'sales'] },
       { subgroup: 'Collect', label: 'Invoices', to: '/invoices', icon: Receipt, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Collect', label: 'Owed from Last Year', to: '/invoices/carried-forward', icon: History, roles: ['admin', 'executive', 'finance'] },
+      { subgroup: 'Books & bank', label: 'Finance check', to: '/finance/check', icon: Gauge, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Books & bank', label: 'Ledger & Journal', to: '/finance/ledger', icon: Scale, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Books & bank', label: 'General Ledger', to: '/general-ledger', icon: BookOpen, roles: ['admin', 'executive', 'finance', 'procurement_officer'] },
       { subgroup: 'Books & bank', label: 'Accounts', to: '/accounts', icon: CreditCard, roles: ['admin', 'executive', 'finance'] },
