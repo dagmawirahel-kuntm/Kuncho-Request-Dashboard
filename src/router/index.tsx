@@ -57,6 +57,7 @@ const TransportFormPage = lazyPage(() => import('@/pages/transportation/Transpor
 const TransportPaymentFormPage = lazyPage(() => import('@/pages/transportation/TransportPaymentFormPage'))
 const PayOutPage = lazyPage(() => import('@/pages/finance/PayOutPage'))
 const ItemLedgersPage = lazyPage(() => import('@/pages/finance/ItemLedgersPage'))
+const FinanceCheckPage = lazyPage(() => import('@/pages/finance/FinanceCheckPage'))
 const DriversPage = lazyPage(() => import('@/pages/transportation/DriversPage'))
 const TripEstimatorPage = lazyPage(() => import('@/pages/transportation/TripEstimatorPage'))
 const StaffPage = lazyPage(() => import('@/pages/staff/StaffPage'))
@@ -465,6 +466,8 @@ export const router = createBrowserRouter([
               { path: 'finance', element: <FinanceDashboardPage /> },
               { path: 'finance/payments', element: <PaymentsPage /> },
               { path: 'finance/ledger', element: <GeneralLedgerPage /> },
+              // Nine numbers finance reviews every Monday (555).
+              { path: 'finance/check', element: <FinanceCheckPage /> },
               { path: 'finance/vendor-credits', element: <VendorCreditsPage /> },
               // The Payment Request register (268). Route reach matches
               // this block; pr_read is what actually filters the rows.
