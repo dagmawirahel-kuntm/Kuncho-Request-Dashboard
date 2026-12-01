@@ -8,6 +8,7 @@ import { ChevronRight } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 
 export interface LedgerRow {
+  account_id?: string
   account_code: string
   account_name: string
   path: { code: string; name: string }[] | null
@@ -44,13 +45,15 @@ function build(rows: LedgerRow[]): Node {
 const byCode = (a: { code?: string; account_code?: string }, b: { code?: string; account_code?: string }) =>
   String(a.code ?? a.account_code).localeCompare(String(b.code ?? b.account_code), undefined, { numeric: true })
 
-export function LedgerTree({ rows, openDepth = 2, shareOf, emptyText = 'Nothing posted' }: {
+export function LedgerTree({ rows, openDepth = 2, shareOf, emptyText = 'Nothing posted', onAccountClick }: {
   rows: LedgerRow[]
   /** Headings shallower than this start open. */
   openDepth?: number
   /** Show each line as a % of this amount (e.g. total expenses). */
   shareOf?: number
   emptyText?: string
+  /** When set, an account line opens what was booked to it. */
+  onAccountClick?: (row: LedgerRow) => void
 }) {
   const tree = useMemo(() => build(rows), [rows])
   const [toggled, setToggled] = useState<Set<string>>(new Set())
@@ -88,9 +91,13 @@ export function LedgerTree({ rows, openDepth = 2, shareOf, emptyText = 'Nothing 
         if (open) walk(it, depth + 1)
       } else {
         out.push(
-          <tr key={`a-${it.account_code}`} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
+          <tr key={`a-${it.account_code}`}
+            onClick={onAccountClick ? () => onAccountClick(it) : undefined}
+            title={onAccountClick ? 'See the purchases and items booked here' : undefined}
+            className={`hover:bg-slate-50 dark:hover:bg-slate-700/40 ${onAccountClick ? 'group cursor-pointer' : ''}`}>
             <td className="py-1.5 pr-2 text-slate-600 dark:text-slate-300" style={{ paddingLeft: 16 + depth * 18 + 18 }}>
-              <span className="text-[11px] tabular-nums text-slate-400">{it.account_code}</span> {it.account_name}
+              <span className="text-[11px] tabular-nums text-slate-400">{it.account_code}</span>{' '}
+              <span className={onAccountClick ? 'underline decoration-dotted decoration-slate-300 underline-offset-2 group-hover:text-brand group-hover:decoration-brand dark:decoration-slate-600' : ''}>{it.account_name}</span>
             </td>
             <td className="px-4 py-1.5 text-right tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(Number(it.amount))}</td>
             {shareOf !== undefined && <td className="px-4 py-1.5 text-right text-xs tabular-nums text-slate-400">{pct(Number(it.amount))}</td>}
