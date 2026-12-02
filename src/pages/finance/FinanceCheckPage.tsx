@@ -21,7 +21,7 @@ interface Metric {
   key: Key; value: number; item_count: number; oldest_days: number | null; extra: number | null
   prev_value: number | null; prev_count: number | null; prev_week: string | null
 }
-interface ListRow { ref_date: string | null; reference: string | null; link: string | null; party: string | null; detail: string | null; amount: number | null; age_days: number | null }
+interface ListRow { ref_date: string | null; reference: string | null; link: string | null; party: string | null; detail: string | null; amount: number | null; age_days: number | null; struck?: boolean | null }
 
 interface CardDef {
   key: Key
@@ -159,7 +159,10 @@ function ListModal({ card, metric, onClose }: { card: CardDef; metric: Metric; o
     const t = q.trim().toLowerCase()
     return t ? rows.filter(r => [r.reference, r.party, r.detail].some(v => v?.toLowerCase().includes(t))) : rows
   }, [rows, q])
-  const total = shown.reduce((s, r) => s + Number(r.amount ?? 0), 0)
+  // Struck rows (bought in bulk for projects, already moved onto them) are
+  // shown for reference only: never in the total.
+  const total = shown.reduce((s, r) => s + (r.struck ? 0 : Number(r.amount ?? 0)), 0)
+  const struckCount = shown.filter(r => r.struck).length
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
@@ -205,7 +208,8 @@ function ListModal({ card, metric, onClose }: { card: CardDef; metric: Metric; o
               </thead>
               <tbody className="divide-y dark:divide-slate-700/60">
                 {shown.map((r, i) => (
-                  <tr key={i} className="align-top text-slate-700 dark:text-slate-200">
+                  <tr key={i} title={r.struck ? 'Bought in bulk for projects and already moved onto them: not counted' : undefined}
+                    className={`align-top ${r.struck ? 'text-slate-400 line-through opacity-60 dark:text-slate-500' : 'text-slate-700 dark:text-slate-200'}`}>
                     <td className="whitespace-nowrap px-5 py-2 text-xs text-slate-500">{formatDateGC(r.ref_date)}</td>
                     <td className="px-3 py-2 font-medium">
                       {r.link ? <Link to={r.link} className="text-brand hover:underline">{r.reference ?? '—'}</Link> : (r.reference ?? '—')}
@@ -221,7 +225,10 @@ function ListModal({ card, metric, onClose }: { card: CardDef; metric: Metric; o
           )}
         </div>
         <div className="flex items-center justify-between border-t px-5 py-2.5 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          <span>{q ? `${shown.length} of ${rows.length}` : plural(shown.length, 'row')}</span>
+          <span>
+            {q ? `${shown.length} of ${rows.length}` : plural(shown.length, 'row')}
+            {struckCount > 0 && <> · <span className="line-through">{struckCount}</span> struck through: bought in bulk for projects, already moved onto them, not counted</>}
+          </span>
           <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">Total {formatCurrency(total)}</span>
         </div>
       </div>
@@ -293,6 +300,9 @@ export default function FinanceCheckPage() {
           { header: 'Detail', value: (r: ListRow) => r.detail, width: 60 },
           { header: 'Days', value: (r: ListRow) => r.age_days, kind: 'number' as const, width: 8 },
           { header: 'Amount (ETB)', value: (r: ListRow) => r.amount, kind: 'money' as const, width: 16 },
+          ...(rows.some(r => r.struck)
+            ? [{ header: 'Counted', value: (r: ListRow) => r.struck ? 'No: moved onto its projects' : 'Yes', width: 28 }]
+            : []),
         ],
       })),
     ])
