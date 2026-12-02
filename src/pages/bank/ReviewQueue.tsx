@@ -153,16 +153,23 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
     setRunning(0)
     let n: number
     let stopped: boolean
+    let waiting: number
     try {
       const r = await autoMatchBankLines({ accountId, onProgress: p => setRunning(p.tried) })
       n = r.matched
       stopped = r.stopped
+      waiting = r.waiting
     } catch (e) {
       setRunning(null); toast((e as Error).message, 'error'); invalidateAll(qc); return
     }
     setRunning(null)
     if (stopped) toast(`Matched ${n} line${n === 1 ? '' : 's'} so far. Stopped early because the system is busy; press Match automatically again in a minute to carry on.`, 'info')
-    else toast(n > 0 ? `Matched ${n} line${n === 1 ? '' : 's'} automatically` : 'Nothing more could be matched automatically — the rest need a look', n > 0 ? 'success' : 'info')
+    else {
+      // Lines tried before with nothing new for them are skipped (558); the
+      // app tries every one of them again overnight.
+      const skipped = waiting > 0 ? ` ${waiting} line${waiting === 1 ? ' was' : 's were'} skipped: tried before, and nothing that could match ${waiting === 1 ? 'it' : 'them'} has come in since. The app tries every line again overnight.` : ''
+      toast(n > 0 ? `Matched ${n} line${n === 1 ? '' : 's'} automatically.${skipped}` : `Nothing more could be matched automatically — the rest need a look.${skipped}`, n > 0 ? 'success' : 'info')
+    }
     invalidateAll(qc)
   }
 
@@ -217,6 +224,7 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
             </div>
           )}
           <button onClick={runAuto} disabled={running !== null}
+            title="Tries the lines with something new to match them to. The app also does this by itself every hour from 8:37 to 7:37, and tries every open line overnight."
             className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
             {running !== null ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
             {running !== null ? `Matching…${running ? ` ${running} checked` : ''}` : 'Match automatically'}
