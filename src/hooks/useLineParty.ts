@@ -8,8 +8,13 @@ import { isClearingParty, type BankLine, type LineParty } from '@/lib/bankReconc
  * statement names nobody, or only a clearing house such as the NBE.
  */
 export function useLineParty(line: Pick<BankLine, 'line_id' | 'counterparty_name' | 'counterparty_account'>) {
+  return useQuery(linePartyQuery(line))
+}
+
+/** The query behind useLineParty, so the queue can load the next lines' ahead of time. */
+export function linePartyQuery(line: Pick<BankLine, 'line_id' | 'counterparty_name' | 'counterparty_account'>) {
   const named = !!(line.counterparty_name || line.counterparty_account) && !isClearingParty(line.counterparty_name)
-  return useQuery({
+  return {
     queryKey: ['bank-line-party', line.line_id],
     enabled: named,
     staleTime: 5 * 60_000,
@@ -18,5 +23,5 @@ export function useLineParty(line: Pick<BankLine, 'line_id' | 'counterparty_name
       if (error) throw error
       return ((data ?? []) as LineParty[])[0] ?? null
     },
-  })
+  }
 }

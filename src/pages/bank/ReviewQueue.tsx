@@ -19,7 +19,7 @@ import {
   type BankLine, type LineCombination, type Suggestion,
 } from '@/lib/bankReconciliation'
 import { LinkPayee } from '@/components/bank/LinkPayee'
-import { useLineParty } from '@/hooks/useLineParty'
+import { useLineParty, linePartyQuery } from '@/hooks/useLineParty'
 import { LineHistory, UndoMatch } from '@/components/cash/LineHistory'
 import { SeveralPayments } from './SeveralPayments'
 import { PayrollLine } from './PayrollLine'
@@ -35,8 +35,37 @@ export type QueueView = 'list' | 'one'
 
 const inputCls = 'w-full rounded-md border px-2 py-1.5 text-xs outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
 
+// What a line could match, and the payments that add up to it: one query
+// each, shared by the open line and the look-ahead that loads the next lines
+// while this one is worked on, so settling and moving on opens at once.
+// Kept 30 s: coming back later (say after approving a bill elsewhere) asks
+// again. Settling a line takes its target out of every other line's list.
+const SUGGEST_FRESH_MS = 30_000
+function suggestionsQuery(lineId: string) {
+  return {
+    queryKey: ['bank-suggestions', lineId],
+    staleTime: SUGGEST_FRESH_MS,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('suggest_bank_line_matches', { p_line_id: lineId })
+      if (error) throw error
+      return (data ?? []) as Suggestion[]
+    },
+  }
+}
+function combinationsQuery(lineId: string) {
+  return {
+    queryKey: ['bank-combinations', lineId],
+    staleTime: SUGGEST_FRESH_MS,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('suggest_bank_line_combinations', { p_line_id: lineId })
+      if (error) throw error
+      return (data ?? []) as LineCombination[]
+    },
+  }
+}
+
 function invalidateAll(qc: ReturnType<typeof useQueryClient>) {
-  for (const k of ['bank-lines', 'bank-overview', 'bank-suggestions', 'bank-paid-without-line', 'bank-rules', 'bank-line-events', 'bank-alerts',
+  for (const k of ['bank-lines', 'bank-overview', 'bank-paid-without-line', 'bank-rules', 'bank-line-events', 'bank-alerts',
     'account-control', 'expenses', 'sales', 'accounts', 'payments-dashboard',
     'bank-audit-flags', 'bank-audit-accounts', 'bank-audit-scorecard', 'v-payment-bank-check']) {
     qc.invalidateQueries({ queryKey: [k] })
@@ -181,6 +210,28 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
   const oneAtATime = view === 'one' && !showDone
   const split = wide && !oneAtATime
   const openLine = openId ? lines.find(l => l.line_id === openId) ?? null : null
+  // While a line is open, load the next two lines' suggestions and payee
+  // ahead (one after another, never all at once), so moving on is instant.
+  const nextIds = useMemo(() => {
+    if (!openId || showDone) return [] as BankLine[]
+    const i = shown.findIndex(l => l.line_id === openId)
+    return i === -1 ? [] : shown.slice(i + 1, i + 3)
+  }, [openId, showDone, shown])
+  useEffect(() => {
+    let cancelled = false
+    const t = setTimeout(async () => {
+      for (const l of nextIds) {
+        if (cancelled) return
+        await qc.prefetchQuery(suggestionsQuery(l.line_id)).catch(() => undefined)
+        if (cancelled) return
+        if (l.direction === 'debit') await qc.prefetchQuery(combinationsQuery(l.line_id)).catch(() => undefined)
+        const party = linePartyQuery(l)
+        if (!cancelled && party.enabled) await qc.prefetchQuery(party).catch(() => undefined)
+      }
+    }, 800)
+    return () => { cancelled = true; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextIds.map(l => l.line_id).join(','), qc])
   const brandOfLine = (l: BankLine) => brandFor(brandRows?.get(l.account_id) ?? { account_name: accountName.get(l.account_id) ?? '' })
   const otherBanks = [...new Set(otherFy.map(l => accountName.get(l.account_id) ?? ''))].filter(Boolean)
   const close = () => { setOpenId(null); invalidateAll(qc) }
@@ -492,6 +543,7 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
   brand?: BankBrand
 }) {
   const { toast } = useToast()
+  const qc = useQueryClient()
   const [tab, setTab] = useState<Tab>('suggest')
   const [busy, setBusy] = useState(false)
   // The payroll run the Salaries tab opens on, when a suggestion names one.
@@ -504,28 +556,11 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
 
   // Fresh each time the line opens: coming back after approving an expense
   // elsewhere, it must show as ready to match, not still "open to approve".
-  const { data: suggestions = [], isLoading } = useQuery({
-    queryKey: ['bank-suggestions', line.line_id],
-    refetchOnMount: 'always',
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('suggest_bank_line_matches', { p_line_id: line.line_id })
-      if (error) throw error
-      return (data ?? []) as Suggestion[]
-    },
-  })
+  const { data: suggestions = [], isLoading } = useQuery(suggestionsQuery(line.line_id))
 
   // Several expenses that add up to this line (452) — the same query the
   // Several payments tab shows.
-  const { data: combos = [] } = useQuery({
-    queryKey: ['bank-combinations', line.line_id],
-    refetchOnMount: 'always',
-    enabled: line.direction === 'debit',
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('suggest_bank_line_combinations', { p_line_id: line.line_id })
-      if (error) throw error
-      return (data ?? []) as LineCombination[]
-    },
-  })
+  const { data: combos = [] } = useQuery({ ...combinationsQuery(line.line_id), enabled: line.direction === 'debit' })
 
   async function apply(kind: string, targetId: string) {
     setBusy(true)
@@ -534,6 +569,9 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
       : await supabase.rpc('apply_bank_line_match', { p_line_id: line.line_id, p_kind: kind, p_target_id: targetId })
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
+    // Taken: out of every other line's suggestions (loaded ahead or earlier).
+    qc.setQueriesData<Suggestion[]>({ queryKey: ['bank-suggestions'] }, old => old?.filter(s => s.target_id !== targetId))
+    qc.removeQueries({ queryKey: ['bank-suggestions', line.line_id] })
     toast(kind === 'bank_charge' ? 'Settled as a bank charge' : 'Reconciled', 'success')
     onDone()
   }
