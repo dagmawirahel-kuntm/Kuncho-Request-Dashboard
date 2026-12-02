@@ -10,9 +10,10 @@
 -- 1. Each line tried and not matched is remembered (bank_line_auto_tries).
 --    It is tried again only when something has come in since that could
 --    match it:
---      • a bill, a part payment, an invoice or a vendor request changed
---        whose amount is close to the line's (within 5%, or 25 birr), or
---        whose bank reference the line's narration or reference carries;
+--      • a bill, a part payment or a vendor request changed whose amount
+--        is within what automatic matching accepts (0.5%, or a 25-birr
+--        fee), an invoice within 10% (withholding), or any of them whose
+--        bank reference the line's narration or reference carries;
 --      • a batch payment or payroll run changed;
 --      • a payment request changed whose code the narration names;
 --      • a statement line came in on the same account within 3 days, or
@@ -82,13 +83,13 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public AS $
     WHEN p_other_at > p_tried_at
       OR EXISTS (SELECT 1 FROM expenses e WHERE e.updated_at > p_tried_at
                   AND (position(bank_ref_norm(e.bank_ref) IN p_text) > 0
-                       OR abs(COALESCE(e.net_payable, e.amount_etb) - p_amount) <= greatest(25, p_amount * 0.05)))
+                       OR abs(COALESCE(e.net_payable, e.amount_etb) - p_amount) <= greatest(26, p_amount * 0.006)))
       OR EXISTS (SELECT 1 FROM expense_payments q WHERE q.updated_at > p_tried_at
-                  AND (position(bank_ref_norm(q.bank_ref) IN p_text) > 0 OR abs(q.cash_etb - p_amount) <= greatest(25, p_amount * 0.05)))
+                  AND (position(bank_ref_norm(q.bank_ref) IN p_text) > 0 OR abs(q.cash_etb - p_amount) <= greatest(26, p_amount * 0.006)))
       OR EXISTS (SELECT 1 FROM sales s WHERE s.updated_at > p_tried_at
                   AND (position(bank_ref_norm(s.bank_ref) IN p_text) > 0 OR abs(s.amount - p_amount) <= greatest(25, s.amount * 0.1)))
       OR EXISTS (SELECT 1 FROM vendor_receipt_facilitation f WHERE f.updated_at > p_tried_at
-                  AND abs(COALESCE(f.net_sent, f.amount_transferred) - p_amount) <= greatest(25, p_amount * 0.05))
+                  AND abs(COALESCE(f.net_sent, f.amount_transferred) - p_amount) <= greatest(26, p_amount * 0.006))
       OR EXISTS (SELECT 1 FROM payment_requests pr WHERE pr.updated_at > p_tried_at
                   AND length(bank_ref_norm(pr.request_code)) >= 4
                   AND position(bank_ref_norm(pr.request_code) IN p_text) > 0)
