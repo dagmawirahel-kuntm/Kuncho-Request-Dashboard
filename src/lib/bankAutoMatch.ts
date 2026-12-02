@@ -8,6 +8,8 @@ export interface MatchRound {
   after_date: string | null
   after_no: number | null
   after_line: string | null
+  /** Open lines skipped: tried before, nothing new for them since (558). On a run's first round. */
+  waiting?: number | null
 }
 
 // Matching is the heaviest thing the app asks of the database. On 11 Nov a
@@ -15,6 +17,9 @@ export interface MatchRound {
 // answering everyone. So each round now takes a short slice, the loop
 // pauses between rounds so other people's requests get through, and a
 // round that comes back slow ends the run: the database is struggling.
+// Since 558 the database also remembers each line it tried: a line is tried
+// again only when something that could match it has come in since, and the
+// server re-tries every line by itself overnight.
 const ROUND_MS = 1500
 const PAUSE_MS = 600
 const BUSY_MS = 8000
@@ -32,9 +37,10 @@ export async function autoMatchBankLines({ importId = null, accountId = null, fr
   accountId?: string | null
   from?: MatchRound | null
   onProgress?: (p: { matched: number; tried: number }) => void
-}): Promise<{ matched: number; tried: number; stopped: boolean }> {
+}): Promise<{ matched: number; tried: number; stopped: boolean; waiting: number }> {
   let matched = from?.matched ?? 0
   let tried = from?.tried ?? 0
+  let waiting = from?.waiting ?? 0
   let at: MatchRound | null = from ?? null
   for (let i = 0; i < 500 && (at === null || at.more); i++) {
     if (i > 0) await sleep(PAUSE_MS)
@@ -48,9 +54,10 @@ export async function autoMatchBankLines({ importId = null, accountId = null, fr
     at = data as MatchRound
     matched += at.matched
     tried += at.tried
+    if (i === 0 && !from) waiting = at.waiting ?? 0
     onProgress?.({ matched, tried })
     if (at.tried === 0) break
-    if (at.more && Date.now() - started > BUSY_MS) return { matched, tried, stopped: true }
+    if (at.more && Date.now() - started > BUSY_MS) return { matched, tried, stopped: true, waiting }
   }
-  return { matched, tried, stopped: false }
+  return { matched, tried, stopped: false, waiting }
 }
