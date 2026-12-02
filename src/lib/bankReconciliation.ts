@@ -3,7 +3,7 @@
 export type LineDirection = 'debit' | 'credit'
 
 export type ReconciledAs =
-  | 'batch' | 'expense' | 'sale' | 'payroll' | 'vrf' | 'vrf_return'
+  | 'batch' | 'expense' | 'sale' | 'payroll' | 'labour' | 'vrf' | 'vrf_return'
   | 'opening_balance' | 'internal' | 'classified'
 
 interface LinkRef {
@@ -54,6 +54,8 @@ export interface BankLine {
   expenses: LinkRef[] | null
   sales: LinkRef[] | null
   payroll: LinkRef | null
+  /** Labour pay settled worker by worker (560): the batches or bills, the people, and the bills paid. */
+  labour?: { label: string; amount: number; expense_ids: string[] } | null
   vrf: LinkRef | null
   internal: { account_id: string; account_name: string; source: string; line_id: string | null } | null
   reconciled_as: ReconciledAs | null
@@ -64,7 +66,7 @@ export interface BankLine {
 }
 
 export interface Suggestion {
-  kind: 'expense' | 'expense_part' | 'batch' | 'vrf' | 'vrf_part' | 'payroll' | 'sale' | 'internal_line' | 'internal_account' | 'purchase_order' | 'bank_charge'
+  kind: 'expense' | 'expense_part' | 'batch' | 'vrf' | 'vrf_part' | 'payroll' | 'labour' | 'sale' | 'internal_line' | 'internal_account' | 'purchase_order' | 'bank_charge'
   target_id: string
   label: string
   detail: string | null
@@ -125,7 +127,7 @@ export function classificationLabel(v: string | null | undefined): string {
 }
 
 export const KIND_LABEL: Record<Suggestion['kind'] | ReconciledAs, string> = {
-  expense: 'Expense', expense_part: 'Part of a bill', batch: 'Batch payment', vrf: 'Vendor request', vrf_part: 'Vendor request part', payroll: 'Payroll', sale: 'Sale',
+  expense: 'Expense', expense_part: 'Part of a bill', batch: 'Batch payment', vrf: 'Vendor request', vrf_part: 'Vendor request part', payroll: 'Payroll', labour: 'Labour pay', sale: 'Sale',
   internal_line: 'Transfer', internal_account: 'Transfer', purchase_order: 'Purchase order', bank_charge: 'Bank charge',
   vrf_return: 'Vendor request return', opening_balance: 'Opening balance', internal: 'Transfer', classified: 'Explained',
 }
@@ -137,6 +139,7 @@ export function describeReconciled(l: BankLine): { text: string; to: string | nu
     case 'expense': return (l.expenses ?? []).map(e => ({ text: e.label, to: `/expenses/${e.id}` }))
     case 'sale': return (l.sales ?? []).map(s => ({ text: s.client ? `${s.label} — ${s.client}` : s.label, to: `/sales/${s.id}` }))
     case 'payroll': return l.payroll ? [{ text: l.payroll.label, to: `/payroll/${l.payroll.id}` }] : []
+    case 'labour': return l.labour ? [{ text: `Labour pay: ${l.labour.label}`, to: l.labour.expense_ids?.length === 1 ? `/expenses/${l.labour.expense_ids[0]}` : null }] : []
     case 'vrf': return l.vrf ? [{ text: l.vrf.label, to: `/vendor-receipts/${l.vrf.id}` }] : []
     case 'internal': return [{ text: `${l.direction === 'credit' ? 'From' : 'To'} ${l.internal?.account_name ?? 'another account'}${l.internal?.source === 'counterpart' ? ' (its statement not imported yet)' : ''}`, to: null }]
     case 'classified': return [{ text: classificationLabel(l.classification) + (l.classification_note ? ` — ${l.classification_note}` : ''), to: null }]

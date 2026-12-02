@@ -19,15 +19,16 @@ import {
   type BankLine, type LineCombination, type Suggestion,
 } from '@/lib/bankReconciliation'
 import { LinkPayee } from '@/components/bank/LinkPayee'
-import { useLineParty } from '@/hooks/useLineParty'
+import { useLineParty, linePartyQuery } from '@/hooks/useLineParty'
 import { LineHistory, UndoMatch } from '@/components/cash/LineHistory'
 import { SeveralPayments } from './SeveralPayments'
 import { PayrollLine } from './PayrollLine'
+import { LabourLine } from './LabourLine'
 import { PayerSelect, RecordExpenseFromLine, RecordSaleFromLine } from './RecordFromLine'
 import { useAccountPayer } from '@/lib/bankPayers'
 import {
   ArrowLeft, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Coins, ExternalLink, History, Link2, RefreshCw,
-  Repeat, Search, SkipForward, Sparkles, AlertTriangle, Layers, FilePlus2, UserCheck, Users, Wand2,
+  Repeat, Search, SkipForward, Sparkles, AlertTriangle, Layers, FilePlus2, UserCheck, Users, Wand2, HardHat,
 } from 'lucide-react'
 
 /** The queue as a list (with the open line beside it on a wide screen), or one line at a time. */
@@ -35,8 +36,64 @@ export type QueueView = 'list' | 'one'
 
 const inputCls = 'w-full rounded-md border px-2 py-1.5 text-xs outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
 
+// What a line could match, and the payments that add up to it: one query
+// each, shared by the open line and the look-ahead that loads the next lines
+// while this one is worked on, so settling and moving on opens at once.
+// Kept 30 s: coming back later (say after approving a bill elsewhere) asks
+// again. Settling a line takes its target out of every other line's list.
+const SUGGEST_FRESH_MS = 30_000
+function suggestionsQuery(lineId: string) {
+  return {
+    queryKey: ['bank-suggestions', lineId],
+    staleTime: SUGGEST_FRESH_MS,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('suggest_bank_line_matches', { p_line_id: lineId })
+      if (error) throw error
+      return (data ?? []) as Suggestion[]
+    },
+  }
+}
+function combinationsQuery(lineId: string) {
+  return {
+    queryKey: ['bank-combinations', lineId],
+    staleTime: SUGGEST_FRESH_MS,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('suggest_bank_line_combinations', { p_line_id: lineId })
+      if (error) throw error
+      return (data ?? []) as LineCombination[]
+    },
+  }
+}
+
+// What each open line needs, as automatic matching last worked it out
+// (561): the queue groups by it, and the ready ones confirm in one click.
+type Need = 'ready' | 'approve' | 'choose' | 'record' | 'look'
+interface LineHint {
+  line_id: string; need: Need; kind: Suggestion['kind'] | null; target_id: string | null
+  label: string | null; score: number | null; reason: string | null; payee_name: string | null
+}
+const NEED_LABEL: Record<Need, string> = {
+  ready: 'Ready to confirm', approve: 'Bill waiting for approval', choose: 'Two records fit',
+  record: 'No bill recorded', look: 'Needs a look',
+}
+const NEED_TONE: Record<Need, string> = {
+  ready: 'text-emerald-700 dark:text-emerald-300', approve: 'text-amber-700 dark:text-amber-300',
+  choose: 'text-sky-700 dark:text-sky-300', record: 'text-violet-700 dark:text-violet-300', look: 'text-slate-400',
+}
+// What "Confirm all" may settle: what apply_bank_line_match settles.
+const CONFIRMABLE = new Set(['expense', 'expense_part', 'batch', 'vrf', 'vrf_part', 'payroll', 'labour', 'sale', 'bank_charge'])
+function hintLine(h: LineHint): string {
+  switch (h.need) {
+    case 'ready': return `Ready: ${h.label ?? ''}`
+    case 'approve': return `Waiting for approval: ${h.label ?? ''}`
+    case 'choose': return `Two records fit, e.g. ${h.label ?? ''}`
+    case 'record': return `Nothing of ${h.payee_name ?? 'theirs'} is open: record the expense`
+    default: return ''
+  }
+}
+
 function invalidateAll(qc: ReturnType<typeof useQueryClient>) {
-  for (const k of ['bank-lines', 'bank-overview', 'bank-suggestions', 'bank-paid-without-line', 'bank-rules', 'bank-line-events', 'bank-alerts',
+  for (const k of ['bank-lines', 'bank-line-hints', 'bank-overview', 'bank-paid-without-line', 'bank-rules', 'bank-line-events', 'bank-alerts',
     'account-control', 'expenses', 'sales', 'accounts', 'payments-dashboard',
     'bank-audit-flags', 'bank-audit-accounts', 'bank-audit-scorecard', 'v-payment-bank-check']) {
     qc.invalidateQueries({ queryKey: [k] })
@@ -106,11 +163,60 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
     },
   })
 
+  const { data: hints = [] } = useQuery({
+    queryKey: ['bank-line-hints', accountId],
+    enabled: !showDone,
+    staleTime: 30_000,
+    queryFn: async () => {
+      let q = supabase.from('bank_line_hints').select('line_id, need, kind, target_id, label, score, reason, payee_name')
+      if (accountId) q = q.eq('account_id', accountId)
+      const { data, error } = await q
+      if (error) throw error
+      return (data ?? []) as LineHint[]
+    },
+  })
+  const hintOf = useMemo(() => new Map(hints.map(h => [h.line_id, h])), [hints])
+  const [need, setNeed] = useState<Need | 'all'>('all')
+  const [confirming, setConfirming] = useState<{ done: number; of: number } | null>(null)
+
   const matching = lines.filter(l =>
     (direction === 'all' || l.direction === direction) &&
     (!search.trim() || `${l.counterparty_name ?? ''} ${l.counterparty_account ?? ''} ${l.narration ?? ''} ${l.reference ?? ''} ${l.amount} ${reconciledSearchText(l)}`.toLowerCase().includes(search.trim().toLowerCase())))
   const otherFy = matching.filter(l => fyFlag.outside(l.value_date))
-  const shown = hideOtherFy ? matching.filter(l => !fyFlag.outside(l.value_date)) : matching
+  const inYear = hideOtherFy ? matching.filter(l => !fyFlag.outside(l.value_date)) : matching
+  const needCount = useMemo(() => {
+    const c: Record<Need, number> = { ready: 0, approve: 0, choose: 0, record: 0, look: 0 }
+    for (const l of inYear) c[hintOf.get(l.line_id)?.need ?? 'look']++
+    return c
+  }, [inYear, hintOf])
+  const shown = showDone || need === 'all' ? inYear : inYear.filter(l => (hintOf.get(l.line_id)?.need ?? 'look') === need)
+  const readyToConfirm = shown.filter(l => {
+    const h = hintOf.get(l.line_id)
+    return h?.need === 'ready' && !!h.kind && CONFIRMABLE.has(h.kind) && !!h.target_id
+  })
+
+  // Every ready line, one after another, each checked again as it's settled;
+  // whatever no longer fits stays for a look.
+  async function confirmAll() {
+    const todo = readyToConfirm
+    if (!todo.length) return
+    setConfirming({ done: 0, of: todo.length })
+    let ok = 0
+    const failed: string[] = []
+    for (const [i, l] of todo.entries()) {
+      const h = hintOf.get(l.line_id)!
+      const { error } = await supabase.rpc('apply_bank_line_match', { p_line_id: l.line_id, p_kind: h.kind, p_target_id: h.target_id })
+      if (error) {
+        failed.push(`${lineTitle(l)}: ${error.message}`)
+        await supabase.rpc('refresh_bank_line_hint', { p_line_id: l.line_id })
+      } else ok++
+      setConfirming({ done: i + 1, of: todo.length })
+    }
+    setConfirming(null)
+    invalidateAll(qc)
+    if (failed.length) toast(`Confirmed ${ok}. ${failed.length} need a look — ${failed.slice(0, 2).join('; ')}${failed.length > 2 ? '…' : ''}`, ok ? 'info' : 'error')
+    else toast(`Confirmed ${ok} line${ok === 1 ? '' : 's'}`, 'success')
+  }
 
   // Opened from a link or on coming back: scroll to the line once it's
   // loaded and light it up for a moment, so it's found without searching.
@@ -181,6 +287,28 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
   const oneAtATime = view === 'one' && !showDone
   const split = wide && !oneAtATime
   const openLine = openId ? lines.find(l => l.line_id === openId) ?? null : null
+  // While a line is open, load the next two lines' suggestions and payee
+  // ahead (one after another, never all at once), so moving on is instant.
+  const nextIds = useMemo(() => {
+    if (!openId || showDone) return [] as BankLine[]
+    const i = shown.findIndex(l => l.line_id === openId)
+    return i === -1 ? [] : shown.slice(i + 1, i + 3)
+  }, [openId, showDone, shown])
+  useEffect(() => {
+    let cancelled = false
+    const t = setTimeout(async () => {
+      for (const l of nextIds) {
+        if (cancelled) return
+        await qc.prefetchQuery(suggestionsQuery(l.line_id)).catch(() => undefined)
+        if (cancelled) return
+        if (l.direction === 'debit') await qc.prefetchQuery(combinationsQuery(l.line_id)).catch(() => undefined)
+        const party = linePartyQuery(l)
+        if (!cancelled && party.enabled) await qc.prefetchQuery(party).catch(() => undefined)
+      }
+    }, 800)
+    return () => { cancelled = true; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextIds.map(l => l.line_id).join(','), qc])
   const brandOfLine = (l: BankLine) => brandFor(brandRows?.get(l.account_id) ?? { account_name: accountName.get(l.account_id) ?? '' })
   const otherBanks = [...new Set(otherFy.map(l => accountName.get(l.account_id) ?? ''))].filter(Boolean)
   const close = () => { setOpenId(null); invalidateAll(qc) }
@@ -192,7 +320,8 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
   }
   const detailFor = (l: BankLine, variant: 'inline' | 'panel') => showDone
     ? <ReconciledDetail key={l.line_id} line={l} onDone={close} variant={variant} brand={brandOfLine(l)} />
-    : <LineWorkbench key={l.line_id} line={l} accounts={accounts} onDone={variant === 'panel' ? settleAndNext(l) : close} variant={variant} brand={brandOfLine(l)} />
+    : <LineWorkbench key={l.line_id} line={l} accounts={accounts} onDone={variant === 'panel' ? settleAndNext(l) : close} variant={variant} brand={brandOfLine(l)}
+        initialTab={hintOf.get(l.line_id)?.need === 'record' ? 'record' : undefined} />
   const seg = (on: boolean) => `px-3 py-1.5 ${on ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700'}`
   const plain = 'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs'
 
@@ -231,6 +360,30 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
           </button>
         </div>
       </div>
+
+      {!showDone && hints.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <button onClick={() => setNeed('all')}
+            className={`rounded-full border px-2.5 py-1 ${need === 'all' ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-500 hover:border-brand dark:border-slate-600'}`}>
+            All {inYear.length}
+          </button>
+          {(['ready', 'approve', 'choose', 'record', 'look'] as const).filter(n => needCount[n] > 0).map(n => (
+            <button key={n} onClick={() => { setNeed(n); setOpenId(null) }}
+              className={`rounded-full border px-2.5 py-1 ${need === n ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'hover:border-brand dark:border-slate-600'}`}>
+              <span className={need === n ? '' : NEED_TONE[n]}>{NEED_LABEL[n]}</span> <span className="tabular-nums text-slate-500">{needCount[n]}</span>
+            </button>
+          ))}
+          {need === 'ready' && readyToConfirm.length > 0 && (
+            <button onClick={confirmAll} disabled={confirming !== null}
+              title="Settles each with its suggested match, checking it again first; any that no longer fits stays here"
+              className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50">
+              <CheckCheck className="h-3.5 w-3.5" />
+              {confirming ? `Confirming ${confirming.done} of ${confirming.of}…` : `Confirm all ${readyToConfirm.length}`}
+            </button>
+          )}
+          {need === 'approve' && <span className="ml-auto text-[11px] text-slate-500">Approve the bill, and the line matches at the next run (or press Match automatically).</span>}
+        </div>
+      )}
 
       {otherFy.length > 0 && fyFlag.fy && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-100/70 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900/40 dark:text-slate-300">
@@ -282,6 +435,11 @@ export function ReviewQueue({ accountId, accounts, focusLineId = null, from = ''
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-slate-800 dark:text-slate-100">{lineTitle(l)}</span>
                       <span className="block truncate text-[11px] text-slate-400">{lineSubtitle(l)}</span>
+                      {!showDone && (() => {
+                        const h = hintOf.get(l.line_id)
+                        const t = h ? hintLine(h) : ''
+                        return t ? <span className={`block truncate text-[11px] ${NEED_TONE[h!.need]}`}>{t}</span> : null
+                      })()}
                     </span>
                     {showDone && !split && (
                       <span className="hidden max-w-[240px] truncate text-xs text-slate-500 sm:block dark:text-slate-400">
@@ -476,7 +634,7 @@ function OneAtATime({ lines, isLoading, startId, brandOf, accounts, onShow, onDo
 }
 
 // ── One line, being reconciled ──────────────────────────────────────────
-type Tab = 'suggest' | 'several' | 'payroll' | 'find' | 'record' | 'explain' | 'transfer'
+type Tab = 'suggest' | 'several' | 'payroll' | 'labour' | 'find' | 'record' | 'explain' | 'transfer'
 
 /**
  * Settling one line: what it probably is first, each with Match; then, if
@@ -484,15 +642,18 @@ type Tab = 'suggest' | 'several' | 'payroll' | 'find' | 'record' | 'explain' | '
  * record, explain, between accounts) as one choice each. Inline under its
  * row on a narrow screen; beside the list, or on its own, with a header.
  */
-function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
+function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand, initialTab }: {
   line: BankLine
   accounts: { id: string; account_name: string }[]
   onDone: () => void
   variant?: 'inline' | 'panel'
   brand?: BankBrand
+  /** Where to open: Record the expense, when nothing of the payee's is open (561). */
+  initialTab?: Tab
 }) {
   const { toast } = useToast()
-  const [tab, setTab] = useState<Tab>('suggest')
+  const qc = useQueryClient()
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'suggest')
   const [busy, setBusy] = useState(false)
   // The payroll run the Salaries tab opens on, when a suggestion names one.
   const [payrollRun, setPayrollRun] = useState<string | null>(null)
@@ -504,28 +665,11 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
 
   // Fresh each time the line opens: coming back after approving an expense
   // elsewhere, it must show as ready to match, not still "open to approve".
-  const { data: suggestions = [], isLoading } = useQuery({
-    queryKey: ['bank-suggestions', line.line_id],
-    refetchOnMount: 'always',
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('suggest_bank_line_matches', { p_line_id: line.line_id })
-      if (error) throw error
-      return (data ?? []) as Suggestion[]
-    },
-  })
+  const { data: suggestions = [], isLoading } = useQuery(suggestionsQuery(line.line_id))
 
   // Several expenses that add up to this line (452) — the same query the
   // Several payments tab shows.
-  const { data: combos = [] } = useQuery({
-    queryKey: ['bank-combinations', line.line_id],
-    refetchOnMount: 'always',
-    enabled: line.direction === 'debit',
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('suggest_bank_line_combinations', { p_line_id: line.line_id })
-      if (error) throw error
-      return (data ?? []) as LineCombination[]
-    },
-  })
+  const { data: combos = [] } = useQuery({ ...combinationsQuery(line.line_id), enabled: line.direction === 'debit' })
 
   async function apply(kind: string, targetId: string) {
     setBusy(true)
@@ -534,6 +678,9 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
       : await supabase.rpc('apply_bank_line_match', { p_line_id: line.line_id, p_kind: kind, p_target_id: targetId })
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
+    // Taken: out of every other line's suggestions (loaded ahead or earlier).
+    qc.setQueriesData<Suggestion[]>({ queryKey: ['bank-suggestions'] }, old => old?.filter(s => s.target_id !== targetId))
+    qc.removeQueries({ queryKey: ['bank-suggestions', line.line_id] })
     toast(kind === 'bank_charge' ? 'Settled as a bank charge' : 'Reconciled', 'success')
     onDone()
   }
@@ -542,6 +689,7 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
   const ways: { id: Exclude<Tab, 'suggest'>; label: string; icon: React.ReactNode; n?: number }[] = [
     ...(debit ? [{ id: 'several' as const, label: 'Several payments', icon: <Layers className="h-3.5 w-3.5 shrink-0" />, n: combos.length || undefined }] : []),
     ...(debit ? [{ id: 'payroll' as const, label: 'Salaries', icon: <Users className="h-3.5 w-3.5 shrink-0" /> }] : []),
+    ...(debit ? [{ id: 'labour' as const, label: 'Labour pay', icon: <HardHat className="h-3.5 w-3.5 shrink-0" /> }] : []),
     { id: 'find', label: 'Find a record', icon: <Search className="h-3.5 w-3.5 shrink-0" /> },
     { id: 'record', label: debit ? 'Record the expense' : 'Record the sale', icon: <FilePlus2 className="h-3.5 w-3.5 shrink-0" /> },
     { id: 'explain', label: 'Explain it (fee, tax, loan…)', icon: <Coins className="h-3.5 w-3.5 shrink-0" /> },
@@ -601,6 +749,11 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
                     className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
                     <Users className="h-3 w-3" /> Pick people
                   </button>
+                ) : s.kind === 'labour' && s.score < 95 ? (
+                  <button onClick={() => setTab('labour')}
+                    className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
+                    <HardHat className="h-3 w-3" /> Pick who
+                  </button>
                 ) : s.kind === 'expense' && notApproved(s) ? (
                   <Link to={`/expenses/${s.target_id}`} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
                     Open to approve <ExternalLink className="h-3 w-3" />
@@ -609,6 +762,12 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
                   <button onClick={() => apply(s.kind, s.target_id)} disabled={busy}
                     className="flex items-center gap-1 rounded-md bg-brand px-2.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
                     {s.kind === 'bank_charge' ? <><Coins className="h-3 w-3" /> Settle as charge</> : <><Link2 className="h-3 w-3" /> Match</>}
+                  </button>
+                )}
+                {s.kind === 'labour' && s.score >= 95 && (
+                  <button onClick={() => setTab('labour')} title="See or change whose pay this line was"
+                    className="rounded-md border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
+                    <HardHat className="h-3 w-3" />
                   </button>
                 )}
                 {s.kind === 'payroll' && s.detail !== 'pick who this line paid' && (
@@ -648,6 +807,7 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand }: {
           {tab === 'find' && payerRow}
       {tab === 'several' && <SeveralPayments line={line} onDone={onDone} />}
       {tab === 'payroll' && <PayrollLine key={payrollRun ?? 'any'} line={line} accounts={accounts} initialRunId={payrollRun} onDone={onDone} />}
+      {tab === 'labour' && <LabourLine line={line} accounts={accounts} onDone={onDone} />}
       {tab === 'find' && <FindRecord line={line} busy={busy} onPick={apply} />}
       {tab === 'record' && (line.direction === 'debit'
         ? <RecordExpenseFromLine line={line} accountPayer={accountPayer} onDone={onDone} />
