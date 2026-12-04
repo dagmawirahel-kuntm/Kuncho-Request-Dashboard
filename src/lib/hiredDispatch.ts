@@ -36,6 +36,10 @@ export interface Candidate {
   declined: number
   busy: boolean
   already_offered: boolean
+  base_name: string | null      // where he waits for work (566)
+  base_km: number | null        // from there to the pickup, straight line
+  vendor_trips: number          // trips with this job's vendor
+  vendor_regular: boolean
   score: number
   tier: 'A' | 'B' | 'C'
 }
@@ -135,6 +139,35 @@ export function priceWord(ratio: number | null) {
   if (ratio <= 0.9) return { label: 'cheaper', tone: 'text-emerald-600 dark:text-emerald-400' }
   if (ratio <= 1.1) return { label: 'usual price', tone: 'text-slate-500' }
   return { label: 'dearer', tone: 'text-amber-600 dark:text-amber-400' }
+}
+
+export interface Stand { id: string; name: string; area: string | null; kind: 'stand' | 'market' }
+
+/** Truck stands and market areas a driver can wait at (566). */
+export function useStands() {
+  return useQuery({
+    queryKey: ['transport-stands'],
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('transport_stand_options')
+      if (error) throw error
+      return (data ?? []) as Stand[]
+    },
+  })
+}
+
+export interface StandCoverage { stand_id: string | null; stand: string; area: string | null; kind: string | null; pickups: number; avg_fare: number | null; drivers: number; drivers_with_phone: number }
+
+/** Hired pickups around each stand against the drivers based there. */
+export function useStandCoverage(days = 90) {
+  return useQuery({
+    queryKey: ['transport-stand-coverage', days],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('transport_stand_coverage', { p_days: days })
+      if (error) throw error
+      return (data ?? []) as StandCoverage[]
+    },
+  })
 }
 
 export const birr = (n: number | null | undefined) => (n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }))

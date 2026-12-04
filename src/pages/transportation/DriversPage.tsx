@@ -7,10 +7,12 @@ import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useTransportDrivers } from '@/lib/transport'
 import { DriverPicker } from '@/components/transport/DriverPicker'
+import { StandCoverage } from '@/components/transport/StandCoverage'
 import type { TransportDriver } from '@/types/database'
 
-type Filter = 'all' | 'no_phone' | 'no_pay' | 'open' | 'blocked'
+type Filter = 'all' | 'no_phone' | 'no_pay' | 'no_stand' | 'open' | 'blocked'
 const noPay = (d: TransportDriver) => !d.payout_method && !d.account_number
+const noStand = (d: TransportDriver) => !d.base_location_id && d.base_lat == null
 const nameKey = (s: string) => s.toLowerCase().replace(/[^a-zሀ-፿0-9]+/g, ' ').trim()
 
 // The driver list (410, 529). Hired drivers have no login, so this is how we
@@ -30,6 +32,7 @@ export default function DriversPage() {
     all: drivers.length,
     no_phone: drivers.filter(d => !d.phone).length,
     no_pay: drivers.filter(noPay).length,
+    no_stand: drivers.filter(d => d.is_active && noStand(d)).length,
     open: drivers.filter(d => Number(d.open_jobs) > 0).length,
     blocked: drivers.filter(d => d.is_blocked).length,
   }), [drivers])
@@ -44,9 +47,9 @@ export default function DriversPage() {
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase()
     return drivers.filter(d =>
-      (filter === 'all' || (filter === 'no_phone' && !d.phone) || (filter === 'no_pay' && noPay(d))
+      (filter === 'all' || (filter === 'no_phone' && !d.phone) || (filter === 'no_pay' && noPay(d)) || (filter === 'no_stand' && noStand(d))
         || (filter === 'open' && Number(d.open_jobs) > 0) || (filter === 'blocked' && d.is_blocked))
-      && (!n || `${d.full_name} ${d.phone ?? ''} ${d.plate_number ?? ''} ${d.usual_vendor_name ?? ''} ${d.home_area ?? ''} ${d.owner_name ?? ''}`.toLowerCase().includes(n)))
+      && (!n || `${d.full_name} ${d.phone ?? ''} ${d.plate_number ?? ''} ${d.usual_vendor_name ?? ''} ${d.home_area ?? ''} ${d.base_name ?? ''} ${(d.regulars ?? []).map(r => r.name).join(' ')} ${d.owner_name ?? ''}`.toLowerCase().includes(n)))
   }, [drivers, q, filter])
 
   async function merge(group: TransportDriver[]) {
@@ -85,6 +88,8 @@ export default function DriversPage() {
         </p>
       )}
 
+      <StandCoverage />
+
       {adding && (
         <div className="rounded-xl border bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
           <DriverPicker driverId={null} onPick={() => setAdding(false)} />
@@ -117,6 +122,7 @@ export default function DriversPage() {
           {chip('all', 'All')}
           {chip('no_phone', 'No phone')}
           {chip('no_pay', 'No payment details')}
+          {chip('no_stand', 'No stand')}
           {chip('open', 'On a job now')}
           {chip('blocked', "Don't use")}
         </div>
@@ -134,7 +140,6 @@ export default function DriversPage() {
                 {d.last_trip ? ` · last ${formatDate(d.last_trip)}` : ''}
                 {Number(d.open_jobs) > 0 && <span className="font-medium text-brand"> · {d.open_jobs} job{Number(d.open_jobs) === 1 ? '' : 's'} open now</span>}
                 {Number(d.amount_on_jobs) > 0 ? ` · ${formatCurrency(Number(d.amount_on_jobs))} on jobs` : ''}
-                {d.usual_vendor_name ? ` · usually for ${d.usual_vendor_name}` : ''}
                 {Number(d.signed_collections) > 0 && <span> · <PenLine className="inline h-3 w-3" /> signed for {d.signed_collections} collection{Number(d.signed_collections) === 1 ? '' : 's'}</span>}
               </p>
             </li>
