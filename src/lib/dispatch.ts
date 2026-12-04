@@ -1,6 +1,7 @@
-// The dispatch board (530): open transport jobs run by logistics on the
-// phone. Hired drivers and vendors don't log in, so every step here is
-// taken by our own people; the driver only ever gets a read-only trip sheet.
+// The dispatch board (530): open transport jobs run by logistics. Hired
+// drivers and vendors don't log in; since 565 they get links instead — an
+// offer to accept, then a trip link to tell each step and close the trip
+// with the receiver's handover code (see hiredDispatch.ts).
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 
@@ -53,10 +54,16 @@ export interface DispatchRow {
   last_event_by: string | null
   buyer_id: string | null       // the PO's buyer — the only one who signs for its goods (531)
   buyer_name: string | null
+  quoted_fare: number | null    // the fare offered to hired drivers (565)
+  handover_code: string | null  // the receiver gives it to the driver when the goods are off
+  vehicle_class: string | null
+  driver_rating: number | null
+  created_via: string | null
 }
 
 /** How a job's delivery was confirmed, in a few words. */
 export const PROOF_LABEL: Record<string, string> = {
+  handover_code: 'handover code given to the driver',
   collection_signed: 'signed at collection',
   site_signed: 'site signed',
   goods_received: 'goods received',

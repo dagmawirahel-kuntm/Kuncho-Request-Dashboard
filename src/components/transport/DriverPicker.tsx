@@ -5,14 +5,16 @@ import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { HIRED_CLASS_LABEL, payoutLabel, useTransportDrivers } from '@/lib/transport'
+import { useStands } from '@/lib/hiredDispatch'
+import { DriverRegulars } from '@/components/transport/DriverRegulars'
 import type { TransportDriver } from '@/types/database'
 
 const input = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
 
 type Draft = Pick<TransportDriver, 'full_name' | 'phone' | 'plate_number' | 'vehicle_class' | 'payout_method' | 'bank_name' | 'account_number' | 'account_name'
-  | 'licence_number' | 'owner_name' | 'home_area' | 'is_blocked' | 'blocked_reason' | 'notes'>
+  | 'licence_number' | 'owner_name' | 'home_area' | 'is_blocked' | 'blocked_reason' | 'notes' | 'base_location_id'>
 const EMPTY: Draft = { full_name: '', phone: '', plate_number: '', vehicle_class: null, payout_method: null, bank_name: '', account_number: '', account_name: '',
-  licence_number: '', owner_name: '', home_area: '', is_blocked: false, blocked_reason: '', notes: '' }
+  licence_number: '', owner_name: '', home_area: '', is_blocked: false, blocked_reason: '', notes: '', base_location_id: null }
 
 // The hired / ride-hailing driver of a job, from the driver list
 // (migration 410): pick one we know — their phone, plate, vehicle and how
@@ -29,6 +31,7 @@ export function DriverPicker({ driverId, onPick, typedName, defaultClass, fixed 
   const { toast } = useToast()
   const qc = useQueryClient()
   const { data: drivers = [] } = useTransportDrivers()
+  const { data: stands = [] } = useStands()
   const driver = drivers.find(d => d.id === driverId) ?? null
   const [mode, setMode] = useState<'pick' | 'new' | 'edit'>('pick')
   const [draft, setDraft] = useState<Draft>(EMPTY)
@@ -51,7 +54,7 @@ export function DriverPicker({ driverId, onPick, typedName, defaultClass, fixed 
     setDraft({ full_name: driver.full_name, phone: driver.phone ?? '', plate_number: driver.plate_number ?? '', vehicle_class: driver.vehicle_class,
       payout_method: driver.payout_method, bank_name: driver.bank_name ?? '', account_number: driver.account_number ?? '', account_name: driver.account_name ?? '',
       licence_number: driver.licence_number ?? '', owner_name: driver.owner_name ?? '', home_area: driver.home_area ?? '',
-      is_blocked: !!driver.is_blocked, blocked_reason: driver.blocked_reason ?? '', notes: driver.notes ?? '' })
+      is_blocked: !!driver.is_blocked, blocked_reason: driver.blocked_reason ?? '', notes: driver.notes ?? '', base_location_id: driver.base_location_id ?? null })
     setMode('edit')
   }
 
@@ -83,6 +86,12 @@ export function DriverPicker({ driverId, onPick, typedName, defaultClass, fixed 
       : await supabase.from('transport_drivers').insert([row]).select('*').single()
     setSaving(false)
     if (res.error) { toast(res.error.message, 'error'); return }
+    // where he waits for work: a stand, set through the server so it's marked as ours (566)
+    const saved = res.data as TransportDriver
+    if ((draft.base_location_id ?? null) !== (driver && mode === 'edit' ? driver.base_location_id ?? null : null)) {
+      const { error } = await supabase.rpc('dispatch_set_driver_base', { p_driver: saved.id, p_location: draft.base_location_id ?? null })
+      if (error) toast(error.message, 'error')
+    }
     await qc.invalidateQueries({ queryKey: ['transport-drivers'] })
     onPick(res.data as TransportDriver)
     setMode('pick')
@@ -106,9 +115,17 @@ export function DriverPicker({ driverId, onPick, typedName, defaultClass, fixed 
           </select>
           <input className={input} placeholder="Licence no." value={draft.licence_number ?? ''} onChange={e => set('licence_number', e.target.value)} />
           <input className={input} placeholder="Truck owner / broker" value={draft.owner_name ?? ''} onChange={e => set('owner_name', e.target.value)} />
-          <input className={input} placeholder="Where he waits for work (e.g. Merkato)" value={draft.home_area ?? ''} onChange={e => set('home_area', e.target.value)} />
+          <select className={input} value={draft.base_location_id ?? ''} aria-label="Where he waits for work"
+            onChange={e => { const st = stands.find(x => x.id === e.target.value); set('base_location_id', st?.id ?? null); if (st) set('home_area', st.name) }}>
+            <option value="">Waits for work at… (stand)</option>
+            {stands.map(st => <option key={st.id} value={st.id}>{st.name}{st.area ? ` — ${st.area}` : ''}</option>)}
+          </select>
+          {!draft.base_location_id && (
+            <input className={input} placeholder="…or the area, if not listed" value={draft.home_area ?? ''} onChange={e => set('home_area', e.target.value)} />
+          )}
           <input className={input} placeholder="Notes (rates, what he carries well…)" value={draft.notes ?? ''} onChange={e => set('notes', e.target.value)} />
         </div>
+        {mode === 'edit' && driver && <DriverRegulars driver={driver} />}
         <div>
           <p className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-400">Paid by</p>
           <div className="flex flex-wrap gap-1.5">
@@ -159,10 +176,15 @@ export function DriverPicker({ driverId, onPick, typedName, defaultClass, fixed 
             {driver.phone ? <a href={`tel:${driver.phone}`} className="inline-flex items-center gap-1 text-brand hover:underline"><Phone className="h-3 w-3" />{driver.phone}</a> : <span className="text-amber-600">No phone</span>}
             {(driver.plate_number || driver.vehicle_class) && <span className="inline-flex items-center gap-1"><Car className="h-3 w-3" />{[driver.plate_number, driver.vehicle_class ? HIRED_CLASS_LABEL[driver.vehicle_class] ?? driver.vehicle_class : null].filter(Boolean).join(' · ')}</span>}
             {pay ? <span className="inline-flex items-center gap-1"><CreditCard className="h-3 w-3" />{pay}</span> : <span className="text-amber-600">No payment details</span>}
-            {driver.home_area && <span>waits at {driver.home_area}</span>}
+            {(driver.base_name || driver.home_area)
+              ? <span>waits at {driver.base_name ?? driver.home_area}{driver.base_source === 'driver' ? ' (he said)' : driver.base_source === 'history' ? ' (from his trips)' : ''}</span>
+              : driver.base_lat != null ? <span>waits at his pinned spot</span> : <span className="text-amber-600">No stand</span>}
             {driver.owner_name && <span>truck: {driver.owner_name}</span>}
             {driver.licence_number && <span>licence {driver.licence_number}</span>}
           </p>
+          {!!driver.regulars?.length && (
+            <p className="mt-0.5 text-xs text-sky-700 dark:text-sky-300">Regular for {driver.regulars.map(r => `${r.name ?? 'a vendor'}${r.trips ? ` (${r.trips})` : ''}`).join(', ')}</p>
+          )}
           {driver.is_blocked && <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">Don't use{driver.blocked_reason ? ` — ${driver.blocked_reason}` : ''}</p>}
         </div>
         <div className="flex gap-1">
