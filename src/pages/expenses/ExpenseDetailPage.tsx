@@ -1089,7 +1089,10 @@ export default function ExpenseDetailPage() {
               { label: 'Description',        value: expense.item_service_description,                                          icon: <FileText className="h-3.5 w-3.5" /> },
               { label: 'Amount (ETB)',        value: expense.amount_etb != null ? formatCurrency(expense.amount_etb) : null,   icon: <DollarSign className="h-3.5 w-3.5" /> },
               { label: 'Date',               value: expense.date ? formatDate(expense.date) : null,                           icon: null },
-              { label: 'Vendor',             value: vendorName,                                                                icon: <Building2 className="h-3.5 w-3.5" /> },
+              { label: 'Vendor',             value: vendorName && !expense.vendor_id && !expense.paid_to_staff_id && ['admin', 'executive', 'finance', 'procurement_officer'].includes(role ?? '')
+                  // A typed name, no vendor behind it (562): link it to one.
+                  ? <>{vendorName} <Link to={`/vendors/typed?q=${encodeURIComponent(vendorName.replace(/\d{6,}/g, ' ').trim())}`} className="ml-1 text-xs font-medium text-brand hover:underline">typed in — add as a vendor →</Link></>
+                  : vendorName,                                                                                                   icon: <Building2 className="h-3.5 w-3.5" /> },
               { label: 'Vendor Bank Account',value: vendorBank,                                                                icon: null },
               { label: 'Project',            value: projectName,                                                               icon: <FolderKanban className="h-3.5 w-3.5" /> },
               { label: 'Account',            value: expense.accounts?.account_name ?? null,                                   icon: null },
@@ -1113,7 +1116,7 @@ export default function ExpenseDetailPage() {
                   ? `${formatDate(expense.bank_date)} — used for withholding and the books${expense.paid_date && expense.paid_date.slice(0, 10) !== expense.bank_date ? ` (marked paid ${formatDate(expense.paid_date)})` : ''}`
                   : null,                                                                                                       icon: null },
               { label: 'Matched VRF',        value: expense.vendor_receipt_facilitation?.record_name ?? null,                icon: null },
-            ] as { label: string; value: string | null | undefined; icon: React.ReactNode }[])
+            ] as { label: string; value: React.ReactNode; icon: React.ReactNode }[])
               .filter(r => r.value)
               .map(row => (
                 <div key={row.label} className="flex items-start gap-3 px-5 py-3">

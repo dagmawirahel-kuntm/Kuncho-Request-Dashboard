@@ -3,6 +3,8 @@ import { dropRecordCache } from '@/lib/queryCache'
 import { useTaxPeriodLabel } from '@/hooks/useTaxPeriod'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
+import { useCanManageVendors } from '@/lib/vendors'
+import { QuickAddVendor } from '@/components/vendors/QuickAddVendor'
 import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
@@ -587,6 +589,9 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
         setForm(f => ({ ...f, vendor_id: null, paid_to_staff_id: null }))
       }
     }
+    // A typed name added as a vendor on the spot (562), by whoever manages vendors.
+    const canManageVendors = useCanManageVendors()
+    const [addingVendor, setAddingVendor] = useState(false)
     // A typed name that is already a vendor: offer the vendor instead.
     const typedNameMatch = useMemo(() => {
       const n = (form.vendors_name ?? '').trim().toLowerCase()
@@ -1009,7 +1014,25 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
               Is it {typedNameMatch.vendor_name}? Use the vendor →
             </button>
           )}
-          <p className="mt-1 text-[11px] text-slate-400">A typed name doesn't show on any vendor's statement. If they're paid again, ask for them to be added as a vendor.</p>
+          {canManageVendors && !typedNameMatch && (form.vendors_name ?? '').trim().length >= 3 && !addingVendor && (
+            <button type="button" onClick={() => setAddingVendor(true)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline">
+              Add {(form.vendors_name ?? '').trim()} as a vendor →
+            </button>
+          )}
+          {addingVendor && (
+            <div className="mt-2">
+              <QuickAddVendor
+                initialName={(form.vendors_name ?? '').replace(/\d{6,}/g, ' ').replace(/\s+/g, ' ').trim()}
+                initialAccount={(form.vendors_name ?? '').replace(/\s/g, '').match(/\d{8,16}/)?.[0] ?? null}
+                defaultType={form.expense_type === 'transportation' || form.expense_type === 'labor_payment' ? 'Individual' : ''}
+                onAdded={v => { setAddingVendor(false); choosePayee('vendor', v.id); set('vendor_id', v.id); set('vendors_name', v.vendor_name) }}
+                onUseExisting={v => { setAddingVendor(false); choosePayee('vendor', v.id); set('vendor_id', v.id); set('vendors_name', v.vendor_name) }}
+                onCancel={() => setAddingVendor(false)} />
+            </div>
+          )}
+          <p className="mt-1 text-[11px] text-slate-400">
+            A typed name doesn't show on any vendor's statement{canManageVendors ? ' — add them as a vendor if they’re paid again.' : '. If they’re paid again, ask for them to be added as a vendor.'}
+          </p>
         </Field>
       )}
 

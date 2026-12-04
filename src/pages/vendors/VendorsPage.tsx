@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EntityDirectory, type EntityColumn } from '@/components/shared/EntityDirectory'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useVendorMoneyMap, useVendorTypes, useCanManageVendors, type VendorMoney } from '@/lib/vendors'
-import { Plus, Pencil, Trash2, Search, Building2, Users, ShieldCheck, ShieldAlert, Wallet, Power, GitMerge, ClipboardList, Clock } from 'lucide-react'
+import { Plus, Pencil, Trash2, Search, Building2, Users, ShieldCheck, ShieldAlert, Wallet, Power, GitMerge, ClipboardList, Clock, UserPlus } from 'lucide-react'
 
 const PALETTE = [
   '#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444',
@@ -237,7 +237,7 @@ export default function VendorsPage() {
       ) : undefined}
       toolbar={
         <div className="space-y-3">
-          {canWrite && (stats.unverified > 0 || dupCount > 0) && (
+          {canWrite && (
             <div className="flex flex-wrap gap-2">
               {stats.unverified > 0 && (
                 <Link to="/vendors/review" className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-300">
@@ -251,6 +251,10 @@ export default function VendorsPage() {
               )}
               <Link to="/vendors/review?tab=missing" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
                 <ClipboardList className="h-4 w-4" /> Missing details
+              </Link>
+              <Link to="/vendors/typed" title="Bills paid to a typed name, not a vendor: link them to a vendor"
+                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+                <UserPlus className="h-4 w-4" /> Typed-in payees
               </Link>
             </div>
           )}
