@@ -7,7 +7,7 @@ import {
   useCandidates, useDispatchQuote, useOffers, useOffersRefresh, type Candidate, type Offer,
 } from '@/lib/hiredDispatch'
 import { HIRED_CLASS_LABEL } from '@/lib/transport'
-import { Check, Copy, MessageSquare, PhoneOff, Send, Star, Timer, X } from 'lucide-react'
+import { Check, Copy, MapPin, MessageSquare, PhoneOff, Repeat, Send, Star, Timer, X } from 'lucide-react'
 
 /** Ticks every 30 s, for "sent 4 min ago" and the next-round nudge. */
 function useNow() {
@@ -184,13 +184,17 @@ function CandidateRow({ c, on, onToggle }: { c: Candidate; on: boolean; onToggle
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className={`rounded px-1.5 text-[10px] font-bold ${TIER_TONE[c.tier]}`} title="A: well rated, fair price, takes trips. C: new or rarely takes them.">{c.tier}</span>
+            <span className={`rounded px-1.5 text-[10px] font-bold ${TIER_TONE[c.tier]}`} title="A: well rated, fair price, takes trips, close by. C: new or rarely takes them.">{c.tier}</span>
             <span className="truncate font-medium text-slate-800 dark:text-slate-100">{c.name}</span>
             {c.plate && <span className="shrink-0 text-xs text-slate-400">{c.plate}</span>}
           </span>
           <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-slate-500">
             <span>{c.trips} trip{c.trips === 1 ? '' : 's'}</span>
             {c.rating != null && <span className="inline-flex items-center gap-0.5"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{c.rating} ({c.ratings})</span>}
+            {c.vendor_regular && <span className="inline-flex items-center gap-0.5 font-semibold text-sky-700 dark:text-sky-300"><Repeat className="h-3 w-3" />vendor’s regular{c.vendor_trips ? ` · ${c.vendor_trips} trips` : ''}</span>}
+            {c.base_name
+              ? <span className={`inline-flex items-center gap-0.5 ${c.base_km != null && c.base_km <= 3 ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''}`}><MapPin className="h-3 w-3" />waits at {c.base_name}{c.base_km != null ? ` · ${c.base_km} km` : ''}</span>
+              : <span className="text-slate-400">no stand</span>}
             {price && <span className={price.tone}>{price.label}</span>}
             {c.offers >= 2 && <span>took {c.accepted} of {c.offers} offers</span>}
             {c.busy && <span className="font-semibold text-amber-600">on another trip</span>}

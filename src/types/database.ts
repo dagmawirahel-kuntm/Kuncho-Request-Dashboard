@@ -727,6 +727,14 @@ export interface TransportDriver {
   open_jobs?: number
   last_signed_at?: string | null
   signed_collections?: number
+  /** Where he waits for work in the day, and whose regular he is (566). */
+  base_location_id?: string | null
+  base_name?: string | null
+  base_lat?: number | null
+  base_lng?: number | null
+  base_source?: 'driver' | 'logistics' | null
+  base_set_at?: string | null
+  regulars?: { vendor_id: string; name: string | null; trips: number; source: 'history' | 'logistics' }[]
 }
 
 /** v_transport_vehicle_queue — chained ETA per vehicle, own_fleet jobs only. */
@@ -746,7 +754,7 @@ export interface TransportVehicleQueueRow {
 }
 
 // ── Locations ────────────────────────────────────────────────────
-export type LocationKind = 'site' | 'vendor_shop' | 'market' | 'office' | 'workshop' | 'warehouse' | 'client' | 'other'
+export type LocationKind = 'site' | 'vendor_shop' | 'market' | 'office' | 'workshop' | 'warehouse' | 'client' | 'other' | 'stand'
 
 export interface Location {
   id: string

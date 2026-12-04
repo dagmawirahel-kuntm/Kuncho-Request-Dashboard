@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { classLabel, COUNTER_AUTO } from '@/lib/hiredDispatch'
-import { CheckCircle2, Clock, MapPin, Package, Truck, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock, Crosshair, MapPin, Package, Truck, XCircle } from 'lucide-react'
 
 interface OfferView {
   status: 'offered' | 'accepted' | 'declined' | 'countered' | 'lost' | 'refused'
@@ -22,6 +22,9 @@ interface OfferView {
   dropoff: string | null
   dropoff_area: string | null
   items: { name: string; qty: number; unit: string | null }[]
+  base?: string | null          // where he waits for work (566)
+  ask_base?: boolean
+  stands?: { id: string; name: string; area: string | null }[]
 }
 
 const etb = (n: number | null | undefined) => (n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }))
@@ -79,10 +82,12 @@ export default function OfferPage() {
   }
   const state = answer ?? (data.taken ? 'taken' : data.status)
   if (state === 'taken' || state === 'lost') {
-    return <Notice tone="slate" icon={<Truck className="mt-0.5 h-6 w-6 shrink-0" />} title="Another driver took this trip" sub="ይህን ጉዞ ሌላ ሹፌር ወስዶታል። Thank you — we'll send you the next one." />
+    return <Notice tone="slate" icon={<Truck className="mt-0.5 h-6 w-6 shrink-0" />} title="Another driver took this trip" sub="ይህን ጉዞ ሌላ ሹፌር ወስዶታል። Thank you — we'll send you the next one."
+      extra={data.ask_base && token ? <BaseAsk token={token} stands={data.stands ?? []} /> : null} />
   }
   if (state === 'declined') {
-    return <Notice tone="slate" icon={<XCircle className="mt-0.5 h-6 w-6 shrink-0" />} title="You said no to this trip" sub="ይህን ጉዞ አልተቀበሉም። Thank you for answering." />
+    return <Notice tone="slate" icon={<XCircle className="mt-0.5 h-6 w-6 shrink-0" />} title="You said no to this trip" sub="ይህን ጉዞ አልተቀበሉም። Thank you for answering."
+      extra={data.ask_base && token ? <BaseAsk token={token} stands={data.stands ?? []} /> : null} />
   }
   if (state === 'refused') {
     return <Notice tone="slate" icon={<XCircle className="mt-0.5 h-6 w-6 shrink-0" />} title={`Your price of ${etb(data.counter_fare)} ETB was not accepted`} sub="የጠየቁት ዋጋ አልተቀበለም። Thank you — we'll send you the next one." />
@@ -156,6 +161,8 @@ export default function OfferPage() {
             <p className="pt-1 text-center text-xs text-slate-400">The first driver to accept takes the trip. · ቀድሞ የተቀበለ ጉዞውን ይወስዳል።</p>
           </div>
         )}
+
+        {data.ask_base && token && <BaseAsk token={token} stands={data.stands ?? []} />}
       </div>
     </div>
   )
@@ -174,7 +181,7 @@ function Stop({ n, title, name, area }: { n: string; title: string; name: string
   )
 }
 
-function Notice({ tone, icon, title, sub }: { tone: 'red' | 'green' | 'slate'; icon: React.ReactNode; title: string; sub: React.ReactNode }) {
+function Notice({ tone, icon, title, sub, extra }: { tone: 'red' | 'green' | 'slate'; icon: React.ReactNode; title: string; sub: React.ReactNode; extra?: React.ReactNode }) {
   const cls = { red: 'border-red-200 bg-red-50 text-red-900', green: 'border-emerald-200 bg-emerald-50 text-emerald-900', slate: 'border-slate-200 bg-white text-slate-800' }[tone]
   return (
     <div className="min-h-screen bg-slate-100 px-4 py-10">
@@ -182,6 +189,59 @@ function Notice({ tone, icon, title, sub }: { tone: 'red' | 'green' | 'slate'; i
         {icon}
         <div><p className="font-bold">{title}</p><div className="text-sm">{sub}</div></div>
       </div>
+      {extra && <div className="mx-auto mt-3 max-w-md">{extra}</div>}
+    </div>
+  )
+}
+
+/**
+ * Asked once (566): where the driver waits for work in the day. Trips that
+ * start near there rank him higher, so they reach him sooner.
+ */
+function BaseAsk({ token, stands }: { token: string; stands: { id: string; name: string; area: string | null }[] }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function save(location: string | null) {
+    setBusy(true); setError(null)
+    let at: GeolocationPosition | null = null
+    if (!location) {
+      at = await new Promise(resolve => {
+        if (!navigator.geolocation) { resolve(null); return }
+        navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 10000 })
+      })
+      if (!at) { setBusy(false); setError('Couldn’t get your location — pick a place instead · ቦታዎን ማግኘት አልተቻለም'); return }
+    }
+    const { data, error: err } = await supabase.rpc('driver_set_base', {
+      p_token: token, p_location: location,
+      p_lat: at?.coords.latitude ?? null, p_lng: at?.coords.longitude ?? null, p_accuracy: at ? Math.round(at.coords.accuracy) : null,
+    })
+    setBusy(false)
+    if (err) { setError(err.message); return }
+    setSaved((data as { name: string | null }).name ?? 'your spot')
+    qc.invalidateQueries({ queryKey: ['driver-offer', token] })
+  }
+
+  if (saved) {
+    return <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Saved: <b>{saved}</b>. Trips that start near there will reach you sooner. · ተመዝግቧል።</p>
+  }
+  return (
+    <div className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
+      <p className="text-sm font-semibold">Where do you usually wait for work? · ስራ የሚጠብቁት የት ነው?</p>
+      <p className="text-xs text-slate-500">During the day. Trips that start near there will reach you sooner.</p>
+      <div className="grid grid-cols-2 gap-2">
+        {stands.map(st => (
+          <button key={st.id} disabled={busy} onClick={() => save(st.id)} className="rounded-xl border px-3 py-2.5 text-left text-sm font-semibold disabled:opacity-50">
+            {st.name}{st.area && <span className="block text-[11px] font-normal text-slate-400">{st.area}</span>}
+          </button>
+        ))}
+      </div>
+      <button disabled={busy} onClick={() => save(null)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50">
+        <Crosshair className="h-4 w-4" /> {busy ? '…' : 'I’m there now — use my location · ያሉበትን ቦታ ይጠቀሙ'}
+      </button>
+      {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
   )
 }
