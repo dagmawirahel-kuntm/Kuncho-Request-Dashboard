@@ -732,7 +732,7 @@ export interface TransportDriver {
   base_name?: string | null
   base_lat?: number | null
   base_lng?: number | null
-  base_source?: 'driver' | 'logistics' | null
+  base_source?: 'driver' | 'logistics' | 'history' | null   // history: from where his pickups were (567)
   base_set_at?: string | null
   regulars?: { vendor_id: string; name: string | null; trips: number; source: 'history' | 'logistics' }[]
 }

@@ -177,7 +177,7 @@ export function DriverPicker({ driverId, onPick, typedName, defaultClass, fixed 
             {(driver.plate_number || driver.vehicle_class) && <span className="inline-flex items-center gap-1"><Car className="h-3 w-3" />{[driver.plate_number, driver.vehicle_class ? HIRED_CLASS_LABEL[driver.vehicle_class] ?? driver.vehicle_class : null].filter(Boolean).join(' · ')}</span>}
             {pay ? <span className="inline-flex items-center gap-1"><CreditCard className="h-3 w-3" />{pay}</span> : <span className="text-amber-600">No payment details</span>}
             {(driver.base_name || driver.home_area)
-              ? <span>waits at {driver.base_name ?? driver.home_area}{driver.base_source === 'driver' ? ' (he said)' : ''}</span>
+              ? <span>waits at {driver.base_name ?? driver.home_area}{driver.base_source === 'driver' ? ' (he said)' : driver.base_source === 'history' ? ' (from his trips)' : ''}</span>
               : driver.base_lat != null ? <span>waits at his pinned spot</span> : <span className="text-amber-600">No stand</span>}
             {driver.owner_name && <span>truck: {driver.owner_name}</span>}
             {driver.licence_number && <span>licence {driver.licence_number}</span>}

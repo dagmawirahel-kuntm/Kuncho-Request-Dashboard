@@ -54,7 +54,7 @@ export function StandCoverage() {
             </table>
           )}
           <p className="mt-2 text-[11px] text-slate-400">
-            {based === 0 ? 'No driver has a stand yet. ' : ''}A driver’s stand is set when he answers an offer link, or here in his details. Pickups count within 3 km of a stand.
+            {based === 0 ? 'No driver has a stand yet. ' : ''}A driver’s stand comes from where most of his pickups were, until he answers an offer link or logistics sets it in his details. Pickups count within 3 km of a stand.
           </p>
         </div>
       )}
