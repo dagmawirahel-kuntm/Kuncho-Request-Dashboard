@@ -380,6 +380,9 @@ export default function FleetPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">Own vehicles, live availability, and what each is doing right now</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link to="/logistics/vehicle-log" className={secondaryBtn}>
+            <Route className="h-3.5 w-3.5" /> Vehicle log
+          </Link>
           <Link to="/fleet/maintenance" className={secondaryBtn}>
             <Wrench className="h-3.5 w-3.5" /> Maintenance
           </Link>
