@@ -155,6 +155,7 @@ const UsersPage = lazyPage(() => import('@/pages/users/UsersPage'))
 const CalendarPage = lazyPage(() => import('@/pages/calendar/CalendarPage'))
 const FleetPage = lazyPage(() => import('@/pages/logistics/FleetPage'))
 const MyTripsPage = lazyPage(() => import('@/pages/logistics/MyTripsPage'))
+const VehicleLogPage = lazyPage(() => import('@/pages/logistics/VehicleLogPage'))
 const VehicleDetailPage = lazyPage(() => import('@/pages/logistics/VehicleDetailPage'))
 const LocationsMapPage = lazyPage(() => import('@/pages/locations/LocationsMapPage'))
 const LocationsTidyPage = lazyPage(() => import('@/pages/locations/LocationsTidyPage'))
@@ -355,6 +356,7 @@ export const router = createBrowserRouter([
           { path: 'transportation/:id/pay', element: <TransportPaymentFormPage /> },
           { path: 'logistics', element: <FleetPage /> },
           { path: 'logistics/insights', element: <TransportInsightsPage /> },
+          { path: 'logistics/vehicle-log', element: <VehicleLogPage /> },
           { path: 'my-trips', element: <MyTripsPage /> },
           { path: 'logistics/vehicles/:id', element: <VehicleDetailPage /> },
           { path: 'fleet/maintenance', element: <VehicleMaintenancePage /> },

@@ -64,6 +64,7 @@ export const PROOF_LABEL: Record<string, string> = {
   paid_at_gate: 'paid at the gate',
   marked_done: 'marked done',
   cleanup: 'closed at clean-up',
+  driver_location: 'ended by the driver, with location',
 }
 
 export const driverOf = (r: DispatchRow) => ({

@@ -5,15 +5,15 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useLocations, useProjects } from '@/hooks/useLookups'
-import { SearchableSelect } from '@/components/shared/SearchableSelect'
-import { Segmented } from '@/components/shared/Segmented'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { NEXT_STEP, OPEN_JOB_STATUSES, setJobStatus } from '@/lib/transport'
 import { PAPER_LABEL } from '@/lib/fleet'
-import type { Location, TransportJobStatus, TransportJobType } from '@/types/database'
-import { Car, Play, Check, Plus, Fuel, MapPin, ArrowRight, AlertTriangle, Phone, X, Truck, ShieldCheck, Users } from 'lucide-react'
+import type { TransportJobStatus, TransportJobType } from '@/types/database'
+import { Car, Play, Check, Fuel, MapPin, ArrowRight, AlertTriangle, Phone, Truck, ShieldCheck, Users, Navigation, Undo2 } from 'lucide-react'
 import { buzz, chime, confetti, firstTimeToday } from '@/lib/celebrate'
 import { TripCrewPanel } from '@/components/transport/TripCrew'
+import { TripSheet } from '@/components/transport/TripSheet'
+import { PURPOSE_LABEL, discardTrip, useTripStarts } from '@/lib/fleetTrips'
 
 // Trips in a month worth a cheer when the driver reaches them.
 const TRIP_LANDMARKS = [10, 25, 50, 100]
@@ -33,31 +33,27 @@ type Job = {
   completed_at: string | null
   created_at: string
   vehicle_id: string | null
+  transport_mode: string | null
+  created_via: string | null
+  trip_purpose: string | null
+  started_at: string | null
   pickup: { location_name: string; contact_phone: string | null } | null
   dropoff: { location_name: string; contact_phone: string | null; contact_name: string | null } | null
   projects: { project_name: string } | null
 }
 type Paper = { vehicle_id: string | null; staff_id: string | null; kind: string; state: string; days_left: number | null; holder: string }
 
-const inputCls = 'w-full rounded-xl border bg-white px-3 py-3 text-base text-slate-800 outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
-
-/** The saved place a typed name means — by its name or one of its other names. */
-function matchPlace(locations: Location[], text: string) {
-  const key = text.trim().toLowerCase()
-  if (!key) return null
-  return locations.find(l => l.location_name.trim().toLowerCase() === key || (l.aliases ?? []).some(a => a.trim().toLowerCase() === key)) ?? null
-}
-
 // A driver's day on a phone: their vehicle, the job they're on, what's next,
-// and a 30-second "log a trip" for runs nobody booked — so the company's own
-// vehicles show up in the records, not just the hired ones.
+// and "Start a trip" for runs nobody booked. Every trip in our own vehicles
+// starts and ends with the phone's location (563), so their work shows up in
+// the records, not just the hired trucks'.
 export default function MyTripsPage() {
   const { user } = useAuth()
   const { toast } = useToast()
   const qc = useQueryClient()
   const { data: locations = [] } = useLocations()
   const { data: projects = [] } = useProjects()
-  const [logging, setLogging] = useState(false)
+  const [sheet, setSheet] = useState<null | { mode: 'start' | 'end'; job?: Job }>(null)
 
   const { data: me, isLoading: meLoading } = useQuery({
     queryKey: ['my-staff-and-vehicle', user?.id],
@@ -80,7 +76,7 @@ export default function MyTripsPage() {
     queryFn: async () => {
       const ors = [`assigned_staff_id.eq.${staffId}`, ...(vehicle ? [`vehicle_id.eq.${vehicle.id}`] : [])].join(',')
       const { data, error } = await supabase.from('transportation_requests')
-        .select('id, request_name, job_status, job_type, pickup_location_text, dropoff_location_text, completed_at, created_at, vehicle_id, pickup:locations!pickup_location_id(location_name, contact_phone), dropoff:locations!dropoff_location_id(location_name, contact_phone, contact_name), projects(project_name)')
+        .select('id, request_name, job_status, job_type, pickup_location_text, dropoff_location_text, completed_at, created_at, vehicle_id, transport_mode, created_via, trip_purpose, started_at, pickup:locations!pickup_location_id(location_name, contact_phone), dropoff:locations!dropoff_location_id(location_name, contact_phone, contact_name), projects(project_name)')
         .or(ors)
         .gte('created_at', new Date(Date.now() - 60 * 86400000).toISOString())
         .order('created_at', { ascending: true })
@@ -120,19 +116,42 @@ export default function MyTripsPage() {
   const onRoad = jobs.filter(j => j.job_status === 'in_progress')
   const upNext = jobs.filter(j => j.job_status === 'requested' || j.job_status === 'assigned')
   const doneToday = jobs.filter(j => j.job_status === 'completed')
+  const { data: starts } = useTripStarts(onRoad.map(j => j.id))
+  const myOpen = onRoad.find(j => j.transport_mode === 'own_fleet' && j.vehicle_id === vehicle?.id) ?? null
+
+  const { data: fleet = [] } = useQuery({
+    queryKey: ['vehicles', 'active-list'],
+    staleTime: 300_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('vehicles').select('id, name, plate_number').eq('active', true).order('name')
+      if (error) throw error
+      return (data ?? []) as { id: string; name: string; plate_number: string | null }[]
+    },
+  })
+  const vehicleOptions = useMemo(() => fleet.map(v => ({ id: v.id, label: `${v.name}${v.plate_number ? ` · ${v.plate_number}` : ''}` })), [fleet])
+  const projectOptions = useMemo(() => (projects as { id: string; project_name: string; active_for_year?: boolean | null }[])
+    .filter(p => p.active_for_year !== false).map(p => ({ id: p.id, label: p.project_name })), [projects])
+  const placeOptions = useMemo(() => locations.map(l => ({ id: l.id, label: l.location_name })), [locations])
 
   function refresh() {
-    for (const k of ['my-trips', 'my-trips-month', 'my-staff-and-vehicle', 'transportation', 'vehicles', 'fleet-active-jobs']) qc.invalidateQueries({ queryKey: [k] })
+    for (const k of ['my-trips', 'my-trips-month', 'my-staff-and-vehicle', 'transportation', 'vehicles', 'fleet-active-jobs', 'fleet-trip-starts', 'fleet-vehicle-log', 'fleet-reconcile']) qc.invalidateQueries({ queryKey: [k] })
   }
 
+  // Our own vehicles' trips go through the location sheet; a hired job (where
+  // this person is only following it) moves as before.
   async function advance(job: Job, button: HTMLElement | null) {
+    if (job.transport_mode === 'own_fleet') { setSheet({ mode: job.job_status === 'in_progress' ? 'end' : 'start', job }); return }
     const step = NEXT_STEP[job.job_status]
     if (!step) return
     const { data, error } = await setJobStatus([job.id], step.to)
     if (error) { toast(error.message, 'error'); return }
     if (!data?.length) { toast("You can't change this job — ask logistics", 'error'); return }
-    toast(step.to === 'completed' ? 'Done — nice one' : 'Started — drive safe', 'success')
-    if (step.to === 'completed') {
+    await moved(step.to === 'completed', button)
+  }
+
+  async function moved(completed: boolean, button: HTMLElement | null, summary?: string) {
+    toast(summary ?? (completed ? 'Done — nice one' : 'Started — drive safe'), 'success')
+    if (completed) {
       buzz([20, 40, 20])
       confetti('burst', button)
       chime('success')
@@ -146,6 +165,10 @@ export default function MyTripsPage() {
       buzz(30)
     }
     refresh()
+  }
+
+  async function takeBack(job: Job) {
+    try { await discardTrip(job.id); toast('Trip taken back', 'success'); refresh() } catch (e) { toast((e as Error).message, 'error') }
   }
 
   if (meLoading) return <LoadingRows rows={3} className="mx-auto max-w-xl py-6" />
@@ -202,8 +225,9 @@ export default function MyTripsPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <button onClick={() => setLogging(true)} className="flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white shadow-sm active:scale-[.98]">
-          <Plus className="h-5 w-5" /> Log a trip
+        <button onClick={() => myOpen ? setSheet({ mode: 'end', job: myOpen }) : setSheet({ mode: 'start' })}
+          className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-4 text-base font-semibold text-white shadow-sm active:scale-[.98] ${myOpen ? 'bg-emerald-600' : 'bg-brand'}`}>
+          {myOpen ? <><Check className="h-5 w-5" /> End the trip</> : <><Navigation className="h-5 w-5" /> Start a trip</>}
         </button>
         {vehicle?.energy_type === 'fuel' ? (
           <Link to={`/expenses/fuel/new?vehicle_id=${vehicle.id}`} className="flex items-center justify-center gap-2 rounded-2xl border bg-white px-4 py-4 text-base font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -216,17 +240,30 @@ export default function MyTripsPage() {
         )}
       </div>
 
-      {logging && <LogTrip locations={locations as Location[]} projects={projects as { id: string; project_name: string }[]} vehicleId={vehicle?.id ?? null} staffId={staffId}
-        onClose={() => setLogging(false)} onSaved={() => { setLogging(false); refresh() }} />}
+      {sheet && (
+        <TripSheet mode={sheet.mode} vehicles={vehicleOptions} defaultVehicle={vehicle?.id ?? null} projects={projectOptions} places={placeOptions}
+          job={sheet.job ? { id: sheet.job.id, name: sheet.job.created_via === 'trip_log' && sheet.job.job_status === 'in_progress' ? `Trip from ${sheet.job.pickup?.location_name ?? sheet.job.pickup_location_text ?? 'here'}` : sheet.job.request_name, purpose: sheet.job.trip_purpose, vehicle_id: sheet.job.vehicle_id ?? vehicle?.id ?? null } : null}
+          startOdometer={sheet.mode === 'end' && sheet.job ? (starts?.get(sheet.job.id)?.odometer_km ?? null) : null}
+          onClose={() => setSheet(null)}
+          onDone={r => {
+            const ended = sheet.mode === 'end'
+            setSheet(null)
+            const km = r.km != null ? `${r.km} km` : r.line_km != null ? `~${r.line_km} km` : null
+            void moved(ended, null, ended ? ['Trip ended', r.place && `at ${r.place}`, km, r.minutes != null && `${r.minutes} min`].filter(Boolean).join(' · ') : 'Trip started — drive safe')
+          }} />
+      )}
 
-      <Section title="On the road" empty={null} jobs={onRoad} onAdvance={advance} truckId={truckId} highlight />
-      <Section title="Up next" empty="Nothing waiting — log a trip when you go somewhere" jobs={upNext} onAdvance={advance} truckId={truckId} />
+      <Section title="On the road" empty={null} jobs={onRoad} onAdvance={advance} truckId={truckId} highlight starts={starts} onTakeBack={takeBack} />
+      <Section title="Up next" empty="Nothing waiting — press Start a trip whenever you drive somewhere for work" jobs={upNext} onAdvance={advance} truckId={truckId} />
       <Section title="Done today" empty={null} jobs={doneToday} onAdvance={advance} truckId={truckId} />
     </div>
   )
 }
 
-function Section({ title, jobs, empty, onAdvance, highlight, truckId }: { title: string; jobs: Job[]; empty: string | null; onAdvance: (j: Job, button: HTMLElement | null) => void; highlight?: boolean; truckId: string | null }) {
+function Section({ title, jobs, empty, onAdvance, highlight, truckId, starts, onTakeBack }: {
+  title: string; jobs: Job[]; empty: string | null; onAdvance: (j: Job, button: HTMLElement | null) => void; highlight?: boolean; truckId: string | null
+  starts?: Map<string, { at: string }>; onTakeBack?: (j: Job) => void
+}) {
   if (!jobs.length && !empty) return null
   return (
     <section>
@@ -240,20 +277,39 @@ function Section({ title, jobs, empty, onAdvance, highlight, truckId }: { title:
             const phone = j.dropoff?.contact_phone ?? j.pickup?.contact_phone
             return (
               <li key={j.id} className={`rounded-2xl border bg-white p-4 shadow-sm dark:bg-slate-800 ${highlight ? 'border-violet-300! ring-2 ring-violet-100 dark:border-violet-700! dark:ring-violet-900/30' : 'dark:border-slate-700'}`}>
-                <p className="text-base font-semibold text-slate-800 dark:text-slate-100">{j.request_name ?? 'Trip'}</p>
+                <p className="text-base font-semibold text-slate-800 dark:text-slate-100">
+                  {j.created_via === 'trip_log' && j.job_status === 'in_progress' ? `Trip from ${from ?? 'here'}` : (j.request_name ?? 'Trip')}
+                </p>
                 {(from || to) && (
                   <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
                     <MapPin className="h-3.5 w-3.5" />{from ?? '?'} <ArrowRight className="h-3.5 w-3.5" /> {to ?? '?'}
                   </p>
                 )}
-                {j.projects?.project_name && <p className="mt-0.5 text-xs text-slate-400">{j.projects.project_name}</p>}
+                {(j.projects?.project_name || j.trip_purpose) && (
+                  <p className="mt-0.5 text-xs text-slate-400">{[j.trip_purpose && PURPOSE_LABEL[j.trip_purpose], j.projects?.project_name].filter(Boolean).join(' · ')}</p>
+                )}
+                {j.job_status === 'in_progress' && (() => {
+                  const at = starts?.get(j.id)?.at ?? j.started_at
+                  const mins = at ? Math.round((Date.now() - new Date(at).getTime()) / 60000) : null
+                  return (
+                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-violet-700 dark:text-violet-300">
+                      {at && <span>On the road since {new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{mins != null && mins > 0 ? ` · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`}` : ''}</span>}
+                      {!starts?.get(j.id) && j.transport_mode === 'own_fleet' && <span className="text-xs font-normal text-amber-700 dark:text-amber-400">started without a location</span>}
+                      {onTakeBack && j.created_via === 'trip_log' && mins != null && mins <= 30 && (
+                        <button onClick={() => onTakeBack(j)} className="inline-flex items-center gap-1 text-xs font-normal text-slate-500 underline">
+                          <Undo2 className="h-3 w-3" /> Started by mistake?
+                        </button>
+                      )}
+                    </p>
+                  )
+                })()}
                 <TripCrewToggle jobId={j.id} isTruck={j.vehicle_id === truckId} />
                 <div className="mt-3 flex gap-2">
                   {step && (
                     <button onClick={e => onAdvance(j, e.currentTarget)}
                       className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold text-white active:scale-[.98] ${j.job_status === 'in_progress' ? 'bg-emerald-600' : 'bg-violet-600'}`}>
                       {j.job_status === 'in_progress' ? <Check className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-                      {j.job_status === 'in_progress' ? "I've arrived — done" : 'Start'}
+                      {j.job_status === 'in_progress' ? (j.transport_mode === 'own_fleet' ? 'End the trip here' : "I've arrived — done") : 'Start'}
                     </button>
                   )}
                   {phone && step && (
@@ -268,71 +324,6 @@ function Section({ title, jobs, empty, onAdvance, highlight, truckId }: { title:
         </ul>
       )}
     </section>
-  )
-}
-
-function LogTrip({ locations, projects, vehicleId, staffId, onClose, onSaved }: {
-  locations: Location[]; projects: { id: string; project_name: string }[]; vehicleId: string | null; staffId: string
-  onClose: () => void; onSaved: () => void
-}) {
-  const { user } = useAuth()
-  const { toast } = useToast()
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [kind, setKind] = useState<TransportJobType>('material_move')
-  const [projectId, setProjectId] = useState<string | null>(null)
-  const [when, setWhen] = useState<'done' | 'now'>('done')
-  const [saving, setSaving] = useState(false)
-  const placeNames = useMemo(() => [...new Set(locations.flatMap(l => [l.location_name, ...(l.aliases ?? [])]))].sort(), [locations])
-  const projectOptions = useMemo(() => projects.map(p => ({ id: p.id, label: p.project_name })), [projects])
-
-  async function save() {
-    if (!from.trim() || !to.trim()) { toast('Where from and where to?', 'error'); return }
-    setSaving(true)
-    const fromPlace = matchPlace(locations, from)
-    const toPlace = matchPlace(locations, to)
-    const now = new Date().toISOString()
-    const { error } = await supabase.from('transportation_requests').insert([{
-      request_name: `${fromPlace?.location_name ?? from.trim()} → ${toPlace?.location_name ?? to.trim()}`,
-      requested_date: now.slice(0, 10),
-      job_type: kind,
-      transport_mode: 'own_fleet',
-      vehicle_id: vehicleId,
-      assigned_staff_id: staffId,
-      requested_by_id: user?.id ?? null,
-      pickup_location_id: fromPlace?.id ?? null,
-      pickup_location_text: from.trim(),
-      dropoff_location_id: toPlace?.id ?? null,
-      dropoff_location_text: to.trim(),
-      project_id: projectId ?? toPlace?.project_id ?? fromPlace?.project_id ?? null,
-      priority: 'normal',
-      job_status: when === 'done' ? 'completed' : 'in_progress',
-      ...(when === 'done' ? { completed_at: now, actual_delivery_date: now.slice(0, 10) } : {}),
-    }])
-    setSaving(false)
-    if (error) { toast(error.message, 'error'); return }
-    toast(when === 'done' ? 'Trip logged' : 'Trip started', 'success')
-    onSaved()
-  }
-
-  return (
-    <div className="space-y-3 rounded-2xl border bg-white p-4 shadow-lg dark:border-slate-700 dark:bg-slate-800">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold text-slate-800 dark:text-slate-100">Log a trip</h2>
-        <button onClick={onClose} aria-label="Close" className="rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-5 w-5" /></button>
-      </div>
-      <datalist id="trip-places">{placeNames.map(n => <option key={n} value={n} />)}</datalist>
-      <input list="trip-places" className={inputCls} placeholder="From — e.g. Workshop" value={from} onChange={e => setFrom(e.target.value)} />
-      <input list="trip-places" className={inputCls} placeholder="To — e.g. Merkato" value={to} onChange={e => setTo(e.target.value)} />
-      <Segmented value={kind} onChange={setKind} ariaLabel="What"
-        options={[{ value: 'material_move', label: 'Materials' }, { value: 'people_move', label: 'People' }, { value: 'document_courier', label: 'Documents' }]} />
-      <SearchableSelect value={projectId} onChange={setProjectId} options={projectOptions} placeholder="For a project? (optional)" />
-      <Segmented value={when} onChange={setWhen} ariaLabel="When"
-        options={[{ value: 'done', label: 'Already done' }, { value: 'now', label: 'Starting now' }]} />
-      <button onClick={save} disabled={saving} className="w-full rounded-xl bg-brand py-3 text-base font-semibold text-white disabled:opacity-50">
-        {saving ? 'Saving…' : 'Save trip'}
-      </button>
-    </div>
   )
 }
 

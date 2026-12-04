@@ -1,0 +1,184 @@
+import { useMemo, useState } from 'react'
+import { Crosshair, Gauge, Loader2, MapPin, Navigation, RotateCw, X } from 'lucide-react'
+import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import { useToast } from '@/contexts/ToastContext'
+import {
+  HERE_M, TRIP_PURPOSES, distanceLabel, endTrip, startTrip, useGeoFix, usePlaceAt, type TripPurpose,
+} from '@/lib/fleetTrips'
+
+type Option = { id: string; label: string }
+
+const inputCls = 'w-full rounded-xl border bg-white px-3 py-3 text-base text-slate-800 outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
+
+/**
+ * Start or end a trip in one of our vehicles. The phone's location is
+ * required both times; it snaps to the nearest saved place, or the driver
+ * names the place (or picks a saved one that has no map position yet).
+ */
+export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, places, startOdometer, presetPurpose, onClose, onDone }: {
+  mode: 'start' | 'end'
+  /** A requested trip being started, or the trip being ended. */
+  job?: { id: string; name: string | null; purpose?: string | null; vehicle_id?: string | null } | null
+  vehicles: Option[]
+  defaultVehicle: string | null
+  projects: Option[]
+  places: Option[]
+  startOdometer?: number | null
+  presetPurpose?: TripPurpose | null
+  onClose: () => void
+  onDone: (result: { km?: number | null; line_km?: number | null; minutes?: number | null; place?: string | null }) => void
+}) {
+  const { toast } = useToast()
+  const { fix, retry } = useGeoFix()
+  const { data: near, isFetching: placing } = usePlaceAt(fix)
+  const here = near && near.distance_m <= Math.max(HERE_M, fix.state === 'ok' ? Math.min(fix.accuracy, 800) : 0) ? near : null
+
+  const isRequested = mode === 'start' && !!job
+  const [vehicle, setVehicle] = useState<string | null>(job?.vehicle_id ?? defaultVehicle)
+  const [purpose, setPurpose] = useState<TripPurpose | null>((presetPurpose ?? (job?.purpose as TripPurpose | null)) ?? null)
+  const [project, setProject] = useState<string | null>(null)
+  const [odometer, setOdometer] = useState('')
+  const [note, setNote] = useState('')
+  const [place, setPlace] = useState<string | null>(null)
+  const [placeName, setPlaceName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const projectFromHere = here?.project_id ?? null
+  const needsProject = mode === 'start' && !isRequested && purpose === 'site' && !project && !projectFromHere
+  const odo = odometer.trim() === '' ? null : Number(odometer.replace(/[, ]/g, ''))
+  const odoBad = odo != null && (!Number.isFinite(odo) || odo < 0 || (startOdometer != null && odo < startOdometer))
+  const ready = fix.state === 'ok' && !busy && !odoBad && (mode === 'end' || isRequested || (!!purpose && !needsProject)) && (mode === 'end' || !!vehicle)
+
+  const title = mode === 'end' ? 'End the trip' : isRequested ? 'Start this trip' : 'Start a trip'
+  const placeOptions = useMemo(() => places, [places])
+
+  async function submit() {
+    if (fix.state !== 'ok') return
+    setBusy(true)
+    try {
+      if (mode === 'start') {
+        await startTrip({ vehicle, fix, purpose, project: project ?? (purpose === 'site' ? projectFromHere : null), odometer: odo, note,
+          place: here ? null : place, placeName: here ? '' : placeName, job: job?.id ?? null })
+        onDone({})
+      } else {
+        const r = await endTrip({ job: job!.id, fix, odometer: odo, note, place: here ? null : place, placeName: here ? '' : placeName })
+        onDone(r)
+      }
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}
+        className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl dark:bg-slate-800">
+        <header className="flex items-start justify-between gap-3 border-b px-5 pb-3 pt-4 dark:border-slate-700">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">{title}</h2>
+            {job?.name && <p className="truncate text-sm text-slate-500">{job.name}</p>}
+          </div>
+          <button onClick={onClose} aria-label="Close" className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-5 w-5" /></button>
+        </header>
+
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {/* Where you are — required */}
+          {/* The app's base stylesheet colours every border, so the state's colour is set here. */}
+          <section style={{ borderColor: fix.state === 'ok' ? '#6ee7b7' : fix.state === 'locating' ? undefined : '#fca5a5' }}
+            className={`rounded-2xl border-2 p-3 ${fix.state === 'ok' ? 'bg-emerald-50/60 dark:bg-emerald-900/10' : fix.state === 'locating' ? '' : 'bg-red-50 dark:bg-red-900/10'}`}>
+            <div className="flex items-start gap-3">
+              <div className={`mt-0.5 rounded-full p-2 ${fix.state === 'ok' ? 'bg-emerald-600 text-white' : fix.state === 'locating' ? 'bg-slate-100 text-slate-500 dark:bg-slate-700' : 'bg-red-600 text-white'}`}>
+                {fix.state === 'locating' ? <Loader2 className="h-5 w-5 animate-spin" /> : fix.state === 'ok' ? <Navigation className="h-5 w-5" /> : <Crosshair className="h-5 w-5" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                {fix.state === 'locating' && <><p className="font-semibold text-slate-800 dark:text-slate-100">Finding where you are…</p><p className="text-sm text-slate-500">Allow location when the phone asks.</p></>}
+                {fix.state === 'ok' && (
+                  here ? <>
+                    <p className="font-semibold text-emerald-800 dark:text-emerald-300">You’re at {here.place_name}</p>
+                    <p className="text-sm text-emerald-700/80 dark:text-emerald-400/80">{distanceLabel(here.distance_m)} away · accurate to {fix.accuracy} m</p>
+                  </> : <>
+                    <p className="font-semibold text-slate-800 dark:text-slate-100">{placing ? 'Checking the place…' : 'Location found'}</p>
+                    <p className="text-sm text-slate-500">
+                      Accurate to {fix.accuracy} m{near ? ` · nearest saved place ${near.place_name}, ${distanceLabel(near.distance_m)} away` : ''}
+                    </p>
+                  </>
+                )}
+                {(fix.state === 'denied' || fix.state === 'unavailable' || fix.state === 'error') && <>
+                  <p className="font-semibold text-red-800 dark:text-red-300">No location, so the trip can’t {mode === 'end' ? 'end' : 'start'}</p>
+                  <p className="text-sm text-red-700 dark:text-red-400">{fix.message}</p>
+                </>}
+              </div>
+              {fix.state !== 'locating' && (
+                <button onClick={retry} className="rounded-lg p-2 text-slate-500 hover:bg-white/60 dark:hover:bg-slate-700" aria-label="Find again"><RotateCw className="h-4 w-4" /></button>
+              )}
+            </div>
+            {fix.state === 'ok' && !here && !placing && (
+              <div className="mt-3 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Where is this? <span className="font-normal text-slate-400">(optional)</span></p>
+                <SearchableSelect value={place} onChange={v => { setPlace(v); if (v) setPlaceName('') }} options={placeOptions} placeholder="A saved place" />
+                {!place && <input className={inputCls} placeholder="…or name it, e.g. Bole garage" value={placeName} onChange={e => setPlaceName(e.target.value)} />}
+              </div>
+            )}
+          </section>
+
+          {mode === 'start' && !isRequested && (
+            <>
+              {vehicles.length > 1 && (
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">Vehicle</span>
+                  <select id="trip-vehicle" value={vehicle ?? ''} onChange={e => setVehicle(e.target.value || null)} className={inputCls}>
+                    <option value="">Pick the vehicle</option>
+                    {vehicles.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+                  </select>
+                </label>
+              )}
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">What is the trip for?</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {TRIP_PURPOSES.map(p => (
+                    <button key={p.id} type="button" onClick={() => setPurpose(p.id)} aria-pressed={purpose === p.id}
+                      style={purpose === p.id ? { borderColor: 'var(--color-brand)' } : undefined}
+                      className={`rounded-xl border-2 px-3 py-2.5 text-left text-sm ${purpose === p.id ? 'bg-brand/10 font-semibold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-200'}`}>
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                {purpose && <p className="mt-1.5 text-xs text-slate-500">{TRIP_PURPOSES.find(p => p.id === purpose)?.hint}</p>}
+              </fieldset>
+              {purpose === 'site' && (
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">Which site?{projectFromHere && !project ? <span className="font-normal text-slate-400"> (you’re at it)</span> : ''}</span>
+                  <SearchableSelect value={project ?? projectFromHere} onChange={setProject} options={projects} placeholder="Pick the site" />
+                </label>
+              )}
+            </>
+          )}
+
+          <label className="block">
+            <span className="mb-1 flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+              <Gauge className="h-4 w-4 text-slate-400" /> Odometer now <span className="font-normal text-slate-400">(km, if you can read it)</span>
+            </span>
+            <input id="trip-odometer" inputMode="numeric" className={`${inputCls} ${odoBad ? 'border-red-400 ring-2 ring-red-200' : ''}`}
+              placeholder={startOdometer != null ? `More than ${startOdometer.toLocaleString('en-US')}` : 'e.g. 312600'} value={odometer} onChange={e => setOdometer(e.target.value)} />
+            {odoBad && <span className="mt-1 block text-xs text-red-600">{startOdometer != null && odo != null && odo < startOdometer ? `It started at ${startOdometer.toLocaleString('en-US')} km` : 'Numbers only'}</span>}
+          </label>
+
+          <input id="trip-note" className={inputCls} placeholder={mode === 'end' ? 'Note, e.g. what you dropped off (optional)' : 'Note, e.g. what you’re carrying (optional)'}
+            value={note} onChange={e => setNote(e.target.value)} />
+        </div>
+
+        <footer className="border-t px-5 py-3 dark:border-slate-700" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+          <button onClick={submit} disabled={!ready}
+            className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-base font-semibold text-white disabled:opacity-40 ${mode === 'end' ? 'bg-emerald-600' : 'bg-brand'}`}>
+            {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <MapPin className="h-5 w-5" />}
+            {mode === 'end' ? 'End the trip here' : 'Start the trip here'}
+          </button>
+          {mode === 'start' && !isRequested && !purpose && fix.state === 'ok' && <p className="mt-1.5 text-center text-xs text-slate-500">Pick what the trip is for.</p>}
+          {needsProject && <p className="mt-1.5 text-center text-xs text-slate-500">Pick the site.</p>}
+        </footer>
+      </div>
+    </div>
+  )
+}
