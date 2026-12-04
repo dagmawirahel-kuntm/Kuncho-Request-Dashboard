@@ -84,6 +84,7 @@ const PaymentRequestsPage = lazyPage(() => import('@/pages/finance/PaymentReques
 const PaymentRequestDetailPage = lazyPage(() => import('@/pages/finance/PaymentRequestDetailPage'))
 const VendorContractPage = lazyPage(() => import('@/pages/vendors/VendorContractPage'))
 const VendorReviewPage = lazyPage(() => import('@/pages/vendors/VendorReviewPage'))
+const TypedVendorsPage = lazyPage(() => import('@/pages/vendors/TypedVendorsPage'))
 const ProjectsPage = lazyPage(() => import('@/pages/projects/ProjectsPage'))
 const ProjectFormPage = lazyPage(() => import('@/pages/projects/ProjectFormPage'))
 const ProjectWorkspacePage = lazyPage(() => import('@/pages/projects/ProjectWorkspacePage'))
@@ -374,6 +375,7 @@ export const router = createBrowserRouter([
               { path: 'vendors', element: <VendorsPage /> },
               { path: 'vendors/new', element: <VendorFormPage /> },
               { path: 'vendors/review', element: <VendorReviewPage /> },
+              { path: 'vendors/typed', element: <TypedVendorsPage /> },
               { path: 'vendors/:id', element: <VendorDetailPage /> },
               { path: 'vendors/:id/edit', element: <VendorFormPage /> },
               { path: 'vendors/:id/contract', element: <VendorContractPage /> },
