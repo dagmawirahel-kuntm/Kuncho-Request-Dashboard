@@ -24,11 +24,12 @@ import { LineHistory, UndoMatch } from '@/components/cash/LineHistory'
 import { SeveralPayments } from './SeveralPayments'
 import { PayrollLine } from './PayrollLine'
 import { LabourLine } from './LabourLine'
+import { SeveralInvoices } from './SeveralInvoices'
 import { PayerSelect, RecordExpenseFromLine, RecordSaleFromLine } from './RecordFromLine'
 import { useAccountPayer } from '@/lib/bankPayers'
 import {
   ArrowLeft, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Coins, ExternalLink, History, Link2, RefreshCw,
-  Repeat, Search, SkipForward, Sparkles, AlertTriangle, Layers, FilePlus2, UserCheck, Users, Wand2, HardHat,
+  Repeat, Search, SkipForward, Sparkles, AlertTriangle, Layers, FilePlus2, UserCheck, Users, Wand2, HardHat, Receipt,
 } from 'lucide-react'
 
 /** The queue as a list (with the open line beside it on a wide screen), or one line at a time. */
@@ -81,7 +82,7 @@ const NEED_TONE: Record<Need, string> = {
   choose: 'text-sky-700 dark:text-sky-300', record: 'text-violet-700 dark:text-violet-300', look: 'text-slate-400',
 }
 // What "Confirm all" may settle: what apply_bank_line_match settles.
-const CONFIRMABLE = new Set(['expense', 'expense_part', 'batch', 'vrf', 'vrf_part', 'payroll', 'labour', 'sale', 'bank_charge'])
+const CONFIRMABLE = new Set(['expense', 'expense_part', 'batch', 'vrf', 'vrf_part', 'payroll', 'labour', 'sale', 'sales', 'bank_charge'])
 function hintLine(h: LineHint): string {
   switch (h.need) {
     case 'ready': return `Ready: ${h.label ?? ''}`
@@ -634,7 +635,7 @@ function OneAtATime({ lines, isLoading, startId, brandOf, accounts, onShow, onDo
 }
 
 // ── One line, being reconciled ──────────────────────────────────────────
-type Tab = 'suggest' | 'several' | 'payroll' | 'labour' | 'find' | 'record' | 'explain' | 'transfer'
+type Tab = 'suggest' | 'several' | 'invoices' | 'payroll' | 'labour' | 'find' | 'record' | 'explain' | 'transfer'
 
 /**
  * Settling one line: what it probably is first, each with Match; then, if
@@ -690,6 +691,8 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand, init
     ...(debit ? [{ id: 'several' as const, label: 'Several payments', icon: <Layers className="h-3.5 w-3.5 shrink-0" />, n: combos.length || undefined }] : []),
     ...(debit ? [{ id: 'payroll' as const, label: 'Salaries', icon: <Users className="h-3.5 w-3.5 shrink-0" /> }] : []),
     ...(debit ? [{ id: 'labour' as const, label: 'Labour pay', icon: <HardHat className="h-3.5 w-3.5 shrink-0" /> }] : []),
+    ...(!debit ? [{ id: 'invoices' as const, label: 'Several invoices', icon: <Receipt className="h-3.5 w-3.5 shrink-0" />,
+      n: suggestions.filter(s => s.kind === 'sales').length || undefined }] : []),
     { id: 'find', label: 'Find a record', icon: <Search className="h-3.5 w-3.5 shrink-0" /> },
     { id: 'record', label: debit ? 'Record the expense' : 'Record the sale', icon: <FilePlus2 className="h-3.5 w-3.5 shrink-0" /> },
     { id: 'explain', label: 'Explain it (fee, tax, loan…)', icon: <Coins className="h-3.5 w-3.5 shrink-0" /> },
@@ -764,6 +767,12 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand, init
                     {s.kind === 'bank_charge' ? <><Coins className="h-3 w-3" /> Settle as charge</> : <><Link2 className="h-3 w-3" /> Match</>}
                   </button>
                 )}
+                {s.kind === 'sales' && (
+                  <button onClick={() => setTab('invoices')} title="See or change which invoices this line paid"
+                    className="rounded-md border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
+                    <Receipt className="h-3 w-3" />
+                  </button>
+                )}
                 {s.kind === 'labour' && s.score >= 95 && (
                   <button onClick={() => setTab('labour')} title="See or change whose pay this line was"
                     className="rounded-md border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
@@ -808,6 +817,7 @@ function LineWorkbench({ line, accounts, onDone, variant = 'inline', brand, init
       {tab === 'several' && <SeveralPayments line={line} onDone={onDone} />}
       {tab === 'payroll' && <PayrollLine key={payrollRun ?? 'any'} line={line} accounts={accounts} initialRunId={payrollRun} onDone={onDone} />}
       {tab === 'labour' && <LabourLine line={line} accounts={accounts} onDone={onDone} />}
+      {tab === 'invoices' && <SeveralInvoices line={line} onDone={onDone} />}
       {tab === 'find' && <FindRecord line={line} busy={busy} onPick={apply} />}
       {tab === 'record' && (line.direction === 'debit'
         ? <RecordExpenseFromLine line={line} accountPayer={accountPayer} onDone={onDone} />
