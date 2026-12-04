@@ -122,6 +122,7 @@ const InvoiceDocumentPage = lazyPage(() => import('@/pages/invoices/InvoiceDocum
 const CompanyProfilePage = lazyPage(() => import('@/pages/settings/CompanyProfilePage'))
 const VerifyDocumentPage = lazyPage(() => import('@/pages/public/VerifyDocumentPage'))
 const TripSheetPage = lazyPage(() => import('@/pages/public/TripSheetPage'))
+const OfferPage = lazyPage(() => import('@/pages/public/OfferPage'))
 const DispatchBoardPage = lazyPage(() => import('@/pages/transportation/DispatchBoardPage'))
 const PaymentRequestPage = lazyPage(() => import('@/pages/clients/PaymentRequestPage'))
 const InvoicesPage = lazyPage(() => import('@/pages/invoices/InvoicesPage'))
@@ -266,6 +267,7 @@ export const router = createBrowserRouter([
   { path: '/verify/:token', element: <VerifyDocumentPage /> },
   // A hired driver's trip sheet, sent by logistics: read only, no sign-in (530).
   { path: '/trip/:token', element: <TripSheetPage /> },
+  { path: '/offer/:token', element: <OfferPage /> },
   {
     element: <ProtectedRoute />,
     children: [

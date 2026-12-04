@@ -8,8 +8,10 @@ import { formatDate } from '@/lib/utils'
 import {
   driverOf, mapHref, PROOF_LABEL, sheetMessage, sheetUrl, smsHref, telegramHref, useDispatchBoard, useDispatchRefresh, type DispatchRow,
 } from '@/lib/dispatch'
+import { FindDriverDialog } from '@/components/transport/FindDriver'
+import { birr, useOffers, type Offer } from '@/lib/hiredDispatch'
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, Copy, MessageSquare, Navigation, PackageCheck, Phone, PhoneCall, Send, Truck, X,
+  AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, Copy, Eye, KeyRound, MessageSquare, Navigation, PackageCheck, Phone, PhoneCall, Search, Send, Star, Truck, X,
 } from 'lucide-react'
 
 const ROLES = ['admin', 'executive', 'finance', 'operations_manager', 'procurement_officer', 'logistics_officer']
@@ -27,6 +29,13 @@ export default function DispatchBoardPage() {
   const { data: rows = [], isLoading } = useDispatchBoard()
   const [section, setSection] = useState<Section>('late')
   const [delivering, setDelivering] = useState<DispatchRow | null>(null)
+  const [finding, setFinding] = useState<DispatchRow | null>(null)
+  const { data: openOffers = [] } = useOffers()
+  const offersByJob = useMemo(() => {
+    const m = new Map<string, Offer[]>()
+    for (const o of openOffers) { const l = m.get(o.job_id); if (l) l.push(o); else m.set(o.job_id, [o]) }
+    return m
+  }, [openOffers])
 
   const today = new Date().toISOString().slice(0, 10)
   const groups = useMemo(() => {
@@ -56,7 +65,8 @@ export default function DispatchBoardPage() {
       <div>
         <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><ClipboardList className="h-5 w-5 text-brand" /> Dispatch board</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Drivers and vendors don't use Kuncho — you move each job on: call, send the trip sheet, mark it picked up and delivered. The driver is paid once it's delivered.
+          For a hired truck, <b>Find a driver</b>: the trip goes to the best three drivers by link and the first to accept takes it. He tells each step on his link and
+          closes the trip with the receiver's handover code — then the cashier can pay him. You can still call and mark it delivered yourself.
         </p>
       </div>
       {!canRun && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">You can see the board; logistics, procurement or management move the jobs on.</p>}
@@ -72,22 +82,26 @@ export default function DispatchBoardPage() {
         : groups[shownSection].length === 0 ? <p className="rounded-xl border bg-white py-12 text-center text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-800">Nothing here.</p>
         : (
           <ul className="space-y-2">
-            {groups[shownSection].map(r => <JobCard key={r.id} r={r} canRun={canRun} onDeliver={() => setDelivering(r)} />)}
+            {groups[shownSection].map(r => <JobCard key={r.id} r={r} canRun={canRun} offers={offersByJob.get(r.id) ?? []} onFind={() => setFinding(r)} onDeliver={() => setDelivering(r)} />)}
           </ul>
         )}
 
       {delivering && <DeliverDialog r={delivering} onClose={() => setDelivering(null)} />}
+      {finding && <FindDriverDialog r={finding} onClose={() => setFinding(null)} />}
     </div>
   )
 }
 
-function JobCard({ r, canRun, onDeliver }: { r: DispatchRow; canRun: boolean; onDeliver: () => void }) {
+function JobCard({ r, canRun, offers, onFind, onDeliver }: { r: DispatchRow; canRun: boolean; offers: Offer[]; onFind: () => void; onDeliver: () => void }) {
   const { toast } = useToast()
   const refresh = useDispatchRefresh()
   const [busy, setBusy] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [showCode, setShowCode] = useState(false)
   const d = driverOf(r)
   const open = r.job_status !== 'completed'
+  const needsDriver = open && !r.hired_driver_id && !r.vehicle_plate && !r.staff_driver
+  const asking = offers.filter(o => o.status === 'countered').length
   const when = r.expected_delivery_date ?? r.requested_date
 
   async function call(fn: string, args: Record<string, unknown>, ok: string) {
@@ -138,15 +152,39 @@ function JobCard({ r, canRun, onDeliver }: { r: DispatchRow; canRun: boolean; on
           : r.hired_driver_id ? <Link to="/transportation/drivers" className="ml-auto text-amber-600 hover:underline">No phone — add it</Link> : null}
       </div>
 
+      {needsDriver && offers.length > 0 && (
+        <button onClick={onFind} className="mt-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-300 px-2.5 py-1.5 text-left text-xs text-sky-700 dark:border-sky-800 dark:text-sky-300">
+          <Send className="h-3.5 w-3.5" />
+          <span className="flex-1">Offered at {birr(r.quoted_fare)} ETB to {offers.map(o => o.transport_drivers?.full_name?.split(' ')[0]).join(', ')} — waiting</span>
+          {asking > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">{asking} ask{asking === 1 ? 's' : ''} more</span>}
+        </button>
+      )}
+      {open && r.hired_driver_id && r.handover_code && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs text-violet-800 dark:bg-violet-900/20 dark:text-violet-300">
+          <KeyRound className="h-3.5 w-3.5" />
+          <span>{r.amount != null && <>{birr(r.amount)} ETB · </>}closes with the receiver's code</span>
+          <button onClick={() => setShowCode(v => !v)} className="ml-auto inline-flex items-center gap-1 font-semibold">
+            <Eye className="h-3.5 w-3.5" /> {showCode ? <span className="font-mono tracking-widest">{r.handover_code}</span> : 'Show code'}
+          </button>
+          {showCode && <p className="w-full text-[11px]">Give it to whoever receives the goods — never to the driver.</p>}
+        </div>
+      )}
+      {!open && r.driver_rating != null && (
+        <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500"><Star className="h-3 w-3 fill-amber-400 text-amber-400" /> rated {r.driver_rating} of 5</p>
+      )}
+
       {(r.last_event_at || r.sheet_sent_at) && (
         <p className="mt-1.5 text-[11px] text-slate-400">
-          {r.last_event_at && <>Last: {EVENT_LABEL[r.last_event ?? ''] ?? r.last_event}{r.last_event_note ? ` — “${r.last_event_note}”` : ''} · {r.last_event_by ?? 'system'} · {timeAgo(r.last_event_at)}</>}
+          {r.last_event_at && <>Last: {EVENT_LABEL[r.last_event ?? ''] ?? r.last_event}{r.last_event_note ? ` — “${r.last_event_note}”` : ''} · {r.last_event_by ?? (DRIVER_EVENTS.has(r.last_event ?? '') ? 'driver' : 'system')} · {timeAgo(r.last_event_at)}</>}
           {r.sheet_sent_at && !r.last_event_at && <>Trip sheet sent {timeAgo(r.sheet_sent_at)}</>}
         </p>
       )}
 
       {open && canRun && (
         <div className="mt-2 flex flex-wrap gap-1.5">
+          {needsDriver && (
+            <button disabled={busy} onClick={onFind} className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1.5 text-xs font-semibold text-white"><Search className="h-3.5 w-3.5" /> {offers.length ? 'Offers' : 'Find a driver'}</button>
+          )}
           <button disabled={busy} onClick={logCall} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300"><PhoneCall className="h-3.5 w-3.5" /> Called</button>
           <button disabled={busy} onClick={() => setSharing(s => !s)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300"><Send className="h-3.5 w-3.5" /> {r.sheet_sent_at ? 'Resend trip sheet' : 'Send trip sheet'}</button>
           {r.job_status !== 'in_progress' && (
@@ -161,14 +199,23 @@ function JobCard({ r, canRun, onDeliver }: { r: DispatchRow; canRun: boolean; on
           <a href={telegramHref(sheetUrl(r.sheet_token), sheetMessage(r))} target="_blank" rel="noreferrer" onClick={() => sent('telegram')} className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white"><Send className="h-3.5 w-3.5" /> Telegram</a>
           <button onClick={() => { navigator.clipboard?.writeText(sheetMessage(r)); sent('copy') }} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs dark:border-slate-600"><Copy className="h-3.5 w-3.5" /> Copy</button>
           <a href={sheetUrl(r.sheet_token)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-1.5 py-1.5 text-xs text-brand hover:underline">See what he sees</a>
-          <p className="w-full text-[11px] text-slate-400">Read only: pickup, drop-off, what to carry and whom to call. No prices.</p>
+          <p className="w-full text-[11px] text-slate-400">{r.handover_code
+            ? 'His trip link: pickup, drop-off, what to carry, his fare — and the buttons to tell each step and enter the handover code.'
+            : 'Read only: pickup, drop-off, what to carry and whom to call. No prices.'}</p>
         </div>
       )}
     </li>
   )
 }
 
-const EVENT_LABEL: Record<string, string> = { called: 'called', picked_up: 'picked up', delivered: 'delivered', sheet_sent: 'trip sheet sent', note: 'note' }
+const EVENT_LABEL: Record<string, string> = {
+  called: 'called', picked_up: 'picked up', delivered: 'delivered', sheet_sent: 'trip sheet sent', note: 'note',
+  offered: 'offered', accepted: 'driver took it', declined: 'driver said no', countered: 'driver asks more',
+  arrived_pickup: 'driver at pickup', loaded: 'loaded', on_the_way: 'on the way', arrived_dropoff: 'driver at drop-off',
+  handover: 'handed over with the code', rated: 'rated',
+}
+
+const DRIVER_EVENTS = new Set(['accepted', 'declined', 'countered', 'arrived_pickup', 'loaded', 'on_the_way', 'arrived_dropoff', 'handover'])
 
 function timeAgo(iso: string) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)

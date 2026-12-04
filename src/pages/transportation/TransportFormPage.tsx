@@ -6,6 +6,7 @@ import { PickupAdvice } from '@/components/transport/PickupAdvice'
 import { TripCrewPanel } from '@/components/transport/TripCrew'
 import { DriverPicker } from '@/components/transport/DriverPicker'
 import { PaymentCallout } from '@/components/transport/PaymentCallout'
+import { HandoverCard } from '@/components/transport/HandoverCard'
 import { PAY_STAGE, payStageOf } from '@/lib/transport'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -412,6 +413,7 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
       {isEdit && record && id && (
         <PaymentCallout jobId={id} mode={record.transport_mode} jobStatus={record.job_status} amount={record.amount} expense={linkedExpense} />
       )}
+      {isEdit && id && record?.hired_driver_id && <HandoverCard jobId={id} />}
 
       {!isEdit && (
         <Field label="Who finds the driver?">
