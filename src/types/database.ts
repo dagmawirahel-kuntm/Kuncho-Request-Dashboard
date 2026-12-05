@@ -2986,6 +2986,9 @@ export interface Contract {
   // Whether contract_value as entered already includes 15% VAT. Payment
   // milestone WHT and retention are computed on the VAT-exclusive figure.
   contract_value_includes_vat: boolean
+  // Migration 570: printed in the key terms; the contract won't print without them.
+  defects_period_months: number | null
+  notice_period_days: number | null
   created_at: string
   updated_at: string
 }

@@ -2,7 +2,7 @@ import QRCode from 'qrcode'
 import { supabase } from '@/lib/supabase'
 import type { VerifyInfo } from '@/lib/documentTheme'
 
-export type IssuedDocType = 'proforma' | 'invoice' | 'client_payment_request' | 'purchase_order'
+export type IssuedDocType = 'proforma' | 'invoice' | 'client_payment_request' | 'purchase_order' | 'contract'
 
 export interface IssuedDocument {
   id: string
@@ -26,11 +26,11 @@ export interface IssuedDocument {
   void_reason: string | null
 }
 
-/** Roles that can file each kind of document (can_issue_document, migrations 368 and 537). */
+/** Roles that can file each kind of document (can_issue_document, migrations 368, 537 and 570). */
 export function canIssue(type: IssuedDocType, role: string | null | undefined) {
   const r = role ?? ''
   if (type === 'purchase_order') return ['admin', 'executive', 'finance', 'procurement_officer'].includes(r)
-  if (type === 'proforma') return ['admin', 'executive', 'finance', 'sales'].includes(r)
+  if (type === 'proforma' || type === 'contract') return ['admin', 'executive', 'finance', 'sales'].includes(r)
   return ['admin', 'executive', 'finance'].includes(r)
 }
 

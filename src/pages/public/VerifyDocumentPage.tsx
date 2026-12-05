@@ -13,7 +13,7 @@ interface Verified {
 }
 
 const TYPE_LABEL: Record<string, string> = {
-  proforma: 'Proforma invoice', invoice: 'Invoice', client_payment_request: 'Payment request', purchase_order: 'Purchase order',
+  proforma: 'Proforma invoice', invoice: 'Invoice', client_payment_request: 'Payment request', purchase_order: 'Purchase order', contract: 'Contract',
 }
 
 /**
