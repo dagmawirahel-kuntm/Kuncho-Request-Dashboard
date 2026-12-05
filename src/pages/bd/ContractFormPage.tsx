@@ -8,11 +8,14 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FileUpload } from '@/components/shared/FileUpload'
 import { TrainerHintBanner } from '@/components/shared/TrainerHintBanner'
 import { resolveHint } from '@/lib/trainerHints'
-import type { Contract, ContractInsert, Client } from '@/types/database'
+import type { Contract, ContractInsert, Client, PaymentMilestone } from '@/types/database'
 import { useClients, useProjects, useOpportunities } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
-import { buildContractDocx, contractDocumentFileName, printContract } from '@/lib/generateContractDocument'
-import { FileCog, Printer } from 'lucide-react'
+import { buildContractDocx, clientContractSpec, contractDocumentFileName } from '@/lib/generateContractDocument'
+import { missingTerms, renderContractHtml } from '@/lib/documents/contractLayout'
+import { DocumentActions } from '@/components/documents/DocumentActions'
+import { useCompanyProfile, useCompanySignoff } from '@/lib/companyProfile'
+import { AlertTriangle, FileCog } from 'lucide-react'
 import { ContractPaymentPlan } from './ContractPaymentPlan'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-900 dark:border-slate-600 dark:text-slate-100'
@@ -28,6 +31,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </div>
   )
 }
+
+// A fresh name for each generated file, so an older copy is never overwritten.
+const uploadPath = (folder: string, fileName: string) => `${folder}/${Date.now()}-${fileName}`
 
 export default function ContractFormPage() {
   const { id } = useParams<{ id: string }>()
@@ -86,12 +92,16 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
         notes: record.notes,
         wht_deduction_mode: record.wht_deduction_mode ?? 'per_payment',
         contract_value_includes_vat: record.contract_value_includes_vat ?? false,
+        defects_period_months: record.defects_period_months,
+        notice_period_days: record.notice_period_days,
       }
       : {
         status: 'draft', client_id: prefillClientId ?? undefined,
         wht_deduction_mode: 'per_payment', contract_value_includes_vat: false,
         // Kuncho's clients have not asked for retention (migration 330).
         retention_percent: 0,
+        // The same 14 days the vendor agreement has always given.
+        notice_period_days: 14,
       }
   )
   // Only the contract's own client's opportunities (or prospects not yet a
@@ -161,19 +171,39 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
       notes: form.notes ?? null,
       wht_deduction_mode: form.wht_deduction_mode ?? 'per_payment',
       contract_value_includes_vat: form.contract_value_includes_vat ?? false,
+      defects_period_months: form.defects_period_months ?? null,
+      notice_period_days: form.notice_period_days ?? null,
       created_at: record?.created_at ?? '',
       updated_at: record?.updated_at ?? '',
     }
   }
 
+  // The payment plan becomes Annex B (same cache as ContractPaymentPlan below).
+  const { data: milestones = [] } = useQuery({
+    queryKey: ['contract-milestones', id],
+    enabled: isEdit,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('payment_milestones').select('*').eq('contract_id', id!).order('sequence_number')
+      if (error) throw error
+      return data as PaymentMilestone[]
+    },
+  })
+  const { data: signoff } = useCompanySignoff()
+  // The letterhead and the Contractor's TIN come from the company profile:
+  // loading it re-renders this page, and the contract is laid out again.
+  useCompanyProfile()
+  const contractForDoc = assembleContractForDoc()
+  const spec = contractForDoc && selectedClient ? clientContractSpec(contractForDoc, selectedClient, milestones, signoff) : null
+  const missing = spec ? missingTerms(spec) : []
+
   async function handleGenerateDocument() {
-    const contractForDoc = assembleContractForDoc()
-    if (!contractForDoc || !selectedClient) { toast('Save the contract with a client selected first', 'error'); return }
+    if (!spec || !contractForDoc) { toast('Save the contract with a client selected first', 'error'); return }
+    if (missing.length) { toast(`Fill in first: ${missing.join(', ')}`, 'error'); return }
     setGenerating(true)
     try {
-      const blob = await buildContractDocx(contractForDoc, selectedClient)
+      const blob = await buildContractDocx(spec)
       const fileName = contractDocumentFileName(contractForDoc)
-      const path = `${clientFolder}/${Date.now()}-${fileName}`
+      const path = uploadPath(clientFolder, fileName)
       const { error: upErr } = await supabase.storage.from('client-documents').upload(path, blob, {
         upsert: true,
         contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -192,12 +222,6 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
     } finally {
       setGenerating(false)
     }
-  }
-
-  function handlePrint() {
-    const contractForDoc = assembleContractForDoc()
-    if (!contractForDoc || !selectedClient) { toast('Save the contract with a client selected first', 'error'); return }
-    printContract(contractForDoc, selectedClient)
   }
 
   async function handleSave() {
@@ -309,6 +333,16 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
           <input type="number" step="0.01" className={inputCls} value={form.retention_percent ?? ''} onChange={e => set('retention_percent', e.target.value ? parseFloat(e.target.value) : null)} />
         </Field>
       </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Defects liability period (months)">
+          <input type="number" min={0} max={120} step={1} className={inputCls} value={form.defects_period_months ?? ''}
+            onChange={e => set('defects_period_months', e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))))} placeholder="e.g. 12 (0 = none)" />
+        </Field>
+        <Field label="Notice to terminate (days)">
+          <input type="number" min={1} max={365} step={1} className={inputCls} value={form.notice_period_days ?? ''}
+            onChange={e => set('notice_period_days', e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value))))} placeholder="e.g. 14" />
+        </Field>
+      </div>
       <Field label="WHT Deduction on invoices">
         <div className="flex gap-2">
           {[
@@ -337,27 +371,32 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
       <Field label="Contract Document">
         {isEdit ? (
           <div className="space-y-3">
+            {spec && missing.length > 0 && (
+              <p className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-900/20 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-none" />
+                <span>Fill in before printing, so nothing is left blank on the signed copy: <b>{missing.join(', ')}</b>.</span>
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleGenerateDocument}
-                disabled={generating || !form.client_id}
+                disabled={generating || !spec || missing.length > 0}
                 className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand/90 disabled:opacity-50"
               >
                 <FileCog className="h-3.5 w-3.5" /> {generating ? 'Generating…' : 'Generate Word Document'}
               </button>
-              <button
-                type="button"
-                onClick={handlePrint}
-                disabled={!form.client_id}
-                className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
-              >
-                <Printer className="h-3.5 w-3.5" /> Print / Save as PDF
-              </button>
+              {spec && (
+                <DocumentActions compact type="contract" sourceId={id!} number={form.contract_no?.trim() || null} title="Service Contract"
+                  party={selectedClient?.client_name ?? null} partyEmail={selectedClient?.email} partyPhone={selectedClient?.phone_number}
+                  total={form.contract_value ?? null} disabled={missing.length > 0}
+                  build={verify => renderContractHtml(spec, verify)} />
+              )}
             </div>
             <p className="text-[11px] text-slate-400">
-              Generates a formatted contract from the fields above and attaches it to this record. Printing opens your
-              browser's print dialog — use "Save as PDF" there, or print to paper for a physical signature.
+              Page one sums up the parties and key terms; the clauses are numbered, with a signature page and the scope and
+              payment schedule as annexes. Printing files a copy with a QR code that shows it’s genuine — use “Save as PDF” in
+              the print dialog, or print to paper for signing. The Word file is attached to this record.
             </p>
             <FileUpload
               bucket="client-documents"
