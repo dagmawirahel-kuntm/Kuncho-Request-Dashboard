@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { areaName } from '@/components/map/geo'
 
 // Our own vehicles' trips start and end where the vehicle really is (563):
 // the phone's location is required, and it snaps to the nearest saved place.
@@ -66,6 +67,55 @@ export function usePlaceAt(fix: GeoFix) {
       return ((data ?? [])[0] ?? null) as PlaceAt | null
     },
   })
+}
+
+/** What a spot could be (571): the job's vendor, site or planned place, then saved places nearby. */
+export type PlaceChoice = {
+  kind: 'job_vendor' | 'job_site' | 'job_place' | 'nearby'
+  ref_id: string; location_id: string | null; label: string; detail: string | null
+  distance_m: number | null; fits: boolean
+}
+
+export function usePlaceChoices(job: string | null, fix: GeoFix) {
+  const lat = fix.state === 'ok' ? Math.round(fix.lat * 1e5) / 1e5 : null
+  const lng = fix.state === 'ok' ? Math.round(fix.lng * 1e5) / 1e5 : null
+  return useQuery({
+    queryKey: ['fleet-place-choices', job, lat, lng],
+    enabled: lat != null && lng != null,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('fleet_place_choices', { p_job: job, p_lat: lat, p_lng: lng })
+      if (error) throw error
+      return (data ?? []) as PlaceChoice[]
+    },
+  })
+}
+
+/** The area's name for a fix, from OpenStreetMap; null while unknown or offline. */
+export function useAreaName(fix: GeoFix) {
+  const lat = fix.state === 'ok' ? Math.round(fix.lat * 1e4) / 1e4 : null
+  const lng = fix.state === 'ok' ? Math.round(fix.lng * 1e4) / 1e4 : null
+  return useQuery({
+    queryKey: ['area-name', lat, lng],
+    enabled: lat != null && lng != null,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => areaName(lat!, lng!),
+  })
+}
+
+/** The saved place for a job's vendor or site, made if it has none yet. */
+export async function placeFor(c: PlaceChoice): Promise<string> {
+  if (c.location_id) return c.location_id
+  const { data, error } = await supabase.rpc('fleet_place_for', { p_kind: c.kind, p_id: c.ref_id })
+  if (error) throw new Error(error.message)
+  return data as string
+}
+
+/** Keep the area's name on a trip point no place names (best effort). */
+export async function setTripArea(job: string, kind: 'start' | 'end', area: string | null | undefined) {
+  if (!area) return
+  await supabase.rpc('fleet_trip_set_area', { p_job: job, p_kind: kind, p_area: area })
 }
 
 export const distanceLabel = (m: number) => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`
