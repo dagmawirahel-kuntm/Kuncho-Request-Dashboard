@@ -123,12 +123,14 @@ export default function MyTripsPage() {
     queryKey: ['vehicles', 'active-list'],
     staleTime: 300_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('vehicles').select('id, name, plate_number').eq('active', true).order('name')
+      const { data, error } = await supabase.from('vehicles').select('id, name, plate_number, energy_type').eq('active', true).order('name')
       if (error) throw error
-      return (data ?? []) as { id: string; name: string; plate_number: string | null }[]
+      return (data ?? []) as { id: string; name: string; plate_number: string | null; energy_type: string | null }[]
     },
   })
-  const vehicleOptions = useMemo(() => fleet.map(v => ({ id: v.id, label: `${v.name}${v.plate_number ? ` · ${v.plate_number}` : ''}` })), [fleet])
+  const vehicleOptions = useMemo(() => fleet.map(v => ({
+    id: v.id, label: `${v.name}${v.plate_number ? ` · ${v.plate_number}` : ''}`, electric: v.energy_type === 'electric',
+  })), [fleet])
   const projectOptions = useMemo(() => (projects as { id: string; project_name: string; active_for_year?: boolean | null }[])
     .filter(p => p.active_for_year !== false).map(p => ({ id: p.id, label: p.project_name })), [projects])
   const placeOptions = useMemo(() => locations.map(l => ({ id: l.id, label: l.location_name })), [locations])
@@ -244,13 +246,14 @@ export default function MyTripsPage() {
         <TripSheet mode={sheet.mode} vehicles={vehicleOptions} defaultVehicle={vehicle?.id ?? null} projects={projectOptions} places={placeOptions}
           job={sheet.job ? { id: sheet.job.id, name: sheet.job.created_via === 'trip_log' && sheet.job.job_status === 'in_progress' ? `Trip from ${sheet.job.pickup?.location_name ?? sheet.job.pickup_location_text ?? 'here'}` : sheet.job.request_name, purpose: sheet.job.trip_purpose, vehicle_id: sheet.job.vehicle_id ?? vehicle?.id ?? null } : null}
           startOdometer={sheet.mode === 'end' && sheet.job ? (starts?.get(sheet.job.id)?.odometer_km ?? null) : null}
+          startCharge={sheet.mode === 'end' && sheet.job ? (starts?.get(sheet.job.id)?.charge_percent ?? null) : null}
           mustName={sheet.mode === 'end' && !!sheet.job && sheet.job.created_via !== 'trip_log' && !sheet.job.dropoff && !sheet.job.dropoff_location_text?.trim()}
           onClose={() => setSheet(null)}
           onDone={r => {
             const ended = sheet.mode === 'end'
             setSheet(null)
             const km = r.km != null ? `${r.km} km` : r.line_km != null ? `~${r.line_km} km` : null
-            void moved(ended, null, ended ? ['Trip ended', r.place && `at ${r.place}`, km, r.minutes != null && `${r.minutes} min`].filter(Boolean).join(' · ') : 'Trip started — drive safe')
+            void moved(ended, null, ended ? ['Trip ended', r.place && `at ${r.place}`, km, r.minutes != null && `${r.minutes} min`, r.charge_used != null && `${Math.round(r.charge_used)}% battery`].filter(Boolean).join(' · ') : 'Trip started — drive safe')
           }} />
       )}
 

@@ -123,11 +123,13 @@ export const distanceLabel = (m: number) => m < 1000 ? `${m} m` : `${(m / 1000).
 export async function startTrip(p: {
   vehicle: string | null; fix: Extract<GeoFix, { state: 'ok' }>; purpose: TripPurpose | null; project: string | null
   odometer: number | null; note: string; place: string | null; placeName: string; job?: string | null
+  /** Battery % for an electric vehicle (573). */
+  charge?: number | null
 }) {
   const { data, error } = await supabase.rpc('fleet_trip_start', {
     p_vehicle: p.vehicle, p_lat: p.fix.lat, p_lng: p.fix.lng, p_accuracy: p.fix.accuracy, p_purpose: p.purpose,
     p_project: p.project, p_odometer: p.odometer, p_note: p.note.trim() || null,
-    p_place: p.place, p_place_name: p.placeName.trim() || null, p_job: p.job ?? null,
+    p_place: p.place, p_place_name: p.placeName.trim() || null, p_job: p.job ?? null, p_charge: p.charge ?? null,
   })
   if (error) throw new Error(error.message)
   return data as { request_id: string; place: string | null; vehicle: string }
@@ -135,13 +137,14 @@ export async function startTrip(p: {
 
 export async function endTrip(p: {
   job: string; fix: Extract<GeoFix, { state: 'ok' }>; odometer: number | null; note: string; place: string | null; placeName: string
+  charge?: number | null
 }) {
   const { data, error } = await supabase.rpc('fleet_trip_end', {
     p_job: p.job, p_lat: p.fix.lat, p_lng: p.fix.lng, p_accuracy: p.fix.accuracy, p_odometer: p.odometer,
-    p_note: p.note.trim() || null, p_place: p.place, p_place_name: p.placeName.trim() || null, p_project: null,
+    p_note: p.note.trim() || null, p_place: p.place, p_place_name: p.placeName.trim() || null, p_project: null, p_charge: p.charge ?? null,
   })
   if (error) throw new Error(error.message)
-  return data as { request_id: string; place: string | null; km: number | null; line_km: number | null; minutes: number | null }
+  return data as { request_id: string; place: string | null; km: number | null; line_km: number | null; minutes: number | null; charge_used: number | null }
 }
 
 export async function discardTrip(job: string) {
@@ -155,9 +158,9 @@ export function useTripStarts(ids: string[]) {
     queryKey: ['fleet-trip-starts', [...ids].sort().join(',')],
     enabled: ids.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase.from('transport_trip_points').select('request_id, at, odometer_km, place_id').eq('kind', 'start').in('request_id', ids)
+      const { data, error } = await supabase.from('transport_trip_points').select('request_id, at, odometer_km, place_id, charge_percent').eq('kind', 'start').in('request_id', ids)
       if (error) throw error
-      return new Map((data ?? []).map(r => [r.request_id as string, r as { request_id: string; at: string; odometer_km: number | null; place_id: string | null }]))
+      return new Map((data ?? []).map(r => [r.request_id as string, r as { request_id: string; at: string; odometer_km: number | null; place_id: string | null; charge_percent: number | null }]))
     },
   })
 }
@@ -170,6 +173,8 @@ export type LogTrip = {
   start_place: string | null; start_lat: number | null; start_lng: number | null; start_odometer: number | null
   end_place: string | null; end_lat: number | null; end_lng: number | null; end_odometer: number | null
   km: number | null; line_km: number | null; located: boolean
+  /** 573: electric vehicles carry the battery % at each end. */
+  energy_type: 'fuel' | 'electric' | null; start_charge: number | null; end_charge: number | null
 }
 export type VehicleCheck = {
   vehicle_id: string; vehicle: string; driver: string | null; status: string
@@ -177,7 +182,17 @@ export type VehicleCheck = {
   trips: number; trips_located: number; trips_by_driver: number; open_trips: number
   recorded_km: number; unrecorded_km: number | null; fuel_litres: number | null; fuel_etb: number | null
   last_seen_at: string | null; last_seen_place: string | null
+  // 573: an electric vehicle's battery over the period. Used = every drop
+  // between one reading and the next; on trips = drops from start to end.
+  energy_type: 'fuel' | 'electric' | null; charge_readings: number
+  battery_used_pct: number | null; battery_trips_pct: number; unrecorded_battery_pct: number | null
+  km_per_charge: number | null; last_charge: number | null; last_charge_at: string | null
 }
+
+/** Quick picks for a battery shown as bars rather than a number. */
+export const CHARGE_PICKS = [
+  { pct: 100, label: 'Full' }, { pct: 75, label: '¾' }, { pct: 50, label: '½' }, { pct: 25, label: '¼' }, { pct: 10, label: 'Low' },
+]
 
 export function useVehicleLog(from: string, to: string) {
   return useQuery({
@@ -190,9 +205,10 @@ export function useVehicleLog(from: string, to: string) {
   })
 }
 
-export function useVehicleChecks(from: string, to: string) {
+export function useVehicleChecks(from: string, to: string, enabled = true) {
   return useQuery({
     queryKey: ['fleet-reconcile', from, to],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase.rpc('fleet_reconcile', { p_from: from, p_to: to })
       if (error) throw error

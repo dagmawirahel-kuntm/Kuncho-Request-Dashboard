@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Check, Crosshair, Gauge, Loader2, MapPin, Navigation, RotateCw, X } from 'lucide-react'
+import { BatteryCharging, Check, Crosshair, Gauge, Loader2, MapPin, Navigation, RotateCw, X } from 'lucide-react'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { useToast } from '@/contexts/ToastContext'
 import {
-  HERE_M, TRIP_PURPOSES, distanceLabel, endTrip, placeFor, setTripArea, startTrip, useAreaName, useGeoFix, usePlaceAt, usePlaceChoices,
+  CHARGE_PICKS, HERE_M, TRIP_PURPOSES, distanceLabel, endTrip, placeFor, setTripArea, startTrip, useAreaName, useGeoFix, usePlaceAt, usePlaceChoices,
   type PlaceChoice, type TripPurpose,
 } from '@/lib/fleetTrips'
 
 type Option = { id: string; label: string }
+/** A vehicle to pick; electric ones ask for the battery (573). */
+type VehicleOption = Option & { electric?: boolean }
 
 const inputCls = 'w-full rounded-xl border bg-white px-3 py-3 text-base text-slate-800 outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
 
@@ -19,20 +21,22 @@ const inputCls = 'w-full rounded-xl border bg-white px-3 py-3 text-base text-sla
  * area's name from the map, with typing last. A spot nobody names keeps
  * the area's name, so no one reads map numbers.
  */
-export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, places, startOdometer, presetPurpose, mustName = false, onClose, onDone }: {
+export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, places, startOdometer, startCharge, presetPurpose, mustName = false, onClose, onDone }: {
   mode: 'start' | 'end'
   /** A requested trip being started, or the trip being ended. */
   job?: { id: string; name: string | null; purpose?: string | null; vehicle_id?: string | null } | null
-  vehicles: Option[]
+  vehicles: VehicleOption[]
   defaultVehicle: string | null
   projects: Option[]
   places: Option[]
   startOdometer?: number | null
+  /** The battery % the trip started with, when ending an electric vehicle's trip. */
+  startCharge?: number | null
   presetPurpose?: TripPurpose | null
   /** Logistics sent this trip without naming where it goes: ending it needs a name. */
   mustName?: boolean
   onClose: () => void
-  onDone: (result: { km?: number | null; line_km?: number | null; minutes?: number | null; place?: string | null }) => void
+  onDone: (result: { km?: number | null; line_km?: number | null; minutes?: number | null; place?: string | null; charge_used?: number | null }) => void
 }) {
   const { toast } = useToast()
   const { fix, retry } = useGeoFix()
@@ -46,6 +50,7 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
   const [purpose, setPurpose] = useState<TripPurpose | null>((presetPurpose ?? (job?.purpose as TripPurpose | null)) ?? null)
   const [project, setProject] = useState<string | null>(null)
   const [odometer, setOdometer] = useState('')
+  const [charge, setCharge] = useState('')
   const [note, setNote] = useState('')
   const [place, setPlace] = useState<string | null>(null)
   const [placeName, setPlaceName] = useState('')
@@ -67,7 +72,11 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
   const needsProject = mode === 'start' && !isRequested && purpose === 'site' && !project && !projectFromHere
   const odo = odometer.trim() === '' ? null : Number(odometer.replace(/[, ]/g, ''))
   const odoBad = odo != null && (!Number.isFinite(odo) || odo < 0 || (startOdometer != null && odo < startOdometer))
-  const ready = fix.state === 'ok' && !busy && !odoBad && (mode === 'end' || isRequested || (!!purpose && !needsProject)) && (mode === 'end' || !!vehicle)
+  // An electric vehicle is measured by its battery, as a fuel one is by its fuel bills.
+  const electric = !!vehicles.find(v => v.id === vehicle)?.electric
+  const chg = electric && charge.trim() !== '' ? Number(charge.replace(/[% ]/g, '')) : null
+  const chgBad = chg != null && (!Number.isFinite(chg) || chg < 0 || chg > 100)
+  const ready = fix.state === 'ok' && !busy && !odoBad && !chgBad && (mode === 'end' || isRequested || (!!purpose && !needsProject)) && (mode === 'end' || !!vehicle)
     && !(mustName && mode === 'end' && !named)
 
   const title = mode === 'end' ? 'End the trip' : isRequested ? 'Start this trip' : 'Start a trip'
@@ -83,11 +92,11 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
       const unnamed = !here && !chosen && !typed.trim()
       if (mode === 'start') {
         const r = await startTrip({ vehicle, fix, purpose, project: project ?? (purpose === 'site' ? projectFromHere : null), odometer: odo, note,
-          place: chosen, placeName: typed, job: job?.id ?? null })
+          place: chosen, placeName: typed, job: job?.id ?? null, charge: chgBad ? null : chg })
         if (unnamed) void setTripArea(r.request_id, 'start', area)
         onDone({})
       } else {
-        const r = await endTrip({ job: job!.id, fix, odometer: odo, note, place: chosen, placeName: typed })
+        const r = await endTrip({ job: job!.id, fix, odometer: odo, note, place: chosen, placeName: typed, charge: chgBad ? null : chg })
         if (unnamed) void setTripArea(job!.id, 'end', area)
         onDone(r)
       }
@@ -213,6 +222,26 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
               placeholder={startOdometer != null ? `More than ${startOdometer.toLocaleString('en-US')}` : 'e.g. 312600'} value={odometer} onChange={e => setOdometer(e.target.value)} />
             {odoBad && <span className="mt-1 block text-xs text-red-600">{startOdometer != null && odo != null && odo < startOdometer ? `It started at ${startOdometer.toLocaleString('en-US')} km` : 'Numbers only'}</span>}
           </label>
+
+          {electric && (
+            <div>
+              <span className="mb-1 flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+                <BatteryCharging className="h-4 w-4 text-slate-400" /> Battery now
+                <span className="font-normal text-slate-400">{mode === 'end' && startCharge != null ? `(started at ${Math.round(startCharge)}%)` : '(as the display shows it)'}</span>
+              </span>
+              <div className="flex gap-1.5">
+                {CHARGE_PICKS.map(c => (
+                  <button key={c.pct} type="button" onClick={() => setCharge(String(c.pct))} aria-pressed={chg === c.pct}
+                    className={`flex-1 rounded-xl border px-1 py-2.5 text-sm font-semibold ${chg === c.pct ? 'border-brand bg-brand/10 text-brand' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>
+                    {c.label}
+                  </button>
+                ))}
+                <input id="trip-charge" inputMode="numeric" aria-label="Battery percent" placeholder="%" value={charge} onChange={e => setCharge(e.target.value)}
+                  className={`w-20 rounded-xl border bg-white px-2 py-2.5 text-center text-base text-slate-800 outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 ${chgBad ? 'border-red-400 ring-2 ring-red-200' : ''}`} />
+              </div>
+              {chgBad && <span className="mt-1 block text-xs text-red-600">Between 0 and 100</span>}
+            </div>
+          )}
 
           <input id="trip-note" className={inputCls} placeholder={mode === 'end' ? 'Note, e.g. what you dropped off (optional)' : 'Note, e.g. what you’re carrying (optional)'}
             value={note} onChange={e => setNote(e.target.value)} />

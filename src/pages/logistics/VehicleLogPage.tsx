@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowRight, Car, Fuel, Gauge, MapPin, Navigation, Route } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BatteryCharging, Car, Fuel, Gauge, MapPin, Navigation, Route } from 'lucide-react'
 import { Pill } from '@/components/record/Record'
 import { addDays, isoDay } from '@/lib/labour'
 import { PURPOSE_LABEL, mapLink, useVehicleChecks, useVehicleLog, type LogTrip, type VehicleCheck } from '@/lib/fleetTrips'
@@ -25,7 +25,8 @@ const card = 'rounded-2xl border bg-white shadow-sm dark:border-slate-700 dark:b
 // What our own vehicles did, and what nobody recorded. Each trip with its
 // start and end places and times (from the drivers' phones), and per vehicle
 // the kilometres on the odometer against the kilometres on recorded trips,
-// with the fuel — so driving that never became a trip shows (563).
+// with the fuel — so driving that never became a trip shows (563). Electric
+// vehicles have no fuel bills; their battery readings play that part (573).
 export default function VehicleLogPage() {
   const [span, setSpan] = useState<Span>('week')
   const [from, to] = range(span)
@@ -90,6 +91,8 @@ export default function VehicleLogPage() {
       <p className="text-xs text-slate-400">
         Kilometres come from the odometer readings drivers type at the start and end, else the straight line between the two places × 1.3.
         Odometer readings on fuel bills count too; readings under 100 km are taken as typing mistakes.
+        Electric vehicles: battery used is every drop between one reading and the next (trip starts and ends, and readings logged on the
+        vehicle’s page); a charge nobody logged hides some of it, so it is a lower bound. Km per full charge comes from trips with both readings.
       </p>
     </div>
   )
@@ -100,6 +103,7 @@ function VehicleCard({ c, active, onPick }: { c: VehicleCheck; active: boolean; 
   const odo = c.odo_km != null ? Number(c.odo_km) : null
   const share = odo && odo > 0 ? Math.min(1, Number(c.recorded_km) / odo) : null
   const fuelNoTrips = Number(c.fuel_litres ?? 0) > 0 && c.trips === 0
+  const electric = c.energy_type === 'electric'
   return (
     <button onClick={onPick} className={`${card} flex flex-col gap-2 p-4 text-left transition hover:border-brand/50 ${active ? 'ring-2 ring-brand' : ''}`}>
       <div className="flex items-start justify-between gap-2">
@@ -126,9 +130,47 @@ function VehicleCard({ c, active, onPick }: { c: VehicleCheck; active: boolean; 
         <span>{c.trips} trip{c.trips === 1 ? '' : 's'}{c.trips ? ` · ${c.trips_located} with location` : ''}</span>
         {c.fuel_litres != null && <span className="inline-flex items-center gap-1"><Fuel className="h-3 w-3" />{Math.round(Number(c.fuel_litres))} L · {Math.round(Number(c.fuel_etb ?? 0)).toLocaleString('en-US')} ETB</span>}
       </div>
+      {electric && <BatteryPanel c={c} />}
       {fuelNoTrips && <div className="flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3.5 w-3.5" />Fuelled, but no trip recorded</div>}
       {c.last_seen_at && <div className="text-[11px] text-slate-400">Last seen {c.last_seen_place} · {new Date(c.last_seen_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
     </button>
+  )
+}
+
+// The electric version of the fuel line: battery used against battery on
+// recorded trips, and how far a full charge goes.
+function BatteryPanel({ c }: { c: VehicleCheck }) {
+  const used = c.battery_used_pct != null ? Number(c.battery_used_pct) : null
+  const onTrips = Number(c.battery_trips_pct ?? 0)
+  const off = c.unrecorded_battery_pct != null ? Number(c.unrecorded_battery_pct) : null
+  const share = used && used > 0 ? Math.min(1, onTrips / used) : null
+  return (
+    <div className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:bg-sky-900/20 dark:text-sky-200">
+      <div className="flex items-center gap-1.5 font-semibold"><BatteryCharging className="h-3.5 w-3.5" /> Battery
+        {c.last_charge != null && <span className="ml-auto font-normal text-sky-700 dark:text-sky-300">now {Math.round(Number(c.last_charge))}%</span>}
+      </div>
+      {used == null ? (
+        <div className="mt-0.5 text-sky-700 dark:text-sky-300">{c.charge_readings === 0 ? 'No battery readings in this period. Drivers give it when they start and end a trip.' : 'Needs two readings to measure use.'}</div>
+      ) : (
+        <>
+          <div className="mt-1 grid grid-cols-2 gap-2">
+            <div><div className="text-[10px] uppercase text-sky-700/70 dark:text-sky-300/70">Used</div><div className="font-semibold tabular-nums">{Math.round(used)}%</div></div>
+            <div><div className="text-[10px] uppercase text-sky-700/70 dark:text-sky-300/70">On trips</div><div className="font-semibold tabular-nums">{Math.round(onTrips)}%</div></div>
+          </div>
+          {share != null && (
+            <div className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-red-100 dark:bg-red-500/20" title="Share of the battery used on recorded trips">
+              <div className="bg-sky-500" style={{ width: `${share * 100}%` }} />
+            </div>
+          )}
+        </>
+      )}
+      {c.km_per_charge != null && <div className="mt-1">≈ {Math.round(Number(c.km_per_charge))} km per full charge</div>}
+      {off != null && off >= 25 && (
+        <div className="mt-1 flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="h-3.5 w-3.5" />{c.trips === 0 ? 'Battery used, but no trip recorded' : `${Math.round(off)}% of battery used outside recorded trips`}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -158,6 +200,11 @@ function TripRow({ t }: { t: LogTrip }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
         {dist && <span className="font-semibold tabular-nums">{dist}</span>}
+        {t.energy_type === 'electric' && (t.start_charge != null || t.end_charge != null) && (
+          <span className="inline-flex items-center gap-1 text-xs tabular-nums text-sky-700 dark:text-sky-300" title="Battery at the start and end">
+            <BatteryCharging className="h-3.5 w-3.5" />{t.start_charge != null ? `${Math.round(Number(t.start_charge))}%` : '?'} → {t.status === 'in_progress' ? '…' : t.end_charge != null ? `${Math.round(Number(t.end_charge))}%` : '?'}
+          </span>
+        )}
         {t.via === 'driver' ? <Pill tone="blue">Started by driver</Pill> : <Pill tone="slate">Requested</Pill>}
         {!t.located && <Pill tone="amber" icon={AlertTriangle}>No location</Pill>}
       </div>

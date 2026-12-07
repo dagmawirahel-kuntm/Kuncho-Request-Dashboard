@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { Panel, Stat } from '@/components/record/Record'
 import { formatCurrency, formatDateGC } from '@/lib/utils'
+import { addDays, isoDay } from '@/lib/labour'
+import { useVehicleChecks } from '@/lib/fleetTrips'
 import { Fuel, Receipt, ArrowRight, AlertTriangle } from 'lucide-react'
 
 type MonthCost = { month: string; fuel_etb: number; fuel_liters: number; repairs_etb: number; penalties_etb: number; papers_etb: number; total_etb: number; trips: number }
@@ -37,6 +39,12 @@ export function VehicleRunningCosts({ vehicleId, isFuel }: { vehicleId: string; 
     retry: false,
   })
 
+  // An electric vehicle has no fill-ups: its battery readings on trips give
+  // the km per full charge instead (573), over the last 90 days.
+  const today = isoDay(new Date())
+  const { data: checks = [] } = useVehicleChecks(addDays(today, -89), today, !isFuel)
+  const battery = isFuel ? null : checks.find(c => c.vehicle_id === vehicleId) ?? null
+
   const thisMonth = months[0]
   const withEconomy = fills.filter(f => f.km_per_litre != null)
   const avgKmL = withEconomy.length ? withEconomy.reduce((s, f) => s + Number(f.km_per_litre), 0) / withEconomy.length : null
@@ -52,6 +60,10 @@ export function VehicleRunningCosts({ vehicleId, isFuel }: { vehicleId: string; 
           <Stat label="Trips this month" value={thisMonth?.trips ?? 0} sub={thisMonth && thisMonth.trips > 0 ? `${etb(Number(thisMonth.total_etb) / thisMonth.trips)} a trip` : 'Log trips to see cost per trip'} />
           {isFuel && <Stat label="Km per litre" value={avgKmL != null ? avgKmL.toFixed(1) : '—'} sub={avgKmL != null ? `over ${withEconomy.length} fill-ups` : 'Needs odometer readings'} tone={avgKmL == null ? 'amber' : undefined} />}
           {isFuel && <Stat label="Fuel price" value={priceNow != null ? `${priceNow.toFixed(0)} ETB/L` : '—'} sub="Last five fill-ups" />}
+          {!isFuel && <Stat label="Km per full charge" value={battery?.km_per_charge != null ? Math.round(Number(battery.km_per_charge)) : '—'}
+            sub={battery?.km_per_charge != null ? 'Last 90 days, from trips' : 'Needs the battery % at trip start and end'} tone={battery?.km_per_charge == null ? 'amber' : undefined} />}
+          {!isFuel && <Stat label="Battery outside trips" value={battery?.unrecorded_battery_pct != null ? `${Math.round(Number(battery.unrecorded_battery_pct))}%` : '—'}
+            sub={battery?.battery_used_pct != null ? `of ${Math.round(Number(battery.battery_used_pct))}% used, last 90 days` : 'Needs two battery readings'} />}
         </div>
         {months.length > 0 && (
           <div className="mt-4 overflow-x-auto">
