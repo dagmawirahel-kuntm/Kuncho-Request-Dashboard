@@ -33,7 +33,7 @@ export function FindDriverDialog({ r, onClose }: { r: DispatchRow; onClose: () =
   const now = useNow()
   const [cls, setCls] = useState<string | null>(r.vehicle_class)
   const { data: quote } = useDispatchQuote(r.id, cls)
-  const { data: candidates = [], isLoading } = useCandidates(r.id, cls)
+  const { data: candidates = [], isLoading, error: rankError } = useCandidates(r.id, cls)
   const { data: offers = [] } = useOffers(r.id)
   const [fareInput, setFareInput] = useState<string | null>(null)
   const [picked, setPicked] = useState<Set<string> | null>(null)
@@ -145,6 +145,7 @@ export function FindDriverDialog({ r, onClose }: { r: DispatchRow; onClose: () =
           <section>
             <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{offers.length ? 'Offer to the next drivers' : 'Offer to'}</h3>
             {isLoading ? <p className="py-6 text-center text-sm text-slate-400">Ranking drivers…</p>
+              : rankError ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">Couldn’t rank the drivers: {(rankError as Error).message}</p>
               : candidates.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">No active driver with a {classLabel(cls)}. Try “Any size”.</p>
               : (
                 <ul className="divide-y rounded-xl border dark:divide-slate-700 dark:border-slate-700">

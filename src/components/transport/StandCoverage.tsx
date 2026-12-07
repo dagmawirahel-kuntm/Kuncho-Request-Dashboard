@@ -9,7 +9,7 @@ import { useStandCoverage, birr } from '@/lib/hiredDispatch'
  */
 export function StandCoverage() {
   const [open, setOpen] = useState(false)
-  const { data: rows = [], isLoading } = useStandCoverage(90)
+  const { data: rows = [], isLoading, error } = useStandCoverage(90)
   const gaps = rows.filter(r => r.stand_id && r.pickups >= 5 && r.drivers === 0).length
   const based = rows.reduce((t, r) => t + r.drivers, 0)
 
@@ -23,7 +23,8 @@ export function StandCoverage() {
       </button>
       {open && (
         <div className="border-t px-3 pb-3 pt-2 dark:border-slate-700">
-          {isLoading ? <p className="py-4 text-center text-sm text-slate-400">Loading…</p> : (
+          {isLoading ? <p className="py-4 text-center text-sm text-slate-400">Loading…</p>
+            : error ? <p className="py-4 text-center text-sm text-red-600">Couldn’t load the stands: {(error as Error).message}</p> : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-slate-400">
