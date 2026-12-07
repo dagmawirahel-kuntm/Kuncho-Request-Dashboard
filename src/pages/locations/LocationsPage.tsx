@@ -12,7 +12,7 @@ import { locationPickerOptions } from '@/hooks/useLookups'
 import { LOCATION_KINDS, LOCATION_KIND as KIND, LOCATION_WRITERS } from '@/lib/locations'
 import {
   Plus, Pencil, Search, Map as MapIcon, MapPin, Phone,
-  Archive, ArchiveRestore, Trash2, Merge, Truck, Keyboard, ChevronRight, MoreHorizontal,
+  Archive, ArchiveRestore, Trash2, Merge, Truck, Keyboard, ChevronRight, MoreHorizontal, Navigation,
 } from 'lucide-react'
 
 type Usage = {
@@ -152,6 +152,20 @@ export default function LocationsPage() {
     : 'border bg-white text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}`
 
   const typedWorthSaving = unsaved.filter(u => u.times >= 2).slice(0, 8)
+  // Places drivers named or pinned on a trip in the last 30 days (571): a
+  // quick look, to merge one into the place it already is or fix its name.
+  const since = Date.now() - 30 * 86400_000
+  const fromTrips = active.filter(l => /^(Named|Placed) by a driver on a trip/.test(l.notes ?? '') && new Date(l.created_at).getTime() >= since).slice(0, 8)
+
+  async function mergeTripPlace(from: Location, into: string | null) {
+    if (!into || into === from.id) return
+    setBusy(true)
+    const { error } = await supabase.rpc('merge_locations', { p_from: from.id, p_into: into })
+    setBusy(false)
+    if (error) { toast(error.message, 'error'); return }
+    toast(`"${from.location_name}" merged — its trips now point at the saved place, and the name is kept as an alias`, 'success')
+    refresh()
+  }
 
   return (
     <div className="space-y-5">
@@ -198,6 +212,31 @@ export default function LocationsPage() {
                     className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-brand px-3 py-2 text-xs font-medium text-white hover:bg-brand/90">
                     <Plus className="h-3.5 w-3.5" /> Save it
                   </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {canWrite && fromTrips.length > 0 && (
+        <section className="overflow-hidden rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <div className="border-b bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-900/40">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100"><Navigation className="h-4 w-4 text-brand" /> Named by drivers on trips</h2>
+            <p className="text-[11px] text-slate-500">New in the last 30 days. If one is a place you already have, merge it; if the name is off, fix it.</p>
+          </div>
+          <ul className="divide-y divide-slate-100 dark:divide-slate-700/60">
+            {fromTrips.map(l => (
+              <li key={l.id} className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{l.location_name}</p>
+                  <p className="text-[11px] text-slate-400">{KIND[l.kind]?.label ?? l.kind} · {formatDate(l.created_at)}{l.latitude == null ? ' · not on the map yet' : ''}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <SearchableSelect value={null} onChange={id => mergeTripPlace(l, id)} options={pickerOptions.filter(o => o.id !== l.id)} placeholder="Same place as…" className="w-48" disabled={busy} />
+                  <Link to={`/locations/${l.id}/edit`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
+                    <Pencil className="h-3.5 w-3.5" /> Rename
+                  </Link>
                 </div>
               </li>
             ))}

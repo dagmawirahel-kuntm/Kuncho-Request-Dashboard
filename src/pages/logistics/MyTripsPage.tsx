@@ -244,6 +244,7 @@ export default function MyTripsPage() {
         <TripSheet mode={sheet.mode} vehicles={vehicleOptions} defaultVehicle={vehicle?.id ?? null} projects={projectOptions} places={placeOptions}
           job={sheet.job ? { id: sheet.job.id, name: sheet.job.created_via === 'trip_log' && sheet.job.job_status === 'in_progress' ? `Trip from ${sheet.job.pickup?.location_name ?? sheet.job.pickup_location_text ?? 'here'}` : sheet.job.request_name, purpose: sheet.job.trip_purpose, vehicle_id: sheet.job.vehicle_id ?? vehicle?.id ?? null } : null}
           startOdometer={sheet.mode === 'end' && sheet.job ? (starts?.get(sheet.job.id)?.odometer_km ?? null) : null}
+          mustName={sheet.mode === 'end' && !!sheet.job && sheet.job.created_via !== 'trip_log' && !sheet.job.dropoff && !sheet.job.dropoff_location_text?.trim()}
           onClose={() => setSheet(null)}
           onDone={r => {
             const ended = sheet.mode === 'end'

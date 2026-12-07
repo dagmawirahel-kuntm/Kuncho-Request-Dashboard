@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Crosshair, Gauge, Loader2, MapPin, Navigation, RotateCw, X } from 'lucide-react'
+import { Check, Crosshair, Gauge, Loader2, MapPin, Navigation, RotateCw, X } from 'lucide-react'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { useToast } from '@/contexts/ToastContext'
 import {
-  HERE_M, TRIP_PURPOSES, distanceLabel, endTrip, startTrip, useGeoFix, usePlaceAt, type TripPurpose,
+  HERE_M, TRIP_PURPOSES, distanceLabel, endTrip, placeFor, setTripArea, startTrip, useAreaName, useGeoFix, usePlaceAt, usePlaceChoices,
+  type PlaceChoice, type TripPurpose,
 } from '@/lib/fleetTrips'
 
 type Option = { id: string; label: string }
@@ -12,10 +13,13 @@ const inputCls = 'w-full rounded-xl border bg-white px-3 py-3 text-base text-sla
 
 /**
  * Start or end a trip in one of our vehicles. The phone's location is
- * required both times; it snaps to the nearest saved place, or the driver
- * names the place (or picks a saved one that has no map position yet).
+ * required both times; it snaps to the nearest saved place. Where none is
+ * near (571), the job's vendor or site is offered first — picked already
+ * when the driver is plainly at it — then saved places nearby and the
+ * area's name from the map, with typing last. A spot nobody names keeps
+ * the area's name, so no one reads map numbers.
  */
-export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, places, startOdometer, presetPurpose, onClose, onDone }: {
+export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, places, startOdometer, presetPurpose, mustName = false, onClose, onDone }: {
   mode: 'start' | 'end'
   /** A requested trip being started, or the trip being ended. */
   job?: { id: string; name: string | null; purpose?: string | null; vehicle_id?: string | null } | null
@@ -25,6 +29,8 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
   places: Option[]
   startOdometer?: number | null
   presetPurpose?: TripPurpose | null
+  /** Logistics sent this trip without naming where it goes: ending it needs a name. */
+  mustName?: boolean
   onClose: () => void
   onDone: (result: { km?: number | null; line_km?: number | null; minutes?: number | null; place?: string | null }) => void
 }) {
@@ -32,6 +38,8 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
   const { fix, retry } = useGeoFix()
   const { data: near, isFetching: placing } = usePlaceAt(fix)
   const here = near && near.distance_m <= Math.max(HERE_M, fix.state === 'ok' ? Math.min(fix.accuracy, 800) : 0) ? near : null
+  const { data: choices = [] } = usePlaceChoices(job?.id ?? null, fix)
+  const { data: area = null } = useAreaName(fix)
 
   const isRequested = mode === 'start' && !!job
   const [vehicle, setVehicle] = useState<string | null>(job?.vehicle_id ?? defaultVehicle)
@@ -42,12 +50,25 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
   const [place, setPlace] = useState<string | null>(null)
   const [placeName, setPlaceName] = useState('')
   const [busy, setBusy] = useState(false)
+  // The job's vendor or site, picked for the driver when they're plainly at
+  // it (its map position is within 500 m) — until they choose otherwise.
+  const [touched, setTouched] = useState(false)
+  const [picked, setPicked] = useState<PlaceChoice | null>(null)
+  const jobChoices = choices.filter(c => c.kind !== 'nearby' && c.fits)
+  const autoPick = !here ? jobChoices.find(c => c.distance_m != null && c.distance_m <= 500) ?? null : null
+  const pick = touched ? picked : autoPick
+  // Standing at a saved place (a market, say) but at the job's vendor in it.
+  const overrides = here ? jobChoices.filter(c => c.location_id !== here.place_id) : []
+  const offered = choices.filter(c => c.kind === 'nearby' || c.fits)
+  const named = !!here || !!pick || !!place || placeName.trim().length > 1
+  function choose(c: PlaceChoice | null) { setTouched(true); setPicked(c); setPlace(null); setPlaceName('') }
 
   const projectFromHere = here?.project_id ?? null
   const needsProject = mode === 'start' && !isRequested && purpose === 'site' && !project && !projectFromHere
   const odo = odometer.trim() === '' ? null : Number(odometer.replace(/[, ]/g, ''))
   const odoBad = odo != null && (!Number.isFinite(odo) || odo < 0 || (startOdometer != null && odo < startOdometer))
   const ready = fix.state === 'ok' && !busy && !odoBad && (mode === 'end' || isRequested || (!!purpose && !needsProject)) && (mode === 'end' || !!vehicle)
+    && !(mustName && mode === 'end' && !named)
 
   const title = mode === 'end' ? 'End the trip' : isRequested ? 'Start this trip' : 'Start a trip'
   const placeOptions = useMemo(() => places, [places])
@@ -56,12 +77,18 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
     if (fix.state !== 'ok') return
     setBusy(true)
     try {
+      const chosen = pick ? await placeFor(pick) : here ? null : place
+      const typed = here || chosen ? '' : placeName
+      // Nothing names the spot: keep the area's name on it instead.
+      const unnamed = !here && !chosen && !typed.trim()
       if (mode === 'start') {
-        await startTrip({ vehicle, fix, purpose, project: project ?? (purpose === 'site' ? projectFromHere : null), odometer: odo, note,
-          place: here ? null : place, placeName: here ? '' : placeName, job: job?.id ?? null })
+        const r = await startTrip({ vehicle, fix, purpose, project: project ?? (purpose === 'site' ? projectFromHere : null), odometer: odo, note,
+          place: chosen, placeName: typed, job: job?.id ?? null })
+        if (unnamed) void setTripArea(r.request_id, 'start', area)
         onDone({})
       } else {
-        const r = await endTrip({ job: job!.id, fix, odometer: odo, note, place: here ? null : place, placeName: here ? '' : placeName })
+        const r = await endTrip({ job: job!.id, fix, odometer: odo, note, place: chosen, placeName: typed })
+        if (unnamed) void setTripArea(job!.id, 'end', area)
         onDone(r)
       }
     } catch (e) {
@@ -101,7 +128,7 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
                   </> : <>
                     <p className="font-semibold text-slate-800 dark:text-slate-100">{placing ? 'Checking the place…' : 'Location found'}</p>
                     <p className="text-sm text-slate-500">
-                      Accurate to {fix.accuracy} m{near ? ` · nearest saved place ${near.place_name}, ${distanceLabel(near.distance_m)} away` : ''}
+                      {area ? `Near ${area} · accurate` : 'Accurate'} to {fix.accuracy} m{near ? ` · nearest saved place ${near.place_name}, ${distanceLabel(near.distance_m)} away` : ''}
                     </p>
                   </>
                 )}
@@ -114,11 +141,33 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
                 <button onClick={retry} className="rounded-lg p-2 text-slate-500 hover:bg-white/60 dark:hover:bg-slate-700" aria-label="Find again"><RotateCw className="h-4 w-4" /></button>
               )}
             </div>
+            {fix.state === 'ok' && here && overrides.length > 0 && (
+              <div className="mt-3 space-y-1.5 border-t border-slate-200 pt-3 dark:border-slate-700">
+                <p className="text-sm text-slate-600 dark:text-slate-300">At this job’s place inside {here.place_name}?</p>
+                {overrides.map(c => (
+                  <ChoiceRow key={c.ref_id} c={c} on={pick?.ref_id === c.ref_id} onClick={() => choose(pick?.ref_id === c.ref_id ? null : c)} />
+                ))}
+              </div>
+            )}
             {fix.state === 'ok' && !here && !placing && (
               <div className="mt-3 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-700">
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Where is this? <span className="font-normal text-slate-400">(optional)</span></p>
-                <SearchableSelect value={place} onChange={v => { setPlace(v); if (v) setPlaceName('') }} options={placeOptions} placeholder="A saved place" />
-                {!place && <input className={inputCls} placeholder="…or name it, e.g. Bole garage" value={placeName} onChange={e => setPlaceName(e.target.value)} />}
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Where is this?{' '}
+                  {mustName && mode === 'end'
+                    ? <span className="font-normal text-amber-700 dark:text-amber-400">(needed — the trip was sent without a destination)</span>
+                    : <span className="font-normal text-slate-400">(optional)</span>}
+                </p>
+                {offered.map(c => (
+                  <ChoiceRow key={c.ref_id} c={c} on={pick?.ref_id === c.ref_id} onClick={() => choose(pick?.ref_id === c.ref_id ? null : c)} />
+                ))}
+                {area && (
+                  <ChoiceRow c={{ kind: 'nearby', ref_id: 'area', location_id: null, label: area, detail: 'The area, from the map', distance_m: null, fits: true }}
+                    on={!pick && !place && placeName === area}
+                    onClick={() => { const on = !pick && !place && placeName === area; choose(null); setPlaceName(on ? '' : area) }} />
+                )}
+                <SearchableSelect value={place} onChange={v => { setTouched(true); setPicked(null); setPlace(v); if (v) setPlaceName('') }} options={placeOptions} placeholder="Another saved place" />
+                {!place && <input className={inputCls} placeholder="…or type its name, e.g. Bole garage" value={placeName}
+                  onChange={e => { setTouched(true); setPicked(null); setPlaceName(e.target.value) }} />}
               </div>
             )}
           </section>
@@ -177,8 +226,33 @@ export function TripSheet({ mode, job, vehicles, defaultVehicle, projects, place
           </button>
           {mode === 'start' && !isRequested && !purpose && fix.state === 'ok' && <p className="mt-1.5 text-center text-xs text-slate-500">Pick what the trip is for.</p>}
           {needsProject && <p className="mt-1.5 text-center text-xs text-slate-500">Pick the site.</p>}
+          {mustName && mode === 'end' && fix.state === 'ok' && !named && <p className="mt-1.5 text-center text-xs text-amber-700 dark:text-amber-400">Say where you are first.</p>}
         </footer>
       </div>
     </div>
+  )
+}
+
+const CHOICE_WORD: Record<PlaceChoice['kind'], string> = {
+  job_vendor: 'Vendor', job_site: 'Site', job_place: 'Planned', nearby: 'Saved',
+}
+
+/** One tap names the spot: the place, what it is, and how far it is. */
+function ChoiceRow({ c, on, onClick }: { c: PlaceChoice; on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      style={on ? { borderColor: 'var(--color-brand)' } : undefined}
+      className={`flex w-full items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left ${on ? 'bg-brand/10' : 'bg-white dark:bg-slate-900'}`}>
+      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-brand bg-brand text-white' : 'border-slate-300 dark:border-slate-500'}`}>
+        {on && <Check className="h-3 w-3" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{c.label}</span>
+        <span className="block truncate text-xs text-slate-500">
+          {c.ref_id === 'area' ? c.detail : [CHOICE_WORD[c.kind], c.kind === 'nearby' ? c.detail : null].filter(Boolean).join(' · ')}
+          {c.distance_m != null ? ` · ${distanceLabel(c.distance_m)} away` : c.ref_id !== 'area' && c.kind !== 'nearby' ? ' · not on the map yet: this spot will be saved as it' : ''}
+        </span>
+      </span>
+    </button>
   )
 }

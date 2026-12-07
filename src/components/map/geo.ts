@@ -14,6 +14,30 @@ export async function searchPlaces(q: string): Promise<PlaceHit[]> {
   return rows.map(r => ({ name: r.name || r.display_name.split(',')[0], detail: r.display_name, lat: Number(r.lat), lng: Number(r.lon) }))
 }
 
+// The area a point is in, in words ("Merkato, Addis Ketema"), so a spot no
+// saved place covers never shows as numbers (571). One lookup per spot
+// (cached), never per second: the public service allows about one a second.
+const areaCache = new Map<string, string | null>()
+export async function areaName(lat: number, lng: number): Promise<string | null> {
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`
+  if (areaCache.has(key)) return areaCache.get(key) ?? null
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&addressdetails=1&lat=${lat}&lon=${lng}`,
+      { headers: { 'Accept-Language': 'en' } })
+    if (!res.ok) return null
+    const j = await res.json() as { name?: string; address?: Record<string, string> }
+    const a = j.address ?? {}
+    const spot = j.name || a.amenity || a.shop || a.building || a.road
+    const area = a.neighbourhood || a.quarter || a.suburb || a.city_district || a.town || a.city
+    const parts = [spot, area].filter((x, i, all): x is string => !!x && all.indexOf(x) === i)
+    const label = parts.length ? parts.join(', ').slice(0, 120) : null
+    areaCache.set(key, label)
+    return label
+  } catch {
+    return null
+  }
+}
+
 /** Road distance and time between two points, from the public OSRM router. */
 export async function roadRoute(from: [number, number], to: [number, number], withPath = false) {
   const url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=${withPath ? 'full&geometries=geojson' : 'false'}`
