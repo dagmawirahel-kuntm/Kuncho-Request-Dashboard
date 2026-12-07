@@ -1,4 +1,5 @@
-// Free OpenStreetMap services the map uses, and the default centre.
+// Free map services the map uses, and the default centre.
+import { supabase } from '@/lib/supabase'
 
 export const ADDIS: [number, number] = [9.0108, 38.7613]
 
@@ -15,12 +16,27 @@ export async function searchPlaces(q: string): Promise<PlaceHit[]> {
 }
 
 // The area a point is in, in words ("Merkato, Addis Ketema"), so a spot no
-// saved place covers never shows as numbers (571). One lookup per spot
-// (cached), never per second: the public service allows about one a second.
+// saved place covers never shows as numbers (571). The place-name function
+// asks Google (572) — or OpenStreetMap when no Google key is set — and keeps
+// every answer, so each spot is looked up once. Straight to OpenStreetMap
+// if the function can't be reached.
 const areaCache = new Map<string, string | null>()
 export async function areaName(lat: number, lng: number): Promise<string | null> {
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`
   if (areaCache.has(key)) return areaCache.get(key) ?? null
+  let label: string | null = null
+  try {
+    const { data, error } = await supabase.functions.invoke('place-name', { body: { lat, lng } })
+    if (error) throw error
+    label = (data as { label?: string | null } | null)?.label ?? null
+  } catch {
+    label = await osmAreaName(lat, lng)
+  }
+  areaCache.set(key, label)
+  return label
+}
+
+async function osmAreaName(lat: number, lng: number): Promise<string | null> {
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&addressdetails=1&lat=${lat}&lon=${lng}`,
       { headers: { 'Accept-Language': 'en' } })
@@ -30,9 +46,7 @@ export async function areaName(lat: number, lng: number): Promise<string | null>
     const spot = j.name || a.amenity || a.shop || a.building || a.road
     const area = a.neighbourhood || a.quarter || a.suburb || a.city_district || a.town || a.city
     const parts = [spot, area].filter((x, i, all): x is string => !!x && all.indexOf(x) === i)
-    const label = parts.length ? parts.join(', ').slice(0, 120) : null
-    areaCache.set(key, label)
-    return label
+    return parts.length ? parts.join(', ').slice(0, 120) : null
   } catch {
     return null
   }
