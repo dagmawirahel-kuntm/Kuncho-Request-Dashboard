@@ -269,6 +269,9 @@ export default function PurchaseOrderPage() {
 
   const [financeNotes, setFinanceNotes] = useState<string>('')
   const [showRejectPanel, setShowRejectPanel] = useState(false)
+  // 574: an approved PO goes back to drafting (before it's ordered) to be fixed and approved again.
+  const [sendBackOpen, setSendBackOpen] = useState(false)
+  const [sendBackReason, setSendBackReason] = useState('')
   // Finance picks the general ledger as they approve, so the bill is cleared to pay when it's made (538).
   const [approveLedger, setApproveLedger] = useState<string | null>(null)
   const { data: ledgerCats = [] } = useCategories()
@@ -476,6 +479,10 @@ export default function PurchaseOrderPage() {
   const canApprove = ((isFinance || isAdmin) || isOpsManagerWithinCap || isProcurementWithinCap) && status === 'submitted'
   const canReject = ((isFinance || isAdmin || isManager) || isOpsManagerWithinCap || isProcurementWithinCap) && (status === 'submitted')
   const canMarkOrdered = (isProcurement || isAdmin || isManager) && status === 'approved'
+  // The figures are frozen once approved; a change agreed before ordering
+  // (a vendor discount, a wrong line) means sending it back, not editing it.
+  const canSendBack = status === 'approved' && !bundle.ordered_at && !bundle.expense_id
+    && (isFinance || isAdmin || isManager || (!!profile?.id && bundle.approved_by === profile.id))
   const canCancel = (isAdmin || isManager) && !['fulfilled', 'cancelled'].includes(status)
 
   // Fulfillment is no longer a self-service click — it only happens as a
@@ -788,6 +795,7 @@ export default function PurchaseOrderPage() {
           { label: 'Full receipt form', icon: ClipboardCheck, to: `/sourcing/${id}/grn/new`, hidden: !canRecordGrn },
           { label: 'Close short', icon: Scissors, onClick: handleCloseShort, hidden: !canCloseShort },
           { label: 'Request changes', icon: Undo2, onClick: () => setShowRejectPanel(true), hidden: !canReject || showRejectPanel },
+          { label: 'Send back to drafting', icon: Undo2, onClick: () => setSendBackOpen(true), hidden: !canSendBack },
           { label: 'Edit', icon: Pencil, to: `/sourcing/${id}/edit`, hidden: !canEdit },
           { label: 'Book our truck', icon: TruckIcon, onClick: () => setShowQueuePanel(true), hidden: !canRequestTransport || mode !== 'own_truck' || showQueuePanel },
           { label: 'Print draft', icon: Printer, onClick: () => printHtml(buildPoHtml({ ...poInput, draft: true }), `${bundle.bundle_code} draft`), hidden: poIssuable },
@@ -795,6 +803,25 @@ export default function PurchaseOrderPage() {
           { label: 'Delete', icon: Trash2, onClick: handleDelete, danger: true, hidden: !((isAdmin || isManager) && status === 'drafting') },
         ]}
       />
+
+      {sendBackOpen && (
+        <ActionDialog title="Send back to drafting" confirmLabel="Send back" busy={transitioning} canConfirm={!!sendBackReason.trim()}
+          description="To change an approved order — a discount the vendor agreed, a wrong line — before it's ordered. It goes back to procurement to edit, then it is submitted and approved again. The printed copy is voided, so its QR code no longer vouches for the old figures."
+          onClose={() => { setSendBackOpen(false); setSendBackReason('') }}
+          onConfirm={async () => {
+            setTransitioning(true)
+            const { error } = await supabase.rpc('po_send_back_to_drafting', { p_bundle: id, p_reason: sendBackReason })
+            setTransitioning(false)
+            if (error) { toast(error.message, 'error'); return }
+            for (const k of ['sourcing-bundle-detail', 'sourcing-bundles', 'issued-documents']) qc.invalidateQueries({ queryKey: [k] })
+            toast('Sent back to drafting — procurement has been told', 'success')
+            setSendBackOpen(false); setSendBackReason('')
+          }}>
+          <textarea value={sendBackReason} onChange={e => setSendBackReason(e.target.value)} rows={3} autoFocus
+            placeholder="What needs to change, e.g. Vendor agreed ETB 20,300 off"
+            className="w-full resize-none rounded-md border bg-white px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200" />
+        </ActionDialog>
+      )}
 
       <div className="space-y-4">
         {poIssuable && (
