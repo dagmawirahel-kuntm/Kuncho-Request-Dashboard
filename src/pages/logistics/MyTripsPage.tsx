@@ -14,9 +14,13 @@ import { buzz, chime, confetti, firstTimeToday } from '@/lib/celebrate'
 import { TripCrewPanel } from '@/components/transport/TripCrew'
 import { TripSheet } from '@/components/transport/TripSheet'
 import { PURPOSE_LABEL, discardTrip, useTripStarts } from '@/lib/fleetTrips'
+import { PURPOSE_AM, tp, tw, useTripLang, type TripLang } from '@/lib/tripWords'
+import { HowTripsWork, TP, TripLangToggle, TT } from '@/components/transport/TripLang'
 
 // Trips in a month worth a cheer when the driver reaches them.
 const TRIP_LANDMARKS = [10, 25, 50, 100]
+// A trip still open after this long was most likely never ended on arrival.
+const LONG_OPEN_HOURS = 3
 
 function monthStart() {
   const d = new Date()
@@ -54,6 +58,8 @@ export default function MyTripsPage() {
   const { data: locations = [] } = useLocations()
   const { data: projects = [] } = useProjects()
   const [sheet, setSheet] = useState<null | { mode: 'start' | 'end'; job?: Job }>(null)
+  // English, Amharic or both, so every driver can follow what each step records.
+  const [lang, setLang] = useTripLang()
 
   const { data: me, isLoading: meLoading } = useQuery({
     queryKey: ['my-staff-and-vehicle', user?.id],
@@ -152,7 +158,7 @@ export default function MyTripsPage() {
   }
 
   async function moved(completed: boolean, button: HTMLElement | null, summary?: string) {
-    toast(summary ?? (completed ? 'Done — nice one' : 'Started — drive safe'), 'success')
+    toast(summary ?? tw(lang, completed ? 'doneNice' : 'tripStarted'), 'success')
     if (completed) {
       buzz([20, 40, 20])
       confetti('burst', button)
@@ -170,7 +176,7 @@ export default function MyTripsPage() {
   }
 
   async function takeBack(job: Job) {
-    try { await discardTrip(job.id); toast('Trip taken back', 'success'); refresh() } catch (e) { toast((e as Error).message, 'error') }
+    try { await discardTrip(job.id); toast(tw(lang, 'takenBack'), 'success'); refresh() } catch (e) { toast((e as Error).message, 'error') }
   }
 
   if (meLoading) return <LoadingRows rows={3} className="mx-auto max-w-xl py-6" />
@@ -178,7 +184,7 @@ export default function MyTripsPage() {
     return (
       <div className="mx-auto max-w-md py-16 text-center">
         <Car className="mx-auto mb-3 h-8 w-8 text-slate-300" />
-        <p className="text-sm text-slate-500">Your sign-in isn't linked to a staff record yet, so there are no trips to show. Ask HR or admin to link it.</p>
+        <p className="text-sm text-slate-500"><TT lang={lang} k="notLinked" subClass="mt-1" /></p>
       </div>
     )
   }
@@ -187,9 +193,10 @@ export default function MyTripsPage() {
     <div className="mx-auto max-w-xl space-y-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="whitespace-nowrap text-xl font-bold text-slate-800 dark:text-slate-100">My trips</h1>
+          <h1 className="whitespace-nowrap text-xl font-bold text-slate-800 dark:text-slate-100">{tw(lang, 'myTrips')}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">{me?.staff?.employee_name}</p>
         </div>
+        <TripLangToggle lang={lang} onChange={setLang} />
         {vehicle && (
           <Link to={`/logistics/vehicles/${vehicle.id}`} className="flex min-w-0 items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <Car className="h-4 w-4 shrink-0 text-brand" />
@@ -203,12 +210,12 @@ export default function MyTripsPage() {
         <div className="flex flex-wrap gap-2">
           {papersAllCurrent && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5" /> Papers all current
+              <ShieldCheck className="h-3.5 w-3.5" /> {tw(lang, 'papersCurrent')}
             </span>
           )}
           {tripsThisMonth > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-900/20 dark:text-violet-300">
-              🚚 {tripsThisMonth} trip{tripsThisMonth === 1 ? '' : 's'} done this month
+              🚚 {tp(lang, 'tripsThisMonth', String(tripsThisMonth))}
             </span>
           )}
         </div>
@@ -218,7 +225,7 @@ export default function MyTripsPage() {
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800/40 dark:bg-amber-900/10 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p className="font-semibold">Papers to sort before you get stopped</p>
+            <p className="font-semibold"><TT lang={lang} k="papersToFix" /></p>
             <p className="text-xs">
               {papersToFix.map(p => `${PAPER_LABEL[p.kind] ?? p.kind} ${p.state === 'missing' ? 'not on file' : p.state === 'expired' ? 'expired' : `expires in ${p.days_left} day${p.days_left === 1 ? '' : 's'}`}`).join(' · ')}
             </p>
@@ -229,22 +236,25 @@ export default function MyTripsPage() {
       <div className="grid grid-cols-2 gap-3">
         <button onClick={() => myOpen ? setSheet({ mode: 'end', job: myOpen }) : setSheet({ mode: 'start' })}
           className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-4 text-base font-semibold text-white shadow-sm active:scale-[.98] ${myOpen ? 'bg-emerald-600' : 'bg-brand'}`}>
-          {myOpen ? <><Check className="h-5 w-5" /> End the trip</> : <><Navigation className="h-5 w-5" /> Start a trip</>}
+          {myOpen ? <><Check className="h-5 w-5 shrink-0" /><span className="text-left leading-tight"><TT lang={lang} k="endTrip" /></span></>
+            : <><Navigation className="h-5 w-5 shrink-0" /><span className="text-left leading-tight"><TT lang={lang} k="startTrip" /></span></>}
         </button>
         {vehicle?.energy_type === 'fuel' ? (
           <Link to={`/expenses/fuel/new?vehicle_id=${vehicle.id}`} className="flex items-center justify-center gap-2 rounded-2xl border bg-white px-4 py-4 text-base font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-            <Fuel className="h-5 w-5 text-amber-500" /> Fuel
+            <Fuel className="h-5 w-5 shrink-0 text-amber-500" /><span className="text-left leading-tight"><TT lang={lang} k="fuel" /></span>
           </Link>
         ) : (
           <Link to="/transportation" className="flex items-center justify-center gap-2 rounded-2xl border bg-white px-4 py-4 text-base font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-            <Truck className="h-5 w-5 text-slate-400" /> All jobs
+            <Truck className="h-5 w-5 shrink-0 text-slate-400" /><span className="text-left leading-tight"><TT lang={lang} k="allJobs" /></span>
           </Link>
         )}
       </div>
 
+      <HowTripsWork lang={lang} />
+
       {sheet && (
-        <TripSheet mode={sheet.mode} vehicles={vehicleOptions} defaultVehicle={vehicle?.id ?? null} projects={projectOptions} places={placeOptions}
-          job={sheet.job ? { id: sheet.job.id, name: sheet.job.created_via === 'trip_log' && sheet.job.job_status === 'in_progress' ? `Trip from ${sheet.job.pickup?.location_name ?? sheet.job.pickup_location_text ?? 'here'}` : sheet.job.request_name, purpose: sheet.job.trip_purpose, vehicle_id: sheet.job.vehicle_id ?? vehicle?.id ?? null } : null}
+        <TripSheet lang={lang} mode={sheet.mode} vehicles={vehicleOptions} defaultVehicle={vehicle?.id ?? null} projects={projectOptions} places={placeOptions}
+          job={sheet.job ? { id: sheet.job.id, name: sheet.job.created_via === 'trip_log' && sheet.job.job_status === 'in_progress' ? tp(lang, 'tripFrom', sheet.job.pickup?.location_name ?? sheet.job.pickup_location_text ?? '?') : sheet.job.request_name, purpose: sheet.job.trip_purpose, vehicle_id: sheet.job.vehicle_id ?? vehicle?.id ?? null } : null}
           startOdometer={sheet.mode === 'end' && sheet.job ? (starts?.get(sheet.job.id)?.odometer_km ?? null) : null}
           startCharge={sheet.mode === 'end' && sheet.job ? (starts?.get(sheet.job.id)?.charge_percent ?? null) : null}
           mustName={sheet.mode === 'end' && !!sheet.job && sheet.job.created_via !== 'trip_log' && !sheet.job.dropoff && !sheet.job.dropoff_location_text?.trim()}
@@ -253,19 +263,19 @@ export default function MyTripsPage() {
             const ended = sheet.mode === 'end'
             setSheet(null)
             const km = r.km != null ? `${r.km} km` : r.line_km != null ? `~${r.line_km} km` : null
-            void moved(ended, null, ended ? ['Trip ended', r.place && `at ${r.place}`, km, r.minutes != null && `${r.minutes} min`, r.charge_used != null && `${Math.round(r.charge_used)}% battery`].filter(Boolean).join(' · ') : 'Trip started — drive safe')
+            void moved(ended, null, ended ? [tw(lang, 'tripEnded'), r.place, km, r.minutes != null && `${r.minutes} min`, r.charge_used != null && `${Math.round(r.charge_used)}% battery`].filter(Boolean).join(' · ') : tw(lang, 'tripStarted'))
           }} />
       )}
 
-      <Section title="On the road" empty={null} jobs={onRoad} onAdvance={advance} truckId={truckId} highlight starts={starts} onTakeBack={takeBack} />
-      <Section title="Up next" empty="Nothing waiting — press Start a trip whenever you drive somewhere for work" jobs={upNext} onAdvance={advance} truckId={truckId} />
-      <Section title="Done today" empty={null} jobs={doneToday} onAdvance={advance} truckId={truckId} />
+      <Section lang={lang} title={tw(lang, 'onTheRoad')} empty={null} jobs={onRoad} onAdvance={advance} truckId={truckId} highlight starts={starts} onTakeBack={takeBack} />
+      <Section lang={lang} title={tw(lang, 'upNext')} empty={tw(lang, 'nothingWaiting')} jobs={upNext} onAdvance={advance} truckId={truckId} />
+      <Section lang={lang} title={tw(lang, 'doneToday')} empty={null} jobs={doneToday} onAdvance={advance} truckId={truckId} />
     </div>
   )
 }
 
-function Section({ title, jobs, empty, onAdvance, highlight, truckId, starts, onTakeBack }: {
-  title: string; jobs: Job[]; empty: string | null; onAdvance: (j: Job, button: HTMLElement | null) => void; highlight?: boolean; truckId: string | null
+function Section({ lang, title, jobs, empty, onAdvance, highlight, truckId, starts, onTakeBack }: {
+  lang: TripLang; title: string; jobs: Job[]; empty: string | null; onAdvance: (j: Job, button: HTMLElement | null) => void; highlight?: boolean; truckId: string | null
   starts?: Map<string, { at: string }>; onTakeBack?: (j: Job) => void
 }) {
   if (!jobs.length && !empty) return null
@@ -282,7 +292,7 @@ function Section({ title, jobs, empty, onAdvance, highlight, truckId, starts, on
             return (
               <li key={j.id} className={`rounded-2xl border bg-white p-4 shadow-sm dark:bg-slate-800 ${highlight ? 'border-violet-300! ring-2 ring-violet-100 dark:border-violet-700! dark:ring-violet-900/30' : 'dark:border-slate-700'}`}>
                 <p className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                  {j.created_via === 'trip_log' && j.job_status === 'in_progress' ? `Trip from ${from ?? 'here'}` : (j.request_name ?? 'Trip')}
+                  {j.created_via === 'trip_log' && j.job_status === 'in_progress' ? tp(lang, 'tripFrom', from ?? '?') : (j.request_name ?? 'Trip')}
                 </p>
                 {(from || to) && (
                   <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
@@ -290,30 +300,40 @@ function Section({ title, jobs, empty, onAdvance, highlight, truckId, starts, on
                   </p>
                 )}
                 {(j.projects?.project_name || j.trip_purpose) && (
-                  <p className="mt-0.5 text-xs text-slate-400">{[j.trip_purpose && PURPOSE_LABEL[j.trip_purpose], j.projects?.project_name].filter(Boolean).join(' · ')}</p>
+                  <p className="mt-0.5 text-xs text-slate-400">{[j.trip_purpose && (lang === 'am' ? PURPOSE_AM[j.trip_purpose]?.label ?? PURPOSE_LABEL[j.trip_purpose] : PURPOSE_LABEL[j.trip_purpose]), j.projects?.project_name].filter(Boolean).join(' · ')}</p>
                 )}
                 {j.job_status === 'in_progress' && (() => {
                   const at = starts?.get(j.id)?.at ?? j.started_at
                   const mins = at ? Math.round((Date.now() - new Date(at).getTime()) / 60000) : null
+                  const time = at ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null
                   return (
-                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-violet-700 dark:text-violet-300">
-                      {at && <span>On the road since {new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{mins != null && mins > 0 ? ` · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`}` : ''}</span>}
-                      {!starts?.get(j.id) && j.transport_mode === 'own_fleet' && <span className="text-xs font-normal text-amber-700 dark:text-amber-400">started without a location</span>}
-                      {onTakeBack && j.created_via === 'trip_log' && mins != null && mins <= 30 && (
-                        <button onClick={() => onTakeBack(j)} className="inline-flex items-center gap-1 text-xs font-normal text-slate-500 underline">
-                          <Undo2 className="h-3 w-3" /> Started by mistake?
-                        </button>
+                    <>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-violet-700 dark:text-violet-300">
+                        {time && <span>{tp(lang, 'since', time)}{mins != null && mins > 0 ? ` · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`}` : ''}</span>}
+                        {!starts?.get(j.id) && j.transport_mode === 'own_fleet' && <span className="text-xs font-normal text-amber-700 dark:text-amber-400">{tw(lang, 'startedNoLocation')}</span>}
+                        {onTakeBack && j.created_via === 'trip_log' && mins != null && mins <= 30 && (
+                          <button onClick={() => onTakeBack(j)} className="inline-flex items-center gap-1 text-xs font-normal text-slate-500 underline">
+                            <Undo2 className="h-3 w-3" /> {tw(lang, 'startedByMistake')}
+                          </button>
+                        )}
+                      </p>
+                      {/* A trip left open for hours was most likely never ended on arrival. */}
+                      {mins != null && mins >= LONG_OPEN_HOURS * 60 && (
+                        <p className="mt-2 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                          <span><TP lang={lang} k="longOpen" args={[String(Math.floor(mins / 60))]} subClass="mt-0.5" /></span>
+                        </p>
                       )}
-                    </p>
+                    </>
                   )
                 })()}
-                <TripCrewToggle jobId={j.id} isTruck={j.vehicle_id === truckId} />
+                <TripCrewToggle lang={lang} jobId={j.id} isTruck={j.vehicle_id === truckId} />
                 <div className="mt-3 flex gap-2">
                   {step && (
                     <button onClick={e => onAdvance(j, e.currentTarget)}
                       className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold text-white active:scale-[.98] ${j.job_status === 'in_progress' ? 'bg-emerald-600' : 'bg-violet-600'}`}>
-                      {j.job_status === 'in_progress' ? <Check className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-                      {j.job_status === 'in_progress' ? (j.transport_mode === 'own_fleet' ? 'End the trip here' : "I've arrived — done") : 'Start'}
+                      {j.job_status === 'in_progress' ? <Check className="h-5 w-5 shrink-0" /> : <Play className="h-5 w-5 shrink-0" />}
+                      <span className="text-left leading-tight"><TT lang={lang} k={j.job_status === 'in_progress' ? (j.transport_mode === 'own_fleet' ? 'endHere' : 'arrivedDone') : 'start'} /></span>
                     </button>
                   )}
                   {phone && step && (
@@ -333,14 +353,14 @@ function Section({ title, jobs, empty, onAdvance, highlight, truckId, starts, on
 
 // Loaders hired on the spot: recorded on the trip from the phone instead of a
 // paper slip, and sent for payment from here.
-function TripCrewToggle({ jobId, isTruck }: { jobId: string; isTruck: boolean }) {
+function TripCrewToggle({ lang, jobId, isTruck }: { lang: TripLang; jobId: string; isTruck: boolean }) {
   const [open, setOpen] = useState(false)
   return open
     ? <div className="mt-3"><TripCrewPanel jobId={jobId} isTruck={isTruck} compact /></div>
     : (
       <button type="button" onClick={() => setOpen(true)}
         className={`mt-3 inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium ${isTruck ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>
-        <Users className="h-4 w-4" /> {isTruck ? 'Loaders for this trip' : 'Loaders'}
+        <Users className="h-4 w-4" /> {tw(lang, isTruck ? 'loadersForTrip' : 'loaders')}
       </button>
     )
 }
