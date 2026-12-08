@@ -144,10 +144,11 @@ export default function SubcontractDetailPage() {
                         <span className="font-mono text-xs text-slate-400">{p.expense_code ?? '—'}</span> · {formatDate(p.date)}
                         {p.id === extra.recordedFrom && <span className="text-xs text-slate-400"> · paid before it was recorded here</span>}
                       </Link>
-                      <Pill tone={p.approval_status === 'rejected' ? 'red' : p.payment_state === 'paid' ? 'green' : p.payment_state === 'sent' ? 'blue' : 'amber'}>
-                        {p.approval_status === 'rejected' ? 'Rejected' : (p.payment_state ?? p.approval_status).replace(/_/g, ' ')}
+                      <Pill tone={p.approval_status === 'rejected' ? 'red' : p.payment_state === 'void' ? 'slate' : p.payment_state === 'paid' ? 'green' : p.payment_state === 'sent' ? 'blue' : 'amber'}>
+                        {p.approval_status === 'rejected' ? 'Rejected' : p.payment_state === 'void' ? 'Void' : (p.payment_state ?? p.approval_status).replace(/_/g, ' ')}
                       </Pill>
-                      <span className={`font-semibold tabular-nums ${p.approval_status === 'rejected' ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-slate-100'}`}>{etb(p.amount_etb)}</span>
+                      {/* Rejected and voided payments don't count toward what's requested (575). */}
+                      <span className={`font-semibold tabular-nums ${p.approval_status === 'rejected' || p.payment_state === 'void' ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-slate-100'}`}>{etb(p.amount_etb)}</span>
                     </li>
                   ))}
                 </ul>
