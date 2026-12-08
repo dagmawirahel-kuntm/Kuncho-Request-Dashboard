@@ -16,7 +16,7 @@ const num = (s: string) => { const n = parseFloat(s); return Number.isFinite(n) 
 const qty = (n: number) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 })
 
 type Bundle = {
-  id: string; bundle_code: string; vendor_name: string | null; status: string
+  id: string; bundle_code: string; vendor_name: string | null; vendor_id: string | null; status: string
   delivery_mode: DeliveryMode | null; procurement_officer_id: string | null; buyer: { full_name: string } | null
   vendors: { vendor_name: string } | null
   sourcing_bundle_items: { id: string; order_items: { orders: { projects: { project_name: string } | null } | null } | null }[]
@@ -51,7 +51,7 @@ export default function CollectedPage() {
     enabled: !!id,
     queryFn: async () => {
       const { data, error } = await supabase.from('sourcing_bundles')
-        .select('id, bundle_code, vendor_name, status, delivery_mode, procurement_officer_id, buyer:user_profiles!sourcing_bundles_procurement_officer_id_fkey(full_name), vendors(vendor_name), sourcing_bundle_items(id, order_items(orders(projects(project_name))))')
+        .select('id, bundle_code, vendor_name, vendor_id, status, delivery_mode, procurement_officer_id, buyer:user_profiles!sourcing_bundles_procurement_officer_id_fkey(full_name), vendors(vendor_name), sourcing_bundle_items(id, order_items(orders(projects(project_name))))')
         .eq('id', id!).single()
       if (error) throw error
       return data as unknown as Bundle
@@ -118,7 +118,7 @@ export default function CollectedPage() {
         return { id: l.bundle_item_id, received: num(d.received), damaged: num(d.damaged), note: d.note.trim() || undefined }
       }), photos, notes.trim(), receiptNo.trim(), signature, truck)
       const { data: after } = await supabase.from('sourcing_bundles').select('status').eq('id', bundle!.id).single()
-      for (const k of ['sourcing-bundle-detail', 'bundle-line-receipts', 'grns-for-bundle', 'goods-to-collect', 'sourcing-bundles', 'grn-register', 'dispatch-board', 'transport-drivers', 'transportation-requests']) qc.invalidateQueries({ queryKey: [k] })
+      for (const k of ['sourcing-bundle-detail', 'bundle-line-receipts', 'grns-for-bundle', 'goods-to-collect', 'sourcing-bundles', 'grn-register', 'dispatch-board', 'transport-drivers', 'transportation-requests', 'driver-days', 'driver-day-candidates']) qc.invalidateQueries({ queryKey: [k] })
       toast(after?.status === 'fulfilled' ? 'Collected: everything on the order is in' : 'Collected: the rest stays open on the order', 'success')
       navigate(`/sourcing/${bundle!.id}`)
     } catch (e) { toast((e as Error).message, 'error') }
@@ -188,7 +188,8 @@ export default function CollectedPage() {
 
       <section className="space-y-3 rounded-2xl border bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
         <TruckAtCollection value={truck} onChange={setTruck}
-          booked={booked ? { name: booked.request_name, driver: booked.driver?.full_name ?? null, amount: booked.amount } : null} />
+          booked={booked ? { name: booked.request_name, driver: booked.driver?.full_name ?? null, amount: booked.amount } : null}
+          vendorId={bundle.vendor_id ?? null} />
       </section>
 
       <section className="space-y-3 rounded-2xl border bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">

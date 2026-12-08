@@ -692,6 +692,15 @@ export interface TransportationRequest {
   /** When the job was assigned and started — stamped by the database (410). */
   assigned_at?: string | null
   started_at?: string | null
+  /** 575: a buyer's driver for the day this trip is on, and the area it was priced in. */
+  driver_day_id?: string | null
+  day_area_seq?: number | null
+  /** 575: there and back, waiting time, the linked way back, and why we hired when our own vehicle was free. */
+  round_trip?: boolean
+  waiting_hours?: number | null
+  waiting_amount?: number | null
+  return_of_id?: string | null
+  hire_reason?: string | null
   created_at: string
   updated_at: string
 }
