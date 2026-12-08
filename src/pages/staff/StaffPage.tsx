@@ -10,7 +10,7 @@ import { useDepartments } from '@/hooks/useLookups'
 import { ExportButton } from '@/components/shared/ExportButton'
 import { downloadXlsx, fileDate, type XlsxColumn } from '@/lib/xlsxExport'
 import { DEPT_COLORS, getDeptColor, getManagementLevelMeta, initials } from '@/lib/departments'
-import { GAP_FILTERS, PAY_METHOD_LABEL, concerns, fileGaps, isEmployee, payrollGaps, type Gap } from '@/lib/staffReadiness'
+import { GAP_FILTERS, PAY_METHOD_LABEL, bankStates, concerns, fileGaps, isEmployee, payrollGaps, type Gap } from '@/lib/staffReadiness'
 import { AlertTriangle, CheckCircle2, ChevronDown, Eye, HardHat, Pencil, Plus, Search, ShieldAlert, Trash2, Users, Wallet, X } from 'lucide-react'
 
 // The employee directory (casual day workers live in Labour). Each row says
@@ -20,7 +20,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Eye, HardHat, Pencil, Plus, S
 // the gaps. Records that look wrong (two people on one bank account, the
 // same name twice) are listed above the table.
 
-type BankRow = { staff_id: string; account_number: string; is_active: boolean | null }
+type BankRow = { staff_id: string; account_number: string; is_active: boolean | null; is_primary: boolean | null; confirmed_at: string | null }
 const NO_DEPT = 'none'
 
 function StatCard({ label, value, sub, icon, onClick, active, tone }: {
@@ -70,7 +70,7 @@ export default function StaffPage() {
   const { data: banks = [] } = useQuery({
     queryKey: ['staff-bank-accounts', 'all'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('staff_bank_accounts').select('staff_id, account_number, is_active')
+      const { data, error } = await supabase.from('staff_bank_accounts').select('staff_id, account_number, is_active, is_primary, confirmed_at')
       if (error) throw error
       return (data ?? []) as BankRow[]
     },
@@ -82,17 +82,14 @@ export default function StaffPage() {
   const active = useMemo(() => employees.filter(s => s.status !== 'terminated'), [employees])
   const casualCount = all.length - employees.length
   const nameById = useMemo(() => new Map(all.map(s => [s.id, s.employee_name])), [all])
-  const hasBank = useMemo(() => {
-    const set = new Set(banks.filter(b => b.is_active !== false && b.account_number?.trim()).map(b => b.staff_id))
-    return (s: Staff) => set.has(s.id) || !!s.bank_account?.trim()
-  }, [banks])
+  const bankOf = useMemo(() => bankStates(banks), [banks])
 
   // Each employee's gaps, worked out once.
   const gaps = useMemo(() => {
     const m = new Map<string, { payroll: Gap[]; file: Gap[] }>()
-    for (const s of employees) m.set(s.id, { payroll: payrollGaps(s, hasBank(s)), file: fileGaps(s) })
+    for (const s of employees) m.set(s.id, { payroll: payrollGaps(s, bankOf(s.id)), file: fileGaps(s) })
     return m
-  }, [employees, hasBank])
+  }, [employees, bankOf])
 
   const flagged = useMemo(() => concerns(active, banks.filter(b => b.is_active !== false)), [active, banks])
   const flaggedIds = useMemo(() => new Set(flagged.flatMap(c => c.staffIds)), [flagged])

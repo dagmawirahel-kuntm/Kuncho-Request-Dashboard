@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Landmark, Plus, Star, X, Check, Ban, RotateCcw } from 'lucide-react'
+import { Landmark, Plus, Star, X, Check, Ban, RotateCcw, ShieldCheck, Clock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -23,6 +23,8 @@ type Row = {
   label: string | null
   is_primary: boolean
   is_active: boolean
+  confirmed_at: string | null
+  confirmed_by_name: string | null
   accounts: { account_name: string } | null
 }
 
@@ -44,13 +46,16 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
   // the account a staff member is paid into is what that check exists to
   // limit. Put 'executive' back in both places if they should have it.
   const canEdit = role === 'admin' || role === 'finance' || role === 'hr_officer'
+  // An account added or changed by anyone else waits for finance or admin
+  // to confirm it before payroll pays into it (577).
+  const canConfirm = role === 'admin' || role === 'finance'
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ['staff-bank-accounts', staffId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('staff_bank_accounts')
-        .select('id, bank_id, account_number, account_holder, label, is_primary, is_active, accounts:bank_id (account_name)')
+        .select('id, bank_id, account_number, account_holder, label, is_primary, is_active, confirmed_at, confirmed_by_name, accounts:bank_id (account_name)')
         .eq('staff_id', staffId)
         .order('is_primary', { ascending: false })
         .order('is_active', { ascending: false })
@@ -97,6 +102,15 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
     onError: (e: Error) => toast(e.message, 'error'),
   })
 
+  const confirm = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('confirm_staff_bank_account', { p_id: id })
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => { toast('Account confirmed — payroll can pay into it', 'success'); invalidate() },
+    onError: (e: Error) => toast(e.message, 'error'),
+  })
+
   const setActive = useMutation({
     mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
       const { error } = await supabase.from('staff_bank_accounts').update({ is_active: active }).eq('id', id)
@@ -118,6 +132,7 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             The primary is what payment documents show; payroll can pay into any of them.
+            {!canConfirm && ' A new or changed account waits for finance or admin to confirm it.'}
           </p>
         </div>
         {canEdit && !adding && (
@@ -207,6 +222,15 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
                       INACTIVE
                     </span>
                   )}
+                  {r.confirmed_at ? (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400" title={`Confirmed ${new Date(r.confirmed_at).toLocaleDateString('en-GB')}${r.confirmed_by_name ? ` · ${r.confirmed_by_name}` : ''}`}>
+                      <ShieldCheck className="h-3 w-3 text-emerald-500" /> confirmed
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                      <Clock className="h-3 w-3" /> WAITING FOR FINANCE TO CONFIRM
+                    </span>
+                  )}
                 </div>
                 <div className="font-mono text-xs text-slate-600 dark:text-slate-300">{r.account_number}</div>
                 {r.account_holder && (
@@ -216,6 +240,15 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
               </div>
               {canEdit && (
                 <div className="flex items-center gap-1">
+                  {canConfirm && !r.confirmed_at && (
+                    <button
+                      onClick={() => confirm.mutate(r.id)} disabled={confirm.isPending}
+                      title="Checked against the employee or their bank letter"
+                      className="flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <ShieldCheck className="h-3 w-3" /> Confirm
+                    </button>
+                  )}
                   {!r.is_primary && (
                     <button
                       onClick={() => makePrimary.mutate(r.id)}

@@ -12,6 +12,7 @@ import { RequestWorkerForProjectModal } from '@/components/shared/RequestWorkerF
 import { StaffSkillsSummary } from '@/pages/roles/StaffSkillsSummary'
 import { MyAssetsSection } from '@/components/staff/MyAssetsSection'
 import { StaffBankAccountsSection } from '@/components/staff/StaffBankAccountsSection'
+import { StaffDetailsLinkSection } from '@/components/staff/StaffDetailsLinkSection'
 import { StaffTaxCostSection } from '@/components/staff/StaffTaxCostSection'
 import { StaffPayrollSection } from '@/components/staff/StaffPayrollSection'
 import { StaffTelegramSection } from '@/components/staff/StaffTelegramSection'
@@ -1093,6 +1094,9 @@ export default function StaffDetailPage() {
             <div className="space-y-6">
               <OverviewTab staff={staff} />
               <StaffBankAccountsSection staffId={staff.id} />
+              {staff.employment_type !== 'tier_2_casual' && ['admin', 'hr_officer', 'finance', 'executive'].includes(role ?? '') && (
+                <StaffDetailsLinkSection staff={staff} />
+              )}
               <OrgPlacementSection staff={staff} />
               <StaffTelegramSection staffId={staff.id} staffName={staff.employee_name} hasLogin={!!staff.user_id} />
               <MyAssetsSection staffId={staff.id} isOwnProfile={isOwnProfile} />

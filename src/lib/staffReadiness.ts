@@ -1,8 +1,9 @@
 import type { Staff, StaffPayMethod } from '@/types/database'
 
 // What an employee's record needs before payroll can pay them and declare
-// them, and what else HR keeps on file. Shared by the staff list, the form
-// and (next) payroll, so "ready" means the same everywhere.
+// them, and what else HR keeps on file. The same rules as the database's
+// v_staff_payroll_readiness (578), which payroll's run builder uses, so
+// "ready" means the same everywhere.
 
 export const PAY_METHOD_LABEL: Record<StaffPayMethod, string> = { bank: 'Bank', cash: 'Cash', both: 'Bank + cash' }
 
@@ -13,15 +14,30 @@ type ReadinessFields = Pick<Staff, 'employment_type' | 'monthly_salary' | 'day_r
 
 export type Gap = { key: string; label: string }
 
+/** Their primary (or only active) account: none, waiting for finance/admin to confirm, or confirmed (577). */
+export type BankState = 'none' | 'unconfirmed' | 'confirmed'
+
+export function bankStates(rows: { staff_id: string; account_number: string; is_active: boolean | null; is_primary?: boolean | null; confirmed_at?: string | null }[]) {
+  const best = new Map<string, { primary: boolean; confirmed: boolean }>()
+  for (const r of rows) {
+    if (r.is_active === false || !r.account_number?.trim()) continue
+    const cur = best.get(r.staff_id)
+    const cand = { primary: !!r.is_primary, confirmed: !!r.confirmed_at }
+    if (!cur || (cand.primary && !cur.primary)) best.set(r.staff_id, cand)
+  }
+  return (id: string): BankState => { const b = best.get(id); return !b ? 'none' : b.confirmed ? 'confirmed' : 'unconfirmed' }
+}
+
 /** What payroll needs: without these the person can't be paid or declared correctly. */
-export function payrollGaps(s: Partial<ReadinessFields>, hasBank: boolean): Gap[] {
+export function payrollGaps(s: Partial<ReadinessFields>, bank: BankState): Gap[] {
   const gaps: Gap[] = []
   const pay = Number(s.monthly_salary) > 0 ? Number(s.monthly_salary) : 0
   if (!(pay > 0 || Number(s.day_rate) > 0)) gaps.push({ key: 'salary', label: 'Agreed net salary' })
   if (!s.employment_type) gaps.push({ key: 'employment', label: 'Employment type' })
   if (!s.starting_date) gaps.push({ key: 'start', label: 'Start date' })
   if (!s.pay_method) gaps.push({ key: 'paid_by', label: 'Paid by (bank or cash)' })
-  if ((s.pay_method === 'bank' || s.pay_method === 'both') && !hasBank) gaps.push({ key: 'bank', label: 'Bank account' })
+  if ((s.pay_method === 'bank' || s.pay_method === 'both') && bank === 'none') gaps.push({ key: 'bank', label: 'Bank account' })
+  if ((s.pay_method === 'bank' || s.pay_method === 'both') && bank === 'unconfirmed') gaps.push({ key: 'bank_confirm', label: 'Bank account confirmed by finance' })
   if (s.pay_method === 'both' && !(Number(s.cash_part_etb) > 0 && (!pay || Number(s.cash_part_etb) < pay))) gaps.push({ key: 'cash_part', label: 'Cash part of the salary' })
   if (!s.tin?.trim()) gaps.push({ key: 'tin', label: 'TIN' })
   if (!s.pension_exempt && !s.pension_no?.trim()) gaps.push({ key: 'pension', label: 'Pension number' })
@@ -42,7 +58,7 @@ export function fileGaps(s: Partial<ReadinessFields>): Gap[] {
 /** The filters the list offers, in the order HR is likely to work through them. */
 export const GAP_FILTERS: Gap[] = [
   { key: 'tin', label: 'No TIN' }, { key: 'pension', label: 'No pension no.' }, { key: 'start', label: 'No start date' },
-  { key: 'employment', label: 'No employment type' }, { key: 'paid_by', label: 'Paid by not set' }, { key: 'bank', label: 'No bank account' },
+  { key: 'employment', label: 'No employment type' }, { key: 'paid_by', label: 'Paid by not set' }, { key: 'bank', label: 'No bank account' }, { key: 'bank_confirm', label: 'Bank not confirmed' },
   { key: 'phone', label: 'No phone' }, { key: 'national_id', label: 'No national ID' }, { key: 'department', label: 'No department' },
 ]
 

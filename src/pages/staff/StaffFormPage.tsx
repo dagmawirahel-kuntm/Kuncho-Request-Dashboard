@@ -370,7 +370,9 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {payBasis === 'monthly' ? (
-                  <Field label="Agreed net salary (ETB a month)" hint="What they take home. Payroll works out the tax and pension on top">
+                  <Field label="Agreed net salary (ETB a month)" hint={record
+                    ? 'What they take home. A change here counts from today — for a raise from another date use "Change salary" on their Payroll tab'
+                    : 'What they take home. Payroll works out the tax and pension on top'}>
                     <input type="number" inputMode="decimal" min={0} step="0.01" className={`${inputCls} tabular-nums`} value={form.monthly_salary ?? ''} onChange={e => set('monthly_salary', e.target.value ? parseFloat(e.target.value) : null)} />
                   </Field>
                 ) : (
