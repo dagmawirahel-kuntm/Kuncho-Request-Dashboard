@@ -218,3 +218,32 @@ export function useVehicleChecks(from: string, to: string, enabled = true) {
 }
 
 export const mapLink = (lat: number | null, lng: number | null) => lat != null && lng != null ? `https://www.google.com/maps?q=${lat},${lng}` : null
+
+// ── 575: where each vehicle was last seen, and battery ends taken from the next reading ──
+export type LastSeen = {
+  vehicle_id: string; vehicle: string; driver: string | null; status: string; energy_type: 'fuel' | 'electric' | null
+  at: string | null; lat: number | null; lng: number | null; place: string | null; on_trip: boolean; trip_name: string | null
+}
+export function useLastSeen(enabled = true) {
+  return useQuery({
+    queryKey: ['fleet-last-seen'],
+    enabled,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('fleet_last_seen')
+      if (error) throw error
+      return (data ?? []) as LastSeen[]
+    },
+  })
+}
+/** Trips whose end battery was missing and comes from the vehicle's next reading (no charge in between). */
+export function useEstimatedBatteryEnds(from: string, to: string) {
+  return useQuery({
+    queryKey: ['fleet-battery-estimated', from, to],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('fleet_battery_ends_estimated', { p_from: from, p_to: to })
+      if (error) throw error
+      return new Set(((data ?? []) as { request_id: string }[]).map(r => r.request_id))
+    },
+  })
+}

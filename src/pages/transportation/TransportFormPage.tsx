@@ -7,6 +7,7 @@ import { TripCrewPanel } from '@/components/transport/TripCrew'
 import { DriverPicker } from '@/components/transport/DriverPicker'
 import { PaymentCallout } from '@/components/transport/PaymentCallout'
 import { HandoverCard } from '@/components/transport/HandoverCard'
+import { WorkshopMove, useFleetFreeOn } from '@/components/transport/WorkshopMove'
 import { PAY_STAGE, payStageOf } from '@/lib/transport'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -133,7 +134,9 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
     enabled: !isEdit && !!bundleId,
   })
 
-  const canDispatch = role === 'admin' || role === 'executive' || role === 'logistics_officer' || !!profile?.is_logistics_officer
+  // 575: workshop moves are the operations manager's.
+  const canDispatch = role === 'admin' || role === 'executive' || role === 'logistics_officer' || role === 'operations_manager'
+    || !!profile?.is_logistics_officer || !!profile?.is_operations_manager
   const rideHailingAllowed = canDispatch || !!profile?.is_ride_hailing_authorized
   const canSeeDrivers = hasRole(...DRIVER_LIST_ROLES) || !!profile?.is_logistics_officer
   // Logistics, and links that already say how (the trip estimator), start
@@ -209,6 +212,10 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
           project_id: record.project_id,
           cargo_size_estimate: record.cargo_size_estimate,
           expected_duration_hours: record.expected_duration_hours ?? undefined,
+          round_trip: record.round_trip ?? false,
+          waiting_hours: record.waiting_hours ?? null,
+          waiting_amount: record.waiting_amount ?? null,
+          hire_reason: record.hire_reason ?? null,
         }
       : {
           requested_date: new Date().toISOString().slice(0, 10),
@@ -224,6 +231,7 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
           amount: searchParams.get('amount') ? Number(searchParams.get('amount')) : undefined,
           request_name: searchParams.get('name') ?? undefined,
           notes: searchParams.get('notes') ?? undefined,
+          round_trip: false,
         }
   )
 
@@ -327,6 +335,9 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
   const jobStatus: TransportJobStatus = record?.job_status ?? 'requested'
   const flow = STATUS_FLOW[jobStatus]
   const isMoneyJob = form.transport_mode === 'ride_hailing' || form.transport_mode === 'hired'
+  // 575: moves to and from the workshop (not purchase pickups) are the operations manager's.
+  const workshopMove = form.job_type !== 'purchase_pickup'
+  const { data: fleetFree = [] } = useFleetFreeOn(workshopMove && !selfHire ? form.requested_date : null, id ?? null)
   // Whoever hired a driver follows the trip themselves; nobody in logistics is on it.
   const canMove = canDispatch || (!!record && record.transport_mode !== 'own_fleet' && !!user && record.requested_by_id === user.id)
 
@@ -362,8 +373,13 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
     const payAccount = typedPay.method === 'telebirr' ? (typedPay.account.trim() || typedDriver.phone.trim()) : typedPay.account.trim()
     if (selfHire && !form.hired_driver_id && typedPay.method === 'telebirr' && !payAccount) { setError('Which telebirr number do they get paid on?'); return }
     if (selfHire && !form.hired_driver_id && typedPay.method === 'bank' && (!typedPay.bank.trim() || !payAccount)) { setError('Which bank, and what account number?'); return }
+    // 575: hiring while one of our vehicles is free keeps a reason.
+    if (!selfHire && workshopMove && form.transport_mode === 'hired' && fleetFree.some(v => v.free) && !form.hire_reason?.trim()) {
+      setError('One of our vehicles is free that day — say why we hire (one tap)'); return
+    }
     setError(''); setSaving(true)
     const payload: Record<string, unknown> = { ...form, pickup_location_id: pickupId ?? null }
+    if (payload.transport_mode !== 'hired') Object.assign(payload, { round_trip: false, waiting_hours: null, waiting_amount: null, hire_reason: null })
     // Who asked: it's how people find their own requests, and what lets staff save one at all.
     if (!isEdit) payload.requested_by_id = user?.id ?? null
     if (selfHire) {
@@ -510,6 +526,14 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
             <SearchableSelect value={form.vendor_id ?? null} onChange={setVendor} options={vendorOptions} placeholder="Select if known…" />
           </Field>
         </div>
+      )}
+
+      {!selfHire && workshopMove && (
+        <WorkshopMove jobId={id ?? null} date={form.requested_date} mode={form.transport_mode} pickupId={pickupId} dropoffId={form.dropoff_location_id}
+          roundTrip={!!form.round_trip} waitingHours={form.waiting_hours} waitingAmount={form.waiting_amount} hireReason={form.hire_reason}
+          hasDriver={!!form.hired_driver_id}
+          onChange={patch => setForm(f => ({ ...f, ...patch }))}
+          onUseVehicle={vid => setForm(f => ({ ...f, transport_mode: 'own_fleet', vehicle_id: vid, hired_vehicle_class: null, hire_reason: null, round_trip: false, waiting_hours: null, waiting_amount: null }))} />
       )}
 
       {!selfHire && (

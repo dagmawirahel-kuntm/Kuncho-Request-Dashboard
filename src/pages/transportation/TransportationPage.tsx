@@ -515,6 +515,12 @@ export default function TransportationPage() {
           <Link to="/transportation/estimate" className="inline-flex items-center gap-1.5 rounded-md border dark:border-slate-600 px-3 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700">
             <Calculator className="h-4 w-4" /> Estimate a trip
           </Link>
+          {/* 575: a buyer's hired driver for the day, priced at the evening close. */}
+          {(role === 'admin' || role === 'procurement_officer' || role === 'logistics_officer') && (
+            <Link to="/transportation/my-day" className="inline-flex items-center gap-1.5 rounded-md border border-brand/40 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/5">
+              <Truck className="h-4 w-4" /> My driver's day
+            </Link>
+          )}
           <Link to="/transportation/dispatch" className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90">
             <ClipboardList className="h-4 w-4" /> Dispatch board
           </Link>

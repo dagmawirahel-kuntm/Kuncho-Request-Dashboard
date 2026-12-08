@@ -179,6 +179,7 @@ export const EMPTY_TRUCK: CollectionTruck = { kind: 'hired', driverId: null, dri
 export function truckProblem(t: CollectionTruck): string | null {
   if (t.kind !== 'hired') return null
   if (!t.driverId) return 'Pick the driver who carried it (or add him)'
-  if (!(Number(t.fare) > 0)) return 'Enter the fare agreed with the driver'
+  // 575: no fare is fine — the pickup joins the driver's day, priced at the evening close.
+  if (t.fare != null && !(Number(t.fare) > 0)) return 'Enter the fare agreed with the driver, or leave it empty for the evening close'
   return null
 }

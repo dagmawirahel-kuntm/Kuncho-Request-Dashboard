@@ -124,6 +124,7 @@ const VerifyDocumentPage = lazyPage(() => import('@/pages/public/VerifyDocumentP
 const TripSheetPage = lazyPage(() => import('@/pages/public/TripSheetPage'))
 const OfferPage = lazyPage(() => import('@/pages/public/OfferPage'))
 const DispatchBoardPage = lazyPage(() => import('@/pages/transportation/DispatchBoardPage'))
+const DriverDayPage = lazyPage(() => import('@/pages/transportation/DriverDayPage'))
 const PaymentRequestPage = lazyPage(() => import('@/pages/clients/PaymentRequestPage'))
 const InvoicesPage = lazyPage(() => import('@/pages/invoices/InvoicesPage'))
 const CarriedForwardPage = lazyPage(() => import('@/pages/invoices/CarriedForwardPage'))
@@ -353,6 +354,7 @@ export const router = createBrowserRouter([
           { path: 'transportation/new', element: <TransportFormPage /> },
           { path: 'transportation/drivers', element: <DriversPage /> },
           { path: 'transportation/dispatch', element: <DispatchBoardPage /> },
+          { path: 'transportation/my-day', element: <DriverDayPage /> },
           { path: 'transportation/estimate', element: <TripEstimatorPage /> },
           { path: 'transportation/:id/edit', element: <TransportFormPage /> },
           { path: 'transportation/:id/pay', element: <TransportPaymentFormPage /> },
