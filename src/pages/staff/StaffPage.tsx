@@ -21,6 +21,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Eye, HardHat, Pencil, Plus, S
 // same name twice) are listed above the table.
 
 type BankRow = { staff_id: string; account_number: string; is_active: boolean | null }
+const NO_DEPT = 'none'
 
 function StatCard({ label, value, sub, icon, onClick, active, tone }: {
   label: string; value: string; sub?: string; icon: React.ReactNode; onClick?: () => void; active?: boolean; tone?: 'amber' | 'red' | 'green'
@@ -49,6 +50,7 @@ export default function StaffPage() {
   const [gap, setGap] = useState<string | null>(null)
   const [showLeft, setShowLeft] = useState(false)
   const [showConcerns, setShowConcerns] = useState(false)
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [bulkDeptId, setBulkDeptId] = useState('')
   const [bulkManagerId, setBulkManagerId] = useState('')
@@ -168,7 +170,18 @@ export default function StaffPage() {
     await downloadXlsx(`employees-${fileDate()}`, 'Employees', cols, rows)
   }
 
-  const allSelected = rows.length > 0 && rows.every(r => selectedIds.has(r.id))
+  // One section per department, biggest first; people with no department on top, so they get one.
+  const groups = useMemo(() => {
+    const m = new Map<string, Staff[]>()
+    for (const s of rows) { const k = s.department_id ?? NO_DEPT; m.set(k, [...(m.get(k) ?? []), s]) }
+    return [...m.entries()].map(([key, people]) => ({
+      key, people,
+      name: key === NO_DEPT ? 'No department yet' : orgDeptMap.get(key) ?? 'Unknown department',
+      net: people.reduce((t, p) => t + Number(p.monthly_salary ?? 0), 0),
+      ready: people.filter(p => !(gaps.get(p.id)?.payroll.length)).length,
+    })).sort((a, b) => (a.key === NO_DEPT ? -1 : b.key === NO_DEPT ? 1 : b.people.length - a.people.length || a.name.localeCompare(b.name)))
+  }, [rows, orgDeptMap, gaps])
+  const toggleGroup = (k: string) => setCollapsed(p => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const toggle = (id: string) => setSelectedIds(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const places = ['All', ...Object.keys(DEPT_COLORS), 'Unknown'].filter(p => p === 'All' || stats.byPlace[p])
   const filtersOn = workplace !== 'All' || notReady || !!gap || !!search.trim() || showLeft
@@ -281,125 +294,107 @@ export default function StaffPage() {
         </div>
       )}
 
-      {isLoading ? <div className="py-16 text-center text-sm text-slate-400">Loading…</div> : (
-        <div className="overflow-hidden rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-sm">
-              <thead className="border-b bg-slate-50 text-left text-xs font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-400">
-                <tr>
-                  {canAssign && <th className="w-8 px-3 py-2.5"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(rows.map(r => r.id)))} /></th>}
-                  <th className="px-3 py-2.5">Employee</th>
-                  <th className="px-3 py-2.5">Department</th>
-                  <th className="px-3 py-2.5">Reports to</th>
-                  <th className="px-3 py-2.5">Paid by</th>
-                  <th className="px-3 py-2.5 text-right">Agreed net</th>
-                  <th className="px-3 py-2.5">Payroll</th>
-                  <th className="w-24 px-3 py-2.5" />
-                </tr>
-              </thead>
-              <tbody className="divide-y dark:divide-slate-700">
-                {rows.length === 0 ? (
-                  <tr><td colSpan={canAssign ? 8 : 7} className="px-4 py-12 text-center text-sm text-slate-400">No employees match.</td></tr>
-                ) : rows.map(s => {
-                  const color = getDeptColor(s.staff_type)
-                  const g = gaps.get(s.id)
-                  const level = getManagementLevelMeta(s.management_level)
-                  return (
-                    <tr key={s.id} className={`hover:bg-slate-50 dark:hover:bg-slate-700/40 ${s.status === 'terminated' ? 'opacity-60' : ''}`}>
-                      {canAssign && <td className="px-3 py-2.5"><input type="checkbox" checked={selectedIds.has(s.id)} onChange={() => toggle(s.id)} /></td>}
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold" style={{ backgroundColor: color.bg, color: color.text }}>{initials(s.employee_name)}</div>
+      {isLoading ? <div className="py-16 text-center text-sm text-slate-400">Loading…</div> : rows.length === 0 ? (
+        <div className="rounded-xl border bg-white py-12 text-center text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-800">No employees match.</div>
+      ) : (
+        <div className="space-y-3">
+          {groups.map(gr => {
+            const open = !collapsed.has(gr.key)
+            const groupSelected = gr.people.every(p => selectedIds.has(p.id))
+            return (
+              <section key={gr.key} className={`overflow-hidden rounded-xl border bg-white dark:bg-slate-800 ${gr.key === NO_DEPT ? 'border-amber-300 dark:border-amber-700/60' : 'dark:border-slate-700'}`}>
+                {/* The department at a glance: headcount, salary, how many are ready. */}
+                <header className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 ${open ? 'border-b dark:border-slate-700' : ''} ${gr.key === NO_DEPT ? 'bg-amber-50 dark:bg-amber-900/10' : 'bg-slate-50 dark:bg-slate-900/40'}`}>
+                  {canAssign && (
+                    <input type="checkbox" aria-label={`Select everyone in ${gr.name}`} checked={groupSelected}
+                      onChange={() => setSelectedIds(prev => { const n = new Set(prev); for (const p of gr.people) { if (groupSelected) n.delete(p.id); else n.add(p.id) } return n })} />
+                  )}
+                  <button type="button" onClick={() => toggleGroup(gr.key)} aria-expanded={open} className="flex min-w-0 basis-[calc(100%-2rem)] items-center gap-2 text-left sm:flex-1 sm:basis-auto">
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? '' : '-rotate-90'}`} />
+                    <span className={`truncate font-semibold ${gr.key === NO_DEPT ? 'text-amber-800 dark:text-amber-300' : 'text-slate-800 dark:text-slate-100'}`}>{gr.name}</span>
+                    <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-600 shadow-sm dark:bg-slate-700 dark:text-slate-300">{gr.people.length}</span>
+                  </button>
+                  <span className="text-sm tabular-nums text-slate-600 dark:text-slate-300">{formatCurrency(gr.net).replace(/\.00$/, '')}<span className="text-xs text-slate-400"> net / month</span></span>
+                  <span className="flex items-center gap-2 text-xs">
+                    <span className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" title={`${gr.ready} of ${gr.people.length} ready for payroll`}>
+                      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${gr.people.length ? (gr.ready / gr.people.length) * 100 : 0}%` }} />
+                    </span>
+                    <span className={gr.ready === gr.people.length ? 'font-medium text-emerald-600' : 'text-slate-500'}>{gr.ready} of {gr.people.length} ready</span>
+                  </span>
+                </header>
+                {open && (
+                  <ul className="divide-y dark:divide-slate-700/70">
+                    {gr.people.map(s => {
+                      const color = getDeptColor(s.staff_type)
+                      const g = gaps.get(s.id)?.payroll ?? []
+                      const level = getManagementLevelMeta(s.management_level)
+                      return (
+                        <li key={s.id} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 md:grid-cols-[auto_minmax(0,2.2fr)_minmax(0,1.3fr)_5.5rem_7.5rem_8.5rem_auto] ${s.status === 'terminated' ? 'opacity-60' : ''} hover:bg-slate-50 dark:hover:bg-slate-700/30`}>
+                          <span className="flex items-center gap-2.5">
+                            {canAssign && <input type="checkbox" checked={selectedIds.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.employee_name}`} />}
+                            <span className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold" style={{ backgroundColor: color.bg, color: color.text }}>{initials(s.employee_name)}</span>
+                          </span>
                           <div className="min-w-0">
-                            <Link to={`/staff/${s.id}`} className="font-medium text-slate-800 hover:text-brand hover:underline dark:text-slate-100">{s.employee_name}</Link>
-                            {flaggedIds.has(s.id) && <span title="Needs checking" className="ml-1.5 inline-flex align-middle text-red-500"><ShieldAlert className="h-3.5 w-3.5" /></span>}
-                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <Link to={`/staff/${s.id}`} className="flex items-center gap-1.5 font-medium text-slate-800 hover:text-brand hover:underline dark:text-slate-100">
+                              <span className="truncate">{s.employee_name}</span>
+                              {flaggedIds.has(s.id) && <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-red-500" aria-label="Needs checking" />}
+                            </Link>
+                            <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                               <span className={`rounded-full px-1.5 py-px text-[10px] font-medium ${color.pill}`}>{s.staff_type === 'Work Shop' ? 'Workshop' : s.staff_type ?? 'Works at?'}</span>
-                              {s.role && <span>{s.role}</span>}
+                              {s.role && <span className="truncate">{s.role}</span>}
                               {level && <span className="text-slate-400">· {level.label}</span>}
                               {s.status === 'terminated' && <span className="text-red-500">· left</span>}
-                            </div>
+                            </p>
+                            {/* Phones: pay and readiness under the name. */}
+                            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs md:hidden">
+                              <span className="tabular-nums text-slate-600 dark:text-slate-300">{s.monthly_salary ? `${formatCurrency(s.monthly_salary).replace(/\.00$/, '')} net` : 'Salary not set'}</span>
+                              <PaidBy s={s} />
+                              <Readiness gaps={g} />
+                            </p>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        {canAssign ? (
-                          <select value={s.department_id ?? ''} onChange={e => update([s.id], { department_id: e.target.value || null }, 'Department updated')}
-                            className={`max-w-[11rem] rounded-md border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 ${s.department_id ? '' : 'text-amber-700'}`}>
-                            <option value="">Not set</option>
-                            {(orgDepartments as { id: string; name: string }[]).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                          </select>
-                        ) : <span className={s.department_id ? 'text-slate-600 dark:text-slate-300' : 'text-amber-600'}>{s.department_id ? orgDeptMap.get(s.department_id) : 'Not set'}</span>}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        {canAssign ? (
-                          <select value={s.reports_to_id ?? ''} onChange={e => update([s.id], { reports_to_id: e.target.value || null }, 'Manager updated')}
-                            className="max-w-[10rem] rounded-md border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                            <option value="">No manager</option>
-                            {active.filter(m => m.id !== s.id).map(m => <option key={m.id} value={m.id}>{m.employee_name}</option>)}
-                          </select>
-                        ) : <span className="text-slate-600 dark:text-slate-300">{s.reports_to_id ? nameById.get(s.reports_to_id) : '—'}</span>}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        {s.pay_method ? (
-                          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.pay_method === 'cash' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : s.pay_method === 'both' ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' : 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'}`}>
-                            {PAY_METHOD_LABEL[s.pay_method]}
-                          </span>
-                        ) : <span className="text-xs text-amber-600">Not set</span>}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {s.monthly_salary ? <span className="font-medium text-slate-800 dark:text-slate-100">{formatCurrency(s.monthly_salary)}</span>
-                          : s.day_rate ? <span className="text-slate-600">{formatCurrency(s.day_rate)}<span className="text-xs text-slate-400">/day</span></span>
-                          : <span className="text-xs text-amber-600">Not set</span>}
-                      </td>
-                      <td className="px-3 py-2.5"><Readiness gaps={g?.payroll ?? []} /></td>
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <Link to={`/staff/${s.id}`} title="Open" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700"><Eye className="h-3.5 w-3.5" /></Link>
-                          <Link to={`/staff/${s.id}/edit`} title="Edit" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700"><Pencil className="h-3.5 w-3.5" /></Link>
-                          {canAssign && <button onClick={() => handleDelete(s.id, s.employee_name)} title="Delete" className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/30"><Trash2 className="h-3.5 w-3.5" /></button>}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-              {rows.length > 0 && (
-                <tfoot className="border-t bg-slate-50 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/60">
-                  <tr>
-                    <td colSpan={canAssign ? 5 : 4} className="px-3 py-2.5">{rows.length} {rows.length === 1 ? 'employee' : 'employees'}</td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(rows.reduce((t, r) => t + Number(r.monthly_salary ?? 0), 0))}</td>
-                    <td colSpan={2} className="px-3 py-2.5">agreed net a month</td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-
-          {/* Phones: one card per person, with what's missing spelled out. */}
-          <ul className="divide-y md:hidden dark:divide-slate-700">
-            {rows.length === 0 ? <li className="px-4 py-12 text-center text-sm text-slate-400">No employees match.</li> : rows.map(s => {
-              const color = getDeptColor(s.staff_type)
-              const g = gaps.get(s.id)?.payroll ?? []
-              return (
-                <li key={s.id} className="flex items-start gap-3 px-3 py-3">
-                  {canAssign && <input type="checkbox" className="mt-2.5 h-5 w-5" checked={selectedIds.has(s.id)} onChange={() => toggle(s.id)} />}
-                  <div className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold" style={{ backgroundColor: color.bg, color: color.text }}>{initials(s.employee_name)}</div>
-                  <Link to={`/staff/${s.id}`} className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">{s.employee_name}{flaggedIds.has(s.id) && <ShieldAlert className="h-3.5 w-3.5 text-red-500" />}</p>
-                    <p className="text-xs text-slate-500">{[s.staff_type === 'Work Shop' ? 'Workshop' : s.staff_type, s.role, s.pay_method ? PAY_METHOD_LABEL[s.pay_method] : null].filter(Boolean).join(' · ')}</p>
-                    <p className="text-xs tabular-nums text-slate-600 dark:text-slate-300">{s.monthly_salary ? `${formatCurrency(s.monthly_salary)} net / month` : 'Salary not set'}</p>
-                    <div className="mt-1"><Readiness gaps={g} /></div>
-                  </Link>
-                  <Link to={`/staff/${s.id}/edit`} title="Edit" className="flex h-10 w-10 items-center justify-center rounded text-slate-400 hover:bg-slate-100"><Pencil className="h-4 w-4" /></Link>
-                </li>
-              )
-            })}
-          </ul>
+                          <div className="hidden min-w-0 md:block">
+                            {canAssign ? (
+                              <select value={s.reports_to_id ?? ''} onChange={e => update([s.id], { reports_to_id: e.target.value || null }, 'Manager updated')} aria-label="Reports to"
+                                className="w-full max-w-[12rem] rounded-md border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                <option value="">No manager</option>
+                                {active.filter(m => m.id !== s.id).map(m => <option key={m.id} value={m.id}>{m.employee_name}</option>)}
+                              </select>
+                            ) : <span className="text-xs text-slate-600 dark:text-slate-300">{s.reports_to_id ? `Reports to ${nameById.get(s.reports_to_id)}` : 'No manager'}</span>}
+                          </div>
+                          <div className="hidden md:block"><PaidBy s={s} /></div>
+                          <div className="hidden text-right tabular-nums md:block">
+                            {s.monthly_salary ? <span className="font-medium text-slate-800 dark:text-slate-100">{formatCurrency(s.monthly_salary).replace(/\.00$/, '')}</span>
+                              : s.day_rate ? <span className="text-slate-600">{formatCurrency(s.day_rate)}<span className="text-xs text-slate-400">/day</span></span>
+                              : <span className="text-xs text-amber-600">Salary not set</span>}
+                          </div>
+                          <div className="hidden md:block"><Readiness gaps={g} /></div>
+                          <div className="flex items-center justify-end gap-0.5">
+                            <Link to={`/staff/${s.id}`} title="Open" className="hidden rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 sm:block dark:hover:bg-slate-700"><Eye className="h-3.5 w-3.5" /></Link>
+                            <Link to={`/staff/${s.id}/edit`} title="Edit" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700"><Pencil className="h-3.5 w-3.5" /></Link>
+                            {canAssign && <button onClick={() => handleDelete(s.id, s.employee_name)} title="Delete" className="hidden rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 sm:block dark:hover:bg-red-900/30"><Trash2 className="h-3.5 w-3.5" /></button>}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+            )
+          })}
+          <p className="px-1 text-xs text-slate-500">
+            {rows.length} {rows.length === 1 ? 'employee' : 'employees'} in {groups.length} {groups.length === 1 ? 'department' : 'departments'} · {formatCurrency(rows.reduce((t, r) => t + Number(r.monthly_salary ?? 0), 0)).replace(/\.00$/, '')} agreed net a month
+          </p>
         </div>
       )}
     </div>
   )
+}
+
+function PaidBy({ s }: { s: Staff }) {
+  if (!s.pay_method) return <span className="text-xs text-amber-600">Paid by?</span>
+  const tone = s.pay_method === 'cash' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+    : s.pay_method === 'both' ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' : 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{PAY_METHOD_LABEL[s.pay_method]}</span>
 }
 
 /** Ready for payroll, or what's missing — the list opens on tap. */
