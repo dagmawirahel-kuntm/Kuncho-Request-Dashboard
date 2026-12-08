@@ -12,10 +12,12 @@ import { RequestWorkerForProjectModal } from '@/components/shared/RequestWorkerF
 import { StaffSkillsSummary } from '@/pages/roles/StaffSkillsSummary'
 import { MyAssetsSection } from '@/components/staff/MyAssetsSection'
 import { StaffBankAccountsSection } from '@/components/staff/StaffBankAccountsSection'
+import { StaffDetailsLinkSection } from '@/components/staff/StaffDetailsLinkSection'
 import { StaffTaxCostSection } from '@/components/staff/StaffTaxCostSection'
 import { StaffPayrollSection } from '@/components/staff/StaffPayrollSection'
 import { StaffTelegramSection } from '@/components/staff/StaffTelegramSection'
 import { PrivateDocLink } from '@/components/shared/PrivateDocLink'
+import { PAY_METHOD_LABEL } from '@/lib/staffReadiness'
 import type { Staff, CashAdvance, Timesheet, EmergencyPayrollSummary } from '@/types/database'
 import {
   ArrowLeft, Pencil, Phone, Mail, CreditCard, Calendar,
@@ -465,8 +467,12 @@ function OverviewTab({ staff }: { staff: Staff }) {
               : null} />
           <DetailRow label="Payment Frequency" icon={<Clock className="h-3.5 w-3.5" />}
             value={staff.payment_frequency ?? null} />
-          <DetailRow label="Monthly Salary" icon={<DollarSign className="h-3.5 w-3.5" />}
+          <DetailRow label="Agreed net / month" icon={<DollarSign className="h-3.5 w-3.5" />}
             value={staff.monthly_salary != null ? formatCurrency(staff.monthly_salary) : null} />
+          {staff.employment_type !== 'tier_2_casual' && (
+            <DetailRow label="Paid by" icon={<DollarSign className="h-3.5 w-3.5" />}
+              value={staff.pay_method ? `${PAY_METHOD_LABEL[staff.pay_method]}${staff.pay_method === 'both' && staff.cash_part_etb ? ` · ${formatCurrency(staff.cash_part_etb)} in cash` : ''}` : null} />
+          )}
           {staff.day_rate != null && (
             <DetailRow label="Day Rate" icon={<DollarSign className="h-3.5 w-3.5" />}
               value={formatCurrency(staff.day_rate) + ' / day'} />
@@ -1088,6 +1094,9 @@ export default function StaffDetailPage() {
             <div className="space-y-6">
               <OverviewTab staff={staff} />
               <StaffBankAccountsSection staffId={staff.id} />
+              {staff.employment_type !== 'tier_2_casual' && ['admin', 'hr_officer', 'finance', 'executive'].includes(role ?? '') && (
+                <StaffDetailsLinkSection staff={staff} />
+              )}
               <OrgPlacementSection staff={staff} />
               <StaffTelegramSection staffId={staff.id} staffName={staff.employee_name} hasLogin={!!staff.user_id} />
               <MyAssetsSection staffId={staff.id} isOwnProfile={isOwnProfile} />

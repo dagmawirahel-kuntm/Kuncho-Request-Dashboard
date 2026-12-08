@@ -159,9 +159,14 @@ export interface Staff {
   pension_no?: string | null
   /** Not covered by private pension: no 7% / 11% (511). */
   pension_exempt?: boolean
+  /** How they're paid: bank, cash or both (576). */
+  pay_method?: StaffPayMethod | null
+  /** With both: the part of the agreed net paid in cash (576). */
+  cash_part_etb?: number | null
   created_at: string
   updated_at: string
 }
+export type StaffPayMethod = 'bank' | 'cash' | 'both'
 export type StaffInsert = Omit<Staff, 'id' | 'created_at' | 'updated_at'>
 
 // ── Company Events (shared calendar) ─────────────────────────────
