@@ -124,6 +124,7 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
           id_document_url: record.id_document_url, id_document_name: record.id_document_name,
           user_id: record.user_id, department_id: record.department_id, sub_team: record.sub_team, reports_to_id: record.reports_to_id,
           tin: record.tin ?? null, pension_no: record.pension_no ?? null, pension_exempt: record.pension_exempt ?? false,
+          pay_method: record.pay_method ?? null, cash_part_etb: record.cash_part_etb ?? null,
         }
       : { status: 'active', employment_type: 'Full Time', payment_frequency: 'Monthly' }
   )
@@ -177,6 +178,7 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
         { label: 'Job description', ok: !!form.job_description_id },
         { label: 'Reports to', ok: !!form.reports_to_id || form.management_level === 'upper' },
         { label: 'Pay', ok: Number(form.monthly_salary) > 0 || Number(form.day_rate) > 0 },
+        { label: 'Paid by', ok: !!form.pay_method && (form.pay_method !== 'both' || Number(form.cash_part_etb) > 0) },
         { label: 'National ID', ok: !!form.national_id?.trim() },
         { label: 'TIN', ok: !!form.tin?.trim() },
         { label: 'ID document', ok: !!form.id_document_url },
@@ -188,6 +190,11 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
   async function handleSave() {
     if (!form.employee_name?.trim()) { setError('Enter their name'); return }
     if (isCasual && !form.trade_tag) { setError('Pick their trade'); return }
+    if (!isCasual && form.pay_method === 'both') {
+      const part = Number(form.cash_part_etb), net = Number(form.monthly_salary)
+      if (!(part > 0)) { setError('Enter how much of the salary is paid in cash'); return }
+      if (net > 0 && part >= net) { setError('The cash part has to be less than the agreed net — otherwise pick Cash'); return }
+    }
     setError(''); setSaving(true)
     const payload: StaffFormState = {
       ...form,
@@ -195,6 +202,9 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
       // One pay basis: the other figure is cleared so payroll reads one number.
       monthly_salary: payBasis === 'monthly' ? form.monthly_salary ?? null : null,
       day_rate: payBasis === 'daily' ? form.day_rate ?? null : null,
+      // Casual workers are paid through Labour; the cash part only goes with "both".
+      pay_method: isCasual ? null : form.pay_method ?? null,
+      cash_part_etb: !isCasual && form.pay_method === 'both' ? form.cash_part_etb ?? null : null,
     }
     if (isEdit) delete payload.bank_account // accounts are kept in staff_bank_accounts once the person exists
     // Birthday columns arrive with migration 406: send them only when there
@@ -360,7 +370,7 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {payBasis === 'monthly' ? (
-                  <Field label="Monthly salary (ETB)">
+                  <Field label="Agreed net salary (ETB a month)" hint="What they take home. Payroll works out the tax and pension on top">
                     <input type="number" inputMode="decimal" min={0} step="0.01" className={`${inputCls} tabular-nums`} value={form.monthly_salary ?? ''} onChange={e => set('monthly_salary', e.target.value ? parseFloat(e.target.value) : null)} />
                   </Field>
                 ) : (
@@ -373,6 +383,20 @@ function StaffFormBody({ id, record }: { id?: string; record?: Staff }) {
                     options={[{ value: 'Monthly', label: 'Month' }, { value: 'Bi-Weekly', label: '2 weeks' }, { value: 'Weekly', label: 'Week' }, { value: 'Daily', label: 'Day' }]} />
                 </Field>
               </div>
+              {!isCasual && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Paid by" hint="Payroll puts them in the month's Bank run or Cash run from this">
+                    <Segmented value={form.pay_method ?? ''} onChange={v => set('pay_method', v || null)} ariaLabel="Paid by" size="sm"
+                      options={[{ value: 'bank', label: 'Bank' }, { value: 'cash', label: 'Cash' }, { value: 'both', label: 'Both' }]} />
+                  </Field>
+                  {form.pay_method === 'both' && (
+                    <Field label="Paid in cash (ETB a month)" hint="Out of the agreed net; the rest goes to their bank account">
+                      <input type="number" inputMode="decimal" min={0} step="0.01" className={`${inputCls} tabular-nums`} value={form.cash_part_etb ?? ''}
+                        onChange={e => set('cash_part_etb', e.target.value ? parseFloat(e.target.value) : null)} />
+                    </Field>
+                  )}
+                </div>
+              )}
               {!isCasual && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="TIN" hint="Taxpayer number, listed on the payroll tax return">
