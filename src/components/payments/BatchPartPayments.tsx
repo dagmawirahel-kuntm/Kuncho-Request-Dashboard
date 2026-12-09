@@ -8,6 +8,11 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { MarkPaidModal } from '@/components/payments/MarkPaidModal'
 import { payResultText, type PayResult } from '@/lib/payments'
 import type { BatchProgress } from '@/lib/batchParts'
+import { PaymentRequestActions } from '@/components/shared/PaymentRequestActions'
+import type { LaborPaymentRequestInput } from '@/lib/laborPaymentRequestDocument'
+
+type PrDoc = Omit<LaborPaymentRequestInput, 'documentCode' | 'status' | 'revision'>
+type Share = { batch_part_id: string; expense_id: string; amount_etb: number; wht_etb: number }
 
 // Paying a batch in parts (581): an amount now, the rest later. The amount
 // is shared over the batch's bills by what each still has to pay, so each
@@ -25,7 +30,7 @@ type Left = { expense_id: string; expense_code: string | null; cash_left: number
 
 const money = (n: number) => formatCurrency(Math.round(n * 100) / 100)
 
-export function BatchPartPayments({ batchId, code, progress, canPay, blockedReason, payerOptions, accountOptions, defaultMethod, defaultAccountId }: {
+export function BatchPartPayments({ batchId, code, progress, canPay, blockedReason, payerOptions, accountOptions, defaultMethod, defaultAccountId, baseDocument }: {
   batchId: string
   code: string
   progress: BatchProgress | null | undefined
@@ -37,6 +42,9 @@ export function BatchPartPayments({ batchId, code, progress, canPay, blockedReas
   accountOptions: { id: string; label: string; sub?: string }[]
   defaultMethod: string | null
   defaultAccountId: string | null
+  /** The whole batch's Payment Request document; each part payment's own
+   *  request (583) is this, narrowed to the bills' shares in that payment. */
+  baseDocument?: PrDoc | null
 }) {
   const { toast } = useToast()
   const qc = useQueryClient()
@@ -52,6 +60,82 @@ export function BatchPartPayments({ batchId, code, progress, canPay, blockedReas
       return data as PartRow[]
     },
   })
+
+  // Each bill's share in each part payment, and the parts' issued requests.
+  const partIds = parts.map(p => p.id)
+  const { data: shares = [] } = useQuery({
+    queryKey: ['batch-part-shares', batchId, partIds.join(',')],
+    enabled: partIds.length > 0 && !!baseDocument,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('expense_payments')
+        .select('batch_part_id, expense_id, amount_etb, wht_etb').in('batch_part_id', partIds)
+      if (error) throw error
+      return (data ?? []) as Share[]
+    },
+  })
+  const { data: prqCodes = new Map<string, string>() } = useQuery({
+    queryKey: ['batch-part-prq', batchId],
+    enabled: partIds.length > 0 && !!baseDocument,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_payment_requests').select('batch_part_id, request_code')
+        .eq('batch_payment_id', batchId).eq('status', 'issued').not('batch_part_id', 'is', null)
+      if (error) throw error
+      return new Map((data ?? []).map(r => [r.batch_part_id as string, r.request_code as string]))
+    },
+  })
+
+  /** A part payment's Payment Request: the batch's document with every line
+   *  narrowed to its bill's share in this payment, and the payments on the
+   *  batch with the balance left after this one. */
+  const partDocument = (p: PartRow): PrDoc | null => {
+    if (!baseDocument) return null
+    const mine = shares.filter(s => s.batch_part_id === p.id)
+    if (!mine.length) return null
+    const gross = new Map(mine.map(s => [s.expense_id, Number(s.amount_etb)]))
+    const billAmount = new Map(baseDocument.drafts.map(d => [d.id, Number(d.amount ?? 0)]))
+    const factor = (expenseId: string) => {
+      const whole = billAmount.get(expenseId) ?? 0
+      return whole > 0 ? (gross.get(expenseId) ?? 0) / whole : 0
+    }
+    const r2 = (n: number) => Math.round(n * 100) / 100
+    const partGross = (q: PartRow) => Number(q.cash_etb) + Number(q.wht_etb)
+    const thisGross = r2(mine.reduce((s, x) => s + Number(x.amount_etb), 0))
+    const wht = r2(mine.reduce((s, x) => s + Number(x.wht_etb), 0))
+    const liveParts = parts.filter(q => q.state !== 'cancelled')
+    const settledBefore = r2(liveParts.filter(q => q.id !== p.id).reduce((s, q) => s + partGross(q), 0))
+    const billTotal = r2(Number(baseDocument.total) - Number(baseDocument.creditApplied ?? 0))
+    return {
+      ...baseDocument,
+      drafts: baseDocument.drafts.filter(d => gross.has(d.id)).map(d => ({ ...d, amount: gross.get(d.id) ?? 0 })),
+      workers: baseDocument.workers.filter(w => gross.has(w.expenseId)).map(w => {
+        const f = factor(w.expenseId)
+        return {
+          ...w,
+          subtotal: w.subtotal == null ? null : r2(w.subtotal * f),
+          overtimeAmount: w.overtimeAmount == null ? null : r2(w.overtimeAmount * f),
+          whtAmount: null, creditApplied: null,
+        }
+      }),
+      total: thisGross,
+      whtAmount: wht > 0.005 ? wht : null,
+      creditApplied: null,
+      creditNote: null,
+      approvals: baseDocument.approvals.map(a => a.label === 'Disbursed By' ? { ...a, name: p.disbursed_by_name ?? a.name } : a),
+      installment: {
+        partNo: p.seq, partCount: liveParts.length,
+        label: `Payment ${p.seq}`,
+        billTotal, settledBefore, thisAmount: thisGross,
+        balanceAfter: Math.max(0, r2(billTotal - settledBefore - thisGross)),
+        whtMode: 'last',
+        parts: liveParts.map(q => ({
+          no: q.seq, label: `Payment ${q.seq}`,
+          due: q.state === 'paid' ? (q.paid_date ? `Paid ${formatDate(q.paid_date)}` : 'Paid') : `Sent ${formatDate(q.created_at)}`,
+          amount: partGross(q), wht: Number(q.wht_etb), state: q.state,
+          code: prqCodes.get(q.id) ?? null, current: q.id === p.id,
+        })),
+      },
+    }
+  }
 
   const refresh = () => {
     for (const k of ['batch-payment-parts', 'batch-payment-progress', 'batch-payment-expenses-detail', 'batch-payment-detail']) {
@@ -133,6 +217,13 @@ export function BatchPartPayments({ batchId, code, progress, canPay, blockedReas
                   p.bank_ref && `ref ${p.bank_ref}`, p.paid_date && formatDate(p.paid_date), p.note].filter(Boolean).join(' · ')}
                 {p.wht_etb > 0 && ` · ${money(p.wht_etb)} withheld`}
               </span>
+              {p.state !== 'cancelled' && (() => {
+                const doc = partDocument(p)
+                return doc ? (
+                  <PaymentRequestActions compact sourceType="batch_payment" sourceId={batchId} batchPartId={p.id}
+                    label={`PRQ · payment ${p.seq}`} document={doc} />
+                ) : null
+              })()}
               {p.state === 'cancelled' && <span className="text-xs text-slate-400">taken back</span>}
               {p.state === 'paid' && (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">

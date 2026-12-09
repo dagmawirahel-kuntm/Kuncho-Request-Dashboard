@@ -375,6 +375,7 @@ export default function BatchPaymentDetailPage() {
             accountOptions={accountOptions}
             defaultMethod={shared(e => e.payment_method)}
             defaultAccountId={shared(e => e.account_id)}
+            baseDocument={prDocument}
           />
         )}
 
