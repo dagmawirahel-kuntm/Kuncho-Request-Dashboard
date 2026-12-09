@@ -194,6 +194,8 @@ export default function PayrollMonthPage() {
             key={h} sheet={sheet} h={half(h)!} role={role} canBuild={canBuild} busy={busy}
             onFilter={() => setFilter(h)}
             onBank={bank => call(() => supabase.rpc('payroll_month_set_bank', { p_month: sheet.month.id, p_half: h, p_bank: bank }), bank ? 'Bank chosen for everyone on this half' : 'Back to each person\'s primary account')}
+            onFallback={on => call(() => supabase.rpc('payroll_month_set_fallback', { p_month: sheet.month.id, p_half: h, p_on: on }),
+              on ? 'Anyone without an account at this bank is paid into their primary account' : 'Back to this bank only — anyone without an account here is left blank')}
             onConfirm={() => call(() => supabase.rpc('payroll_month_confirm', { p_month: sheet.month.id, p_half: h }), `${h === 'bank' ? 'Bank' : 'Cash'} half confirmed — finance can approve it`)}
             onReopen={() => window.confirm('Reopen this half? Its approval is cleared and it follows the records again.') &&
               call(() => supabase.rpc('payroll_month_reopen', { p_month: sheet.month.id, p_half: h }), 'Reopened')}
@@ -275,9 +277,9 @@ export default function PayrollMonthPage() {
 
 // ─── A half ──────────────────────────────────────────────────────────────────
 
-function HalfCard({ sheet, h, role, canBuild, busy, onFilter, onBank, onConfirm, onReopen, onApprove, onPrint }: {
+function HalfCard({ sheet, h, role, canBuild, busy, onFilter, onBank, onFallback, onConfirm, onReopen, onApprove, onPrint }: {
   sheet: MonthSheet; h: MonthHalf; role: string; canBuild: boolean; busy: boolean
-  onFilter: () => void; onBank: (bank: string | null) => void; onConfirm: () => void; onReopen: () => void; onApprove: () => void; onPrint: () => void
+  onFilter: () => void; onBank: (bank: string | null) => void; onFallback: (on: boolean) => void; onConfirm: () => void; onReopen: () => void; onApprove: () => void; onPrint: () => void
 }) {
   const stage = halfStage(h)
   const on = sheet.people.map(p => ({ p, x: onHalf(p, h.half) })).filter(r => r.x.lines.length > 0)
@@ -331,6 +333,14 @@ function HalfCard({ sheet, h, role, canBuild, busy, onFilter, onBank, onConfirm,
             {sheet.banks.map(b => <option key={b.id} value={b.id}>{b.name} · {b.people} have one</option>)}
           </select>
         </label>
+        {h.bank_id && (
+          <label className="flex basis-full items-center gap-1.5 text-slate-600 dark:text-slate-300"
+            title="Off: anyone without an account at this bank is left blank on the transfer list. On: they're paid into their primary account, wherever it is.">
+            <input type="checkbox" checked={!!h.primary_fallback} disabled={!canBuild || h.status !== 'open' || busy}
+              onChange={e => onFallback(e.target.checked)} />
+            No {bankLabel(h.bank_name)} account? Pay into their primary account
+          </label>
+        )}
         {noAccount > 0 && (
           <span className={`rounded px-1.5 py-0.5 ${isBank ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}
             title="Left blank on the printed list, to fill in by hand">
