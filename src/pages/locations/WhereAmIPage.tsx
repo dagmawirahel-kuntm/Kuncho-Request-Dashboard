@@ -58,7 +58,8 @@ function KindBadge({ kind }: { kind: LocationKind | null }) {
   return <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${k.cls}`}><Icon className="h-3 w-3" />{k.label}</span>
 }
 
-export default function WhereAmIPage() {
+/** `embedded`: inside the floating drop's panel, which has its own title. */
+export default function WhereAmIPage({ embedded = false }: { embedded?: boolean }) {
   const { hasRole } = useAuth()
   const { toast } = useToast()
   const qc = useQueryClient()
@@ -158,7 +159,7 @@ export default function WhereAmIPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div>
-        <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Where am I</h1>
+        {!embedded && <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Where am I</h1>}
         <p className="text-sm text-slate-500 dark:text-slate-400">At a site, a vendor's shop or a bank branch? Pin it, so everyone can find it next time.</p>
       </div>
 

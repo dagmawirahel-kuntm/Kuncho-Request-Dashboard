@@ -14,6 +14,7 @@ import { ReturnTrailBar } from './ReturnTrailBar'
 import { AnimatedBackground } from '@/components/shared/AnimatedBackground'
 import { SubmitStampHost } from '@/components/shared/SubmitStamp'
 import { NotificationsLive } from '@/components/notifications/NotificationsLive'
+import { WhereAmIButton } from '@/components/location/WhereAmIButton'
 import { chime, confetti, useFunEffects, useFunSounds } from '@/lib/celebrate'
 import { SeasonalGreeting } from '@/components/seasonal/SeasonalGreeting'
 import { FestiveLights } from '@/components/seasonal/FestiveLights'
@@ -389,6 +390,8 @@ export function AppShell() {
     <PagePalette nav={nav} />
     <SubmitStampHost />
     <NotificationsLive />
+    {/* Where am I (576): on the edge of every page. */}
+    <WhereAmIButton />
     </>
   )
 }
