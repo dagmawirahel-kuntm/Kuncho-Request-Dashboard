@@ -16,6 +16,8 @@ type LinkedExpense = {
   wht_amount: number | null
   credit_applied_etb: number | null
   payment_state: string
+  /** Paid so far on a bill paid in parts (430), e.g. a batch paid in parts (581). */
+  paid_to_date_etb?: number | null
   expense_type: ExpenseType | null
 }
 
@@ -43,6 +45,8 @@ function stageOf(expenses: LinkedExpense[]): BatchStage {
   const states = new Set(expenses.map(e => e.payment_state))
   if (states.size === 1 && states.has('paid')) return 'paid'
   if (states.has('paid')) return 'mixed'
+  // A batch paid in parts: some paid, the rest still to pay.
+  if (expenses.some(e => Number(e.paid_to_date_etb ?? 0) > 0)) return 'mixed'
   if (states.has('sent')) return 'sent'
   if (states.has('unpaid')) return 'awaiting_approval'
   if (states.has('approved_to_pay')) return 'ready'
@@ -63,7 +67,7 @@ export default function BatchPaymentsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('batch_payments')
-        .select('*, user_profiles!batch_payments_assignee_id_fkey(full_name), batch_payment_expenses(expense_id, expenses(amount_etb, wht_amount, credit_applied_etb, payment_state, expense_type))')
+        .select('*, user_profiles!batch_payments_assignee_id_fkey(full_name), batch_payment_expenses(expense_id, expenses(amount_etb, wht_amount, credit_applied_etb, payment_state, expense_type, paid_to_date_etb))')
         .order('created_at', { ascending: false })
       if (error) throw error
       // A dissolved batch is kept only for its voided payment-request documents (456).

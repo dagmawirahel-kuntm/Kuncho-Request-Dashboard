@@ -12,6 +12,8 @@ import { PaymentRequestActions } from '@/components/shared/PaymentRequestActions
 import { WithholdingModal } from '@/components/shared/WithholdingModal'
 import { PrivateDocLink } from '@/components/shared/PrivateDocLink'
 import { MarkPaidModal } from '@/components/payments/MarkPaidModal'
+import { BatchPartPayments } from '@/components/payments/BatchPartPayments'
+import { useBatchProgress } from '@/lib/batchParts'
 import { payResultText, type PayResult } from '@/lib/payments'
 import { useAccounts, useUserProfiles } from '@/hooks/useLookups'
 import { EXPENSE_TYPE_THEME } from '@/lib/expenseTypeTheme'
@@ -130,7 +132,10 @@ export default function BatchPaymentDetailPage() {
   // This used to appear only while something was unapproved, so a batch
   // assembled from already-approved expenses had no way to be released from
   // its own page.
-  const canRelease = canConfirm && batchExpenses.length > 0 && !dispatched
+  // A batch being paid in parts (581) is paid through its part payments.
+  const { data: progress } = useBatchProgress(id)
+  const inParts = !!progress?.in_parts
+  const canRelease = canConfirm && batchExpenses.length > 0 && !dispatched && !inParts
 
   // The lifecycle trigger refuses to let one person approve and pay the same
   // expense. So the payer can't be anyone who approved an expense in this
@@ -319,7 +324,7 @@ export default function BatchPaymentDetailPage() {
             <ArrowLeft className="h-4 w-4" /> Batch Payments
           </button>
           <div className="flex items-center gap-2">
-            {canConfirm && anySent && (
+            {canConfirm && anySent && !inParts && (
               <button
                 onClick={() => setMarking(true)}
                 className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-60"
@@ -357,6 +362,20 @@ export default function BatchPaymentDetailPage() {
             )}
             <span className="ml-auto text-xs opacity-80">{batch.transfer_id ? 'On the bank statement' : 'The statement checks it when it is imported'}</span>
           </div>
+        )}
+
+        {id && (
+          <BatchPartPayments
+            batchId={id} code={batch.payment_code ?? 'Batch payment'} progress={progress}
+            canPay={canConfirm}
+            blockedReason={batch.dissolved_at ? 'dissolved' : anyUnpaid ? 'not approved' : batch.transfer_id ? 'on the statement' : null}
+            payerOptions={(userProfiles as { id: string; full_name: string; role: string }[])
+              .filter(u => (u.role === 'admin' || u.role === 'finance') && !approverIds.has(u.id))
+              .map(u => ({ id: u.id, label: u.full_name }))}
+            accountOptions={accountOptions}
+            defaultMethod={shared(e => e.payment_method)}
+            defaultAccountId={shared(e => e.account_id)}
+          />
         )}
 
         <div className="rounded-2xl overflow-hidden" style={{ background: '#1B3A5C' }}>

@@ -12,7 +12,7 @@ import { PAYMENT_METHOD_LABEL, emptyProof, isBankMethod, type PayResult } from '
 // audit; in cash, the day it was handed over.
 
 export interface MarkPaidTarget {
-  kind: 'expense' | 'part' | 'batch'
+  kind: 'expense' | 'part' | 'batch' | 'batch_part'
   id: string
   title: string
   subtitle?: string | null
@@ -30,7 +30,7 @@ export function MarkPaidModal({ target, accountOptions, onClose, onDone }: {
   onDone: (result: PayResult) => void
 }) {
   // A batch wire is paid through a bank unless the batch went out in cash.
-  const bank = target.kind === 'batch' ? target.method !== 'cash' : isBankMethod(target.method)
+  const bank = target.kind === 'batch' || target.kind === 'batch_part' ? target.method !== 'cash' : isBankMethod(target.method)
   const [proof, setProof] = useState(() => emptyProof(target.bankRef))
   const [accountId, setAccountId] = useState<string | null>(target.accountId)
   const [saving, setSaving] = useState(false)
