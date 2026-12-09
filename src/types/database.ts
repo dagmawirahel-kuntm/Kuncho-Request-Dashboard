@@ -768,7 +768,7 @@ export interface TransportVehicleQueueRow {
 }
 
 // ── Locations ────────────────────────────────────────────────────
-export type LocationKind = 'site' | 'vendor_shop' | 'market' | 'office' | 'workshop' | 'warehouse' | 'client' | 'other' | 'stand'
+export type LocationKind = 'site' | 'vendor_shop' | 'market' | 'office' | 'workshop' | 'warehouse' | 'client' | 'other' | 'stand' | 'bank'
 
 export interface Location {
   id: string

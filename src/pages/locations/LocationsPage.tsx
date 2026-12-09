@@ -12,7 +12,7 @@ import { locationPickerOptions } from '@/hooks/useLookups'
 import { LOCATION_KINDS, LOCATION_KIND as KIND, LOCATION_WRITERS } from '@/lib/locations'
 import {
   Plus, Pencil, Search, Map as MapIcon, MapPin, Phone,
-  Archive, ArchiveRestore, Trash2, Merge, Truck, Keyboard, ChevronRight, MoreHorizontal, Navigation,
+  Archive, ArchiveRestore, Trash2, Merge, Truck, Keyboard, ChevronRight, MoreHorizontal, Navigation, LocateFixed,
 } from 'lucide-react'
 
 type Usage = {
@@ -175,6 +175,9 @@ export default function LocationsPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">Sites, workshops, shops and offices — the places jobs, deliveries and assets go</p>
         </div>
         <div className="flex gap-2">
+          <Link to="/where-am-i" className="flex items-center gap-1.5 rounded-md border bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
+            <LocateFixed className="h-4 w-4" /> Where am I
+          </Link>
           <Link to="/locations/map" className="flex items-center gap-1.5 rounded-md border bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
             <MapIcon className="h-4 w-4" /> Map
           </Link>

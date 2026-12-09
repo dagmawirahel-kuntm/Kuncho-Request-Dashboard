@@ -1,6 +1,6 @@
 import type { ElementType } from 'react'
 import type { LocationKind } from '@/types/database'
-import { HardHat, Store, Building, Hammer, Warehouse, Handshake, MapPin, ShoppingBasket, Truck } from 'lucide-react'
+import { HardHat, Store, Building, Hammer, Warehouse, Handshake, MapPin, ShoppingBasket, Truck, Landmark } from 'lucide-react'
 
 // Kinds of saved place, with the icon and colour they show with.
 export const LOCATION_KINDS: { value: LocationKind; label: string; icon: ElementType; cls: string }[] = [
@@ -11,6 +11,7 @@ export const LOCATION_KINDS: { value: LocationKind; label: string; icon: Element
   { value: 'market',      label: 'Market area', icon: ShoppingBasket, cls: 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400' },
   { value: 'stand',       label: 'Truck stand', icon: Truck,     cls: 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' },
   { value: 'vendor_shop', label: 'Vendor shop', icon: Store,     cls: 'bg-violet-50 text-violet-600 dark:bg-violet-900/30 dark:text-violet-400' },
+  { value: 'bank',        label: 'Bank branch', icon: Landmark,  cls: 'bg-teal-50 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400' },
   { value: 'client',      label: 'Client',      icon: Handshake, cls: 'bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400' },
   { value: 'other',       label: 'Other',       icon: MapPin,    cls: 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400' },
 ]
