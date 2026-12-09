@@ -11,6 +11,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { Plus, Pencil, Trash2, Clock } from 'lucide-react'
 import { monthOfDates } from '@/lib/payroll'
 import { ecMonthName } from '@/lib/ethiopianCalendar'
+import { PayrollMonthsStrip } from '@/components/payroll/PayrollMonthsStrip'
 
 type PayrollRow = Payroll & { accounts: { account_name: string } | null; payroll_staff: { staff_id: string; net_amount: number | null }[] | null }
 
@@ -104,6 +105,8 @@ export default function PayrollPage() {
           </Link>
         </div>
       </div>
+      <PayrollMonthsStrip />
+      <h2 className="pt-2 text-sm font-bold text-slate-800 dark:text-slate-100">All runs</h2>
       {isLoading ? <div className="py-12 text-center text-sm text-slate-400">Loading…</div> : <DataTable columns={columns} data={data} searchPlaceholder="Search payroll…" persistKey="payroll" initialGlobalFilter={searchParams.get('q') ?? undefined} tableName="payroll" queryKeys={['payroll', 'payroll-lookup']} />}
     </div>
   )
