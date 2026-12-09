@@ -12,7 +12,7 @@ import { useProjects, useVendors } from '@/hooks/useLookups'
 import { BaseMap, type MapPin as MapPinT } from '@/components/map/BaseMap'
 import { areaName } from '@/components/map/geo'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
-import { LOCATION_KIND, LOCATION_KINDS, LOCATION_WRITERS } from '@/lib/locations'
+import { LOCATION_KIND, LOCATION_WRITERS } from '@/lib/locations'
 import type { LocationKind } from '@/types/database'
 
 type Fix = { lat: number; lng: number; accuracy: number }
