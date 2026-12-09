@@ -160,3 +160,15 @@ export function useAccountBrands() {
     },
   })
 }
+
+/** A bank's name the way it's written on lists and sheets: the short names
+ *  already in use stay ("ZMNBNK", "AWBNK", "BOA"); a long one becomes its
+ *  everyday short form ("Commercial Bank of Ethiopia" → "CBE",
+ *  "Wegagen Bank" → "Wegagen"). */
+export function bankLabel(name: string | null | undefined): string {
+  const n = (name ?? '').trim()
+  if (!n || !/\s/.test(n)) return n
+  if (knownBank(n)?.key === 'cbe') return 'CBE'
+  const kept = n.split(/\s+/).filter(w => !/^(bank|of|the|s\.?c\.?|international|ethiopia)$/i.test(w))
+  return kept.length ? kept.join(' ') : n
+}

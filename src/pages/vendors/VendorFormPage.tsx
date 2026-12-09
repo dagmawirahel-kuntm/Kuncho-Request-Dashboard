@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import { BankGuessHint } from '@/lib/bankGuess'
 import { useAccounts } from '@/hooks/useLookups'
 import type { Vendor, VendorInsert } from '@/types/database'
 import { useToast } from '@/contexts/ToastContext'
@@ -193,6 +194,7 @@ function VendorFormPageBody({ id, record }: { id?: string; record?: Vendor }) {
           </Field>
           <Field label="Bank Account">
             <input type="text" inputMode="numeric" className={inputCls} value={form.bank_account ?? ''} onChange={e => set('bank_account', e.target.value)} />
+            <BankGuessHint number={form.bank_account} bankId={form.bank_id} onUse={v => set('bank_id', v)} />
           </Field>
         </div>
         <label className="flex items-center gap-2 cursor-pointer text-sm" title="This vendor releases goods only against proof of payment — bank payments to them should carry a payment certificate.">

@@ -6,6 +6,7 @@ import { companyName, esc } from '@/lib/documentTheme'
 import { formatEthiopian } from '@/lib/ethiopianCalendar'
 import { formatDateGC } from '@/lib/utils'
 import { printHtml } from '@/lib/leavePrint'
+import { bankLabel } from '@/lib/bankBrands'
 
 export type Half = 'bank' | 'cash'
 export type Placement = 'bank' | 'cash' | 'both' | 'hold'
@@ -191,7 +192,7 @@ export function halfSheetHtml(sheet: MonthSheet, half: Half): string {
     return `<tr${settled ? ' class="settled"' : ''}>
       <td class="n">${i + 1}</td>
       <td><b>${esc(r.p.name)}</b><div class="sub">${esc(r.p.role ?? '')}</div></td>
-      <td>${a?.bank_name ? esc(a.bank_name) : ''}</td>
+      <td>${a?.bank_name ? esc(bankLabel(a.bank_name)) : ''}</td>
       <td class="mono">${a ? esc(a.account_number ?? '') : ''}${a?.account_holder ? `<div class="sub">held by ${esc(a.account_holder)}</div>` : ''}</td>
       <td class="amt">${money(r.net)}${extras}${back}</td>
       ${cash ? `<td class="sign">${settled ? '<span class="sub">paid</span>' : ''}</td>` : ''}
@@ -233,7 +234,7 @@ export function halfSheetHtml(sheet: MonthSheet, half: Half): string {
   <div><div class="co">${esc(companyName())}</div><h1>${title} · ${esc(sheet.month.label)}</h1>
     <div>${both(sheet.month.start_date)} – ${both(sheet.month.end_date)}</div></div>
   <div class="ref">${esc((h?.runs ?? []).filter(r => r.people > 0).map(r => r.record).join(', '))}<br/>
-    ${h?.bank_name ? `Paid through ${esc(h.bank_name)}<br/>` : ''}To ${cash ? 'pay' : 'send'}: ${people(rows.length)} · ETB <b>${money(total)}</b><br/>
+    ${h?.bank_name ? `Paid through ${esc(bankLabel(h.bank_name))}<br/>` : ''}To ${cash ? 'pay' : 'send'}: ${people(rows.length)} · ETB <b>${money(total)}</b><br/>
     ${done.length ? `Already ${cash ? 'paid' : 'transferred'}: ${people(done.length)} · ETB ${money(doneTotal)}<br/>` : ''}
     ${h?.confirmed_by_name ? `HR confirmed by ${esc(h.confirmed_by_name)}` : 'Not yet confirmed by HR'}</div>
 </header>
@@ -245,7 +246,7 @@ export function halfSheetHtml(sheet: MonthSheet, half: Half): string {
   <tbody>${doneBody}</tbody>
   <tbody><tr class="tot"><td></td><td colspan="3">Already ${cash ? 'paid' : 'transferred'}</td><td class="amt">${money(doneTotal)}</td>${cash ? '<td></td>' : ''}</tr></tbody>` : ''}
 </table>
-${blank ? `<p class="blank">${people(blank)} left blank: ${h?.bank_name ? `no ${esc(h.bank_name)} account on file` : 'no bank account on file'}.</p>` : ''}
+${blank ? `<p class="blank">${people(blank)} left blank: ${h?.bank_name ? `no ${esc(bankLabel(h.bank_name))} account on file` : 'no bank account on file'}.</p>` : ''}
 <div class="sigs"><div>Prepared by (HR)</div><div>Approved by (Finance)</div><div>${cash ? 'Paid out by' : 'Sent to bank by'}</div></div>
 </body></html>`
   return html

@@ -8,6 +8,8 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EntityDirectory, type EntityColumn } from '@/components/shared/EntityDirectory'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useVendorMoneyMap, useVendorTypes, useCanManageVendors, type VendorMoney } from '@/lib/vendors'
+import { MissingBankNames } from '@/lib/bankGuess'
+import { useAuth } from '@/contexts/AuthContext'
 import { Plus, Pencil, Trash2, Search, Building2, Users, ShieldCheck, ShieldAlert, Wallet, Power, GitMerge, ClipboardList, Clock, UserPlus } from 'lucide-react'
 
 const PALETTE = [
@@ -58,6 +60,7 @@ export default function VendorsPage() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const canWrite = useCanManageVendors()
+  const { role } = useAuth()
   const [search, setSearch] = useState('')
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('active')
   const [type, setType] = useState('')
@@ -163,144 +166,148 @@ export default function VendorsPage() {
   const selCls = 'rounded-lg border dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-2 text-sm text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-brand'
 
   return (
-    <EntityDirectory
-      storageKey="vendors"
-      title="Vendors"
-      subtitle={`${stats.activeCount} active · ${stats.count} total`}
-      records={filtered}
-      isLoading={isLoading}
-      getId={v => v.id}
-      getName={v => v.vendor_name}
-      getSubline={v => [v.category, v.tin ? `TIN •••• ${v.tin.slice(-4)}` : null].filter(Boolean).join(' · ') || null}
-      getBrand={v => ({ bg: vendorBrandColor(v), fg: '#fff', logo: null, initials: vendorInitials(v.vendor_name) })}
-      columns={columns}
-      summaryStats={[
-        { label: 'Active Vendors', value: `${stats.activeCount} of ${stats.count}`, icon: <Users className="h-5 w-5" /> },
-        { label: 'Approved, not paid', value: formatCurrency(stats.owed), icon: <Clock className="h-5 w-5" />, valueClassName: stats.owed > 0 ? 'text-amber-600 dark:text-amber-400' : undefined },
-        { label: 'Total Paid', value: formatCurrency(stats.paid), icon: <Wallet className="h-5 w-5" /> },
-      ]}
-      onAdd={canWrite ? () => navigate('/vendors/new') : undefined}
-      addLabel="Add Vendor"
-      renderCardBody={v => {
-        const m = money(v.id)
-        return (
+    <div className="space-y-4">
+      {/* Accounts with a number but no bank: the bank their number suggests (582). */}
+      {canWrite && <MissingBankNames scope="vendor" canFix={role !== 'executive'} />}
+      <EntityDirectory
+        storageKey="vendors"
+        title="Vendors"
+        subtitle={`${stats.activeCount} active · ${stats.count} total`}
+        records={filtered}
+        isLoading={isLoading}
+        getId={v => v.id}
+        getName={v => v.vendor_name}
+        getSubline={v => [v.category, v.tin ? `TIN •••• ${v.tin.slice(-4)}` : null].filter(Boolean).join(' · ') || null}
+        getBrand={v => ({ bg: vendorBrandColor(v), fg: '#fff', logo: null, initials: vendorInitials(v.vendor_name) })}
+        columns={columns}
+        summaryStats={[
+          { label: 'Active Vendors', value: `${stats.activeCount} of ${stats.count}`, icon: <Users className="h-5 w-5" /> },
+          { label: 'Approved, not paid', value: formatCurrency(stats.owed), icon: <Clock className="h-5 w-5" />, valueClassName: stats.owed > 0 ? 'text-amber-600 dark:text-amber-400' : undefined },
+          { label: 'Total Paid', value: formatCurrency(stats.paid), icon: <Wallet className="h-5 w-5" /> },
+        ]}
+        onAdd={canWrite ? () => navigate('/vendors/new') : undefined}
+        addLabel="Add Vendor"
+        renderCardBody={v => {
+          const m = money(v.id)
+          return (
+            <>
+              <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Paid</p>
+              <p className="text-2xl font-bold tabular-nums text-slate-800 dark:text-slate-100 truncate">{formatCurrency(m.paid)}</p>
+              <p className={`mt-0.5 text-xs tabular-nums ${m.owed > 0 ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+                {m.owed > 0 ? `${formatCurrency(m.owed)} approved, not paid` : 'Nothing owed'}
+              </p>
+              <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+                {v.verification_status === 'pending_verification'
+                  ? <span className="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400"><ShieldAlert className="h-3.5 w-3.5" />Bank details not verified</span>
+                  : <span className={`inline-flex items-center gap-1 font-medium ${v.wth_eligible ? 'text-purple-600 dark:text-purple-400' : 'text-slate-400'}`}>{v.wth_eligible ? 'WHT withheld' : 'No WHT'}</span>}
+                <span className="text-slate-400 dark:text-slate-500">{m.last_used_on ? `Last: ${formatDate(m.last_used_on)}` : 'Never used'}</span>
+              </div>
+            </>
+          )
+        }}
+        renderFooterChips={v => (
           <>
-            <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Paid</p>
-            <p className="text-2xl font-bold tabular-nums text-slate-800 dark:text-slate-100 truncate">{formatCurrency(m.paid)}</p>
-            <p className={`mt-0.5 text-xs tabular-nums ${m.owed > 0 ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
-              {m.owed > 0 ? `${formatCurrency(m.owed)} approved, not paid` : 'Nothing owed'}
-            </p>
-            <div className="mt-3 flex items-center justify-between gap-2 text-xs">
-              {v.verification_status === 'pending_verification'
-                ? <span className="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400"><ShieldAlert className="h-3.5 w-3.5" />Bank details not verified</span>
-                : <span className={`inline-flex items-center gap-1 font-medium ${v.wth_eligible ? 'text-purple-600 dark:text-purple-400' : 'text-slate-400'}`}>{v.wth_eligible ? 'WHT withheld' : 'No WHT'}</span>}
-              <span className="text-slate-400 dark:text-slate-500">{m.last_used_on ? `Last: ${formatDate(m.last_used_on)}` : 'Never used'}</span>
-            </div>
-          </>
-        )
-      }}
-      renderFooterChips={v => (
-        <>
-          {v.vendor_type && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-              <Building2 className="h-3 w-3" />{v.vendor_type}
-            </span>
-          )}
-          <StatusBadge status={v.active ? 'active' : 'inactive'} />
-        </>
-      )}
-      renderRowActions={canWrite ? v => {
-        const used = money(v.id).expense_count + money(v.id).po_count > 0
-        return (
-          <>
-            <button onClick={e => { e.stopPropagation(); navigate(`/vendors/${v.id}/edit`) }} title="Edit"
-              className="rounded p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            {v.active && (
-              <button onClick={e => { e.stopPropagation(); handleRemove(v) }} title={used ? 'Deactivate' : 'Delete'}
-                className="rounded p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
-                {used ? <Power className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
-              </button>
+            {v.vendor_type && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                <Building2 className="h-3 w-3" />{v.vendor_type}
+              </span>
             )}
+            <StatusBadge status={v.active ? 'active' : 'inactive'} />
           </>
-        )
-      } : undefined}
-      getHref={v => `/vendors/${v.id}`}
-      ctaLabel="View vendor"
-      emptyIcon={<Users className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />}
-      emptyMessage={data.length ? 'No vendors match these filters.' : 'No vendors yet.'}
-      emptyCta={canWrite && !data.length ? (
-        <button onClick={() => navigate('/vendors/new')} className="mt-3 inline-flex items-center gap-1 text-sm text-brand font-medium hover:underline">
-          <Plus className="h-3.5 w-3.5" /> Add your first vendor
-        </button>
-      ) : undefined}
-      toolbar={
-        <div className="space-y-3">
-          {canWrite && (
-            <div className="flex flex-wrap gap-2">
-              {stats.unverified > 0 && (
-                <Link to="/vendors/review" className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-300">
-                  <ShieldAlert className="h-4 w-4" /> {stats.unverified} to verify
-                </Link>
+        )}
+        renderRowActions={canWrite ? v => {
+          const used = money(v.id).expense_count + money(v.id).po_count > 0
+          return (
+            <>
+              <button onClick={e => { e.stopPropagation(); navigate(`/vendors/${v.id}/edit`) }} title="Edit"
+                className="rounded p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              {v.active && (
+                <button onClick={e => { e.stopPropagation(); handleRemove(v) }} title={used ? 'Deactivate' : 'Delete'}
+                  className="rounded p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
+                  {used ? <Power className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
+                </button>
               )}
-              {dupCount > 0 && (
-                <Link to="/vendors/review?tab=duplicates" className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800/50 dark:bg-amber-900/20 dark:text-amber-300">
-                  <GitMerge className="h-4 w-4" /> {dupCount} possible duplicate{dupCount === 1 ? '' : 's'}
+            </>
+          )
+        } : undefined}
+        getHref={v => `/vendors/${v.id}`}
+        ctaLabel="View vendor"
+        emptyIcon={<Users className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />}
+        emptyMessage={data.length ? 'No vendors match these filters.' : 'No vendors yet.'}
+        emptyCta={canWrite && !data.length ? (
+          <button onClick={() => navigate('/vendors/new')} className="mt-3 inline-flex items-center gap-1 text-sm text-brand font-medium hover:underline">
+            <Plus className="h-3.5 w-3.5" /> Add your first vendor
+          </button>
+        ) : undefined}
+        toolbar={
+          <div className="space-y-3">
+            {canWrite && (
+              <div className="flex flex-wrap gap-2">
+                {stats.unverified > 0 && (
+                  <Link to="/vendors/review" className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-300">
+                    <ShieldAlert className="h-4 w-4" /> {stats.unverified} to verify
+                  </Link>
+                )}
+                {dupCount > 0 && (
+                  <Link to="/vendors/review?tab=duplicates" className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800/50 dark:bg-amber-900/20 dark:text-amber-300">
+                    <GitMerge className="h-4 w-4" /> {dupCount} possible duplicate{dupCount === 1 ? '' : 's'}
+                  </Link>
+                )}
+                <Link to="/vendors/review?tab=missing" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+                  <ClipboardList className="h-4 w-4" /> Missing details
                 </Link>
-              )}
-              <Link to="/vendors/review?tab=missing" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
-                <ClipboardList className="h-4 w-4" /> Missing details
-              </Link>
-              <Link to="/vendors/typed" title="Bills paid to a typed name, not a vendor: link them to a vendor"
-                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
-                <UserPlus className="h-4 w-4" /> Typed-in payees
-              </Link>
+                <Link to="/vendors/typed" title="Bills paid to a typed name, not a vendor: link them to a vendor"
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+                  <UserPlus className="h-4 w-4" /> Typed-in payees
+                </Link>
+              </div>
+            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input type="text" placeholder="Search name, TIN, account, phone…" value={search} onChange={e => setSearch(e.target.value)}
+                  className="w-full rounded-lg border dark:border-slate-600 bg-white dark:bg-slate-800 pl-9 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand" />
+              </div>
+              <select className={selCls} value={type} onChange={e => setType(e.target.value)} aria-label="Type">
+                <option value="">All types</option>
+                <option value="(none)">Type not set</option>
+                {types.map(t => <option key={t.code} value={t.code}>{t.code}</option>)}
+              </select>
+              <select className={selCls} value={category} onChange={e => setCategory(e.target.value)} aria-label="Category">
+                <option value="">All categories</option>
+                {categories.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select className={selCls} value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort">
+                <option value="recent">Recently used</option>
+                <option value="paid">Most paid</option>
+                <option value="owed">Most owed</option>
+                <option value="name">Name</option>
+              </select>
+              <div className="flex rounded-lg border dark:border-slate-600 overflow-hidden text-sm bg-white dark:bg-slate-800">
+                {(['active', 'inactive', 'all'] as const).map(s => (
+                  <button key={s} onClick={() => setFilterStatus(s)}
+                    className={`px-3 py-2 capitalize transition-colors ${filterStatus === s ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700'}`}>
+                    {s}
+                  </button>
+                ))}
+              </div>
             </div>
-          )}
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <input type="text" placeholder="Search name, TIN, account, phone…" value={search} onChange={e => setSearch(e.target.value)}
-                className="w-full rounded-lg border dark:border-slate-600 bg-white dark:bg-slate-800 pl-9 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand" />
-            </div>
-            <select className={selCls} value={type} onChange={e => setType(e.target.value)} aria-label="Type">
-              <option value="">All types</option>
-              <option value="(none)">Type not set</option>
-              {types.map(t => <option key={t.code} value={t.code}>{t.code}</option>)}
-            </select>
-            <select className={selCls} value={category} onChange={e => setCategory(e.target.value)} aria-label="Category">
-              <option value="">All categories</option>
-              {categories.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select className={selCls} value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort">
-              <option value="recent">Recently used</option>
-              <option value="paid">Most paid</option>
-              <option value="owed">Most owed</option>
-              <option value="name">Name</option>
-            </select>
-            <div className="flex rounded-lg border dark:border-slate-600 overflow-hidden text-sm bg-white dark:bg-slate-800">
-              {(['active', 'inactive', 'all'] as const).map(s => (
-                <button key={s} onClick={() => setFilterStatus(s)}
-                  className={`px-3 py-2 capitalize transition-colors ${filterStatus === s ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700'}`}>
-                  {s}
+            <div className="flex flex-wrap gap-1.5">
+              {FLAGS.map(f => (
+                <button key={f.id} className={chip(flags.has(f.id))}
+                  onClick={() => setFlags(prev => { const n = new Set(prev); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}>
+                  {f.label}
                 </button>
               ))}
+              {(flags.size > 0 || type || category || search) && (
+                <button className="text-xs text-slate-500 hover:text-brand px-1" onClick={() => { setFlags(new Set()); setType(''); setCategory(''); setSearch('') }}>Clear filters</button>
+              )}
             </div>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {FLAGS.map(f => (
-              <button key={f.id} className={chip(flags.has(f.id))}
-                onClick={() => setFlags(prev => { const n = new Set(prev); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}>
-                {f.label}
-              </button>
-            ))}
-            {(flags.size > 0 || type || category || search) && (
-              <button className="text-xs text-slate-500 hover:text-brand px-1" onClick={() => { setFlags(new Set()); setType(''); setCategory(''); setSearch('') }}>Clear filters</button>
-            )}
-          </div>
-        </div>
-      }
-    />
+        }
+      />
+    </div>
   )
 }

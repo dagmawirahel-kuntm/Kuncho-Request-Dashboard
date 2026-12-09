@@ -8,6 +8,8 @@ import {
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { formatDate } from '@/lib/utils'
+import { bankLabel } from '@/lib/bankBrands'
+import { MissingBankNames } from '@/lib/bankGuess'
 import {
   halfStage, onHalf, PLACEMENT_LABEL, printHalfSheet, shortfall, STAGE_LABEL, STAGES, sum,
   type Half, type MonthHalf, type MonthPerson, type MonthSheet, type Placement,
@@ -180,6 +182,12 @@ export default function PayrollMonthPage() {
         )}
       </div>
 
+      {/* Accounts with no bank are left off a bank's transfer list (582). */}
+      {canBuild && (
+        <MissingBankNames scope="staff" canFix={['admin', 'finance', 'hr_officer'].includes(role)}
+          onFilled={() => supabase.rpc('payroll_month_sync', { p_month: sheet.month.id })} />
+      )}
+
       <div className="grid gap-3 md:grid-cols-2">
         {(['bank', 'cash'] as Half[]).map(h => (
           <HalfCard
@@ -326,7 +334,7 @@ function HalfCard({ sheet, h, role, canBuild, busy, onFilter, onBank, onConfirm,
         {noAccount > 0 && (
           <span className={`rounded px-1.5 py-0.5 ${isBank ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}
             title="Left blank on the printed list, to fill in by hand">
-            {noAccount} left blank — no {h.bank_name ? `${h.bank_name} ` : ''}account
+            {noAccount} left blank — no {h.bank_name ? `${bankLabel(h.bank_name)} ` : ''}account
           </span>
         )}
       </div>
@@ -397,7 +405,7 @@ function HalfCell({ p, half, bankName }: { p: MonthPerson; half: Half; bankName:
       <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{salaryLines ? money(x.salary_net) : '—'}</span>
       {x.extras > 0 && <span className="ml-1 text-[11px] tabular-nums text-slate-500">+ {money(x.extras)} other</span>}
       <div className="truncate text-[11px] text-slate-400">
-        {x.account ? <>{x.account.bank_name} · <span className="font-mono">{x.account.account_number}</span></>
+        {x.account ? <>{bankLabel(x.account.bank_name)} · <span className="font-mono">{x.account.account_number}</span></>
           : x.settled ? 'matched to the bank statement'
           : <span className={half === 'bank' ? 'text-amber-700' : ''}>{bankName ? `no ${bankName} account` : 'no account on file'}</span>}
       </div>
@@ -502,7 +510,7 @@ function PersonPanel({ p, sheet, busy, canBuild, halfOpen, onClose, call }: {
             <div key={`${l.run_id}`} className="flex items-center gap-2 rounded border px-2 py-1 text-xs dark:border-slate-700">
               <span className={`rounded px-1 text-[10px] font-semibold uppercase ${h === 'bank' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>{h}</span>
               <span>{l.type === 'Regular' ? 'Salary' : l.type}</span>
-              <span className="truncate text-slate-400">{l.bank_name ? `${l.bank_name} ${l.account_number}` : ''}</span>
+              <span className="truncate text-slate-400">{l.bank_name ? `${bankLabel(l.bank_name)} ${l.account_number}` : ''}</span>
               <span className="ml-auto font-semibold tabular-nums">{money(l.net_amount)}</span>
               {l.locked && <span className="text-[10px] text-slate-400" title="Matched to a bank line or paid">{l.paid ? 'paid' : 'matched'}</span>}
             </div>
