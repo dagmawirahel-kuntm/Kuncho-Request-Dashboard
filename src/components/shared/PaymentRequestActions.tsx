@@ -62,6 +62,10 @@ interface Props {
    *  part's, with its own code and revisions. The whole-bill request and
    *  each part's are kept apart. */
   partId?: string | null
+  /** One part payment of a batch paid in parts (583): the request is that
+   *  payment's, with its own code and revisions, kept apart from the
+   *  whole-batch request. */
+  batchPartId?: string | null
   /** Arrived from a link that asked for the document (?prq=open|issue):
    *  open the preview at once, and with 'issue' save it too unless one is
    *  already issued — the cashier's voucher after a gate payment. */
@@ -70,7 +74,7 @@ interface Props {
 
 export function PaymentRequestActions({
   sourceType, sourceId, document: doc, compact,
-  bankScope = 'all', bankId = null, bankLabel = null, label, partId = null, autoOpen,
+  bankScope = 'all', bankId = null, bankLabel = null, label, partId = null, batchPartId = null, autoOpen,
 }: Props) {
   const { toast } = useToast()
   const { role } = useAuth()
@@ -82,7 +86,7 @@ export function PaymentRequestActions({
   const canIssue = role === 'admin' || role === 'executive' || role === 'finance'
 
   const { data: saved = [], isSuccess: savedLoaded } = useQuery({
-    queryKey: ['payment-requests-for-source', sourceType, sourceId, bankScope, bankId, partId],
+    queryKey: ['payment-requests-for-source', sourceType, sourceId, bankScope, bankId, partId, batchPartId],
     queryFn: async () => {
       const col = sourceType === 'expense'
         ? 'expense_id'
@@ -100,6 +104,7 @@ export function PaymentRequestActions({
         q = bankId ? q.eq('bank_id', bankId) : q.is('bank_id', null)
       }
       if (sourceType === 'expense') q = partId ? q.eq('expense_payment_id', partId) : q.is('expense_payment_id', null)
+      if (sourceType === 'batch_payment') q = batchPartId ? q.eq('batch_part_id', batchPartId) : q.is('batch_part_id', null)
       const { data, error } = await q.order('revision', { ascending: false })
       if (error) throw error
       return (data ?? []) as SavedPr[]
@@ -126,6 +131,25 @@ export function PaymentRequestActions({
 
   const issue = useMutation({
     mutationFn: async () => {
+      if (batchPartId) {
+        const cash = doc.total - Number(doc.whtAmount ?? 0)
+        const part = doc.installment
+        const { data, error } = await supabase.rpc('save_batch_part_request', {
+          p_part_id: batchPartId,
+          p_document_html: html,
+          p_snapshot: buildPaymentRequestSnapshot(input),
+          p_payee_lines: payees,
+          p_title: `Batch ${doc.breakdownKind === 'line_items' ? `${doc.typeLabel ?? 'Expense'} ` : 'Labor '}Payment Request — payment ${part?.partNo ?? '?'} of ${part?.partCount ?? '?'}`,
+          p_total_amount: cash,
+          p_amount_in_words: amountInWords(cash),
+          p_worker_count: doc.breakdownKind === 'line_items' ? 0 : heads,
+          p_draft_count: doc.drafts.length || 1,
+          p_project_names: Array.from(new Set(doc.drafts.map(d => d.projectName).filter(Boolean))),
+          p_notes: notes.trim() || null,
+        })
+        if (error) throw new Error(error.message)
+        return data as { request_code: string; revision: number }
+      }
       if (partId) {
         const cash = doc.total - Number(doc.whtAmount ?? 0)
         const part = doc.installment
@@ -200,9 +224,10 @@ export function PaymentRequestActions({
         'success',
       )
       setNotes('')
-      qc.invalidateQueries({ queryKey: ['payment-requests-for-source', sourceType, sourceId, bankScope, bankId, partId] })
+      qc.invalidateQueries({ queryKey: ['payment-requests-for-source', sourceType, sourceId, bankScope, bankId, partId, batchPartId] })
       qc.invalidateQueries({ queryKey: ['payment-requests'] })
       if (partId) qc.invalidateQueries({ queryKey: ['expense-parts'] })
+      if (batchPartId) qc.invalidateQueries({ queryKey: ['batch-part-prq', sourceId] })
     },
     onError: (e: Error) => toast(e.message, 'error'),
   })
