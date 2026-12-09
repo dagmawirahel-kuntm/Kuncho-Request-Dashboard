@@ -4,6 +4,7 @@ import {
   GitPullRequestArrow,
   Handshake,
   Gauge,
+  LocateFixed,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -72,6 +73,7 @@ export const navGroups: NavGroup[] = [
       { label: 'My Dashboard', to: '/home', icon: LayoutDashboard },
       { label: 'Calendar', to: '/calendar', icon: CalendarDays },
       { label: 'My Leave', to: '/my-leave', icon: CalendarClock },
+      { label: 'Where am I', to: '/where-am-i', icon: LocateFixed },
       { label: 'My Price Checks', to: '/procurement/my-price-check-requests', icon: ClipboardList },
       // The generic, cross-departmental views — hidden from every role except
       // admin/operations_manager, matching the server-side route guards

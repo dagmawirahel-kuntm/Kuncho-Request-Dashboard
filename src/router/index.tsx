@@ -189,6 +189,7 @@ const OpportunityFormPage = lazyPage(() => import('@/pages/bd/OpportunityFormPag
 const LeaveRequestsPage = lazyPage(() => import('@/pages/leave-requests/LeaveRequestsPage'))
 const LeaveRequestFormPage = lazyPage(() => import('@/pages/leave-requests/LeaveRequestFormPage'))
 const MyLeavePage = lazyPage(() => import('@/pages/leave-requests/MyLeavePage'))
+const WhereAmIPage = lazyPage(() => import('@/pages/locations/WhereAmIPage'))
 const PerformanceReviewsPage = lazyPage(() => import('@/pages/performance-reviews/PerformanceReviewsPage'))
 const PerformanceReviewFormPage = lazyPage(() => import('@/pages/performance-reviews/PerformanceReviewFormPage'))
 const SettingsPage = lazyPage(() => import('@/pages/settings/SettingsPage'))
@@ -284,6 +285,8 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: <DashboardPage /> },
           { path: 'my-home', element: <MyRequestsDashboardPage /> },
           { path: 'my-leave', element: <MyLeavePage /> },
+          // Where am I (576): anyone pins the place they're standing at.
+          { path: 'where-am-i', element: <WhereAmIPage /> },
           // Staff attendance (migration 400). Open to everyone: each person
           // sees their own day; the page and RLS decide who records whom.
           // Casual labour is recorded under /labour, which pays it.
