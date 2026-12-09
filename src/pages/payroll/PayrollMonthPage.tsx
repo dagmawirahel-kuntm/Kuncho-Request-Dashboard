@@ -43,8 +43,7 @@ function issues(p: MonthPerson, sheet: MonthSheet): string[] {
   }
   const bankHalf = sheet.halves.find(h => h.half === 'bank')
   const b = onHalf(p, 'bank')
-  if (b.lines.some(l => !l.staff_bank_account_id && !l.locked)) out.push('No bank account')
-  if (bankHalf?.bank_id && b.account && b.account.bank_id !== bankHalf.bank_id) out.push(`No account at ${bankHalf.bank_name}`)
+  if (b.lines.some(l => !l.staff_bank_account_id && !l.locked)) out.push(bankHalf?.bank_id ? `No ${bankHalf.bank_name} account` : 'No bank account')
   return out
 }
 
@@ -275,7 +274,6 @@ function HalfCard({ sheet, h, role, canBuild, busy, onFilter, onBank, onConfirm,
   const stage = halfStage(h)
   const on = sheet.people.map(p => ({ p, x: onHalf(p, h.half) })).filter(r => r.x.lines.length > 0)
   const total = sum(on.map(r => r.x.net))
-  const notAtBank = h.bank_id ? on.filter(r => r.x.account && r.x.account.bank_id !== h.bank_id).length : 0
   const noAccount = on.filter(r => r.x.lines.some(l => !l.staff_bank_account_id && !l.locked)).length
   const isBank = h.half === 'bank'
   const Icon = isBank ? Landmark : Banknote
@@ -325,10 +323,10 @@ function HalfCard({ sheet, h, role, canBuild, busy, onFilter, onBank, onConfirm,
             {sheet.banks.map(b => <option key={b.id} value={b.id}>{b.name} · {b.people} have one</option>)}
           </select>
         </label>
-        {notAtBank > 0 && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">{notAtBank} not at {h.bank_name} — primary used</span>}
         {noAccount > 0 && (
-          <span className={`rounded px-1.5 py-0.5 ${isBank ? 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
-            {noAccount} with no account
+          <span className={`rounded px-1.5 py-0.5 ${isBank ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}
+            title="Left blank on the printed list, to fill in by hand">
+            {noAccount} left blank — no {h.bank_name ? `${h.bank_name} ` : ''}account
           </span>
         )}
       </div>
@@ -390,7 +388,7 @@ function PlaceChip({ p }: { p: MonthPerson }) {
   )
 }
 
-function HalfCell({ p, half }: { p: MonthPerson; half: Half }) {
+function HalfCell({ p, half, bankName }: { p: MonthPerson; half: Half; bankName: string | null }) {
   const x = onHalf(p, half)
   if (x.lines.length === 0) return <span className="text-slate-300 dark:text-slate-600">—</span>
   const salaryLines = x.lines.some(l => l.type === 'Regular')
@@ -401,7 +399,7 @@ function HalfCell({ p, half }: { p: MonthPerson; half: Half }) {
       <div className="truncate text-[11px] text-slate-400">
         {x.account ? <>{x.account.bank_name} · <span className="font-mono">{x.account.account_number}</span></>
           : x.settled ? 'matched to the bank statement'
-          : half === 'bank' ? <span className="text-red-600">no account</span> : 'no account on file'}
+          : <span className={half === 'bank' ? 'text-amber-700' : ''}>{bankName ? `no ${bankName} account` : 'no account on file'}</span>}
       </div>
     </div>
   )
@@ -434,8 +432,8 @@ function PersonRow({ p, sheet, picked, canBuild, onPick, onEdit }: {
         <span className="tabular-nums text-slate-500 lg:text-right">
           <span className="lg:hidden">Days </span>{money(p.days_paid)}/{money(p.days_in_period)}
         </span>
-        <span className={`${onHalf(p, 'bank').lines.length ? '' : 'hidden'} lg:block`}><span className="text-[10px] uppercase text-slate-400 lg:hidden">Bank </span><HalfCell p={p} half="bank" /></span>
-        <span className={`${onHalf(p, 'cash').lines.length ? '' : 'hidden'} lg:block`}><span className="text-[10px] uppercase text-slate-400 lg:hidden">Cash </span><HalfCell p={p} half="cash" /></span>
+        <span className={`${onHalf(p, 'bank').lines.length ? '' : 'hidden'} lg:block`}><span className="text-[10px] uppercase text-slate-400 lg:hidden">Bank </span><HalfCell p={p} half="bank" bankName={sheet.halves.find(x => x.half === 'bank')?.bank_name ?? null} /></span>
+        <span className={`${onHalf(p, 'cash').lines.length ? '' : 'hidden'} lg:block`}><span className="text-[10px] uppercase text-slate-400 lg:hidden">Cash </span><HalfCell p={p} half="cash" bankName={sheet.halves.find(x => x.half === 'cash')?.bank_name ?? null} /></span>
         <span className="tabular-nums text-slate-600 dark:text-slate-300 lg:text-right">
           {extras > 0 ? <><span className="lg:hidden">Other </span>{money(extras)}</> : <span className="hidden text-slate-300 lg:inline">—</span>}
         </span>
