@@ -6,6 +6,8 @@ import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { useAccounts } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import { BankGuessHint, useBankGuess } from '@/lib/bankGuess'
+import { bankLabel } from '@/lib/bankBrands'
 
 // Where a staff member's bank accounts are actually managed.
 //
@@ -158,6 +160,7 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
                 value={number} onChange={e => setNumber(e.target.value)}
                 className="w-full rounded-md border px-2 py-1.5 text-sm font-mono outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800"
               />
+              <BankGuessHint number={number} bankId={bankId} onUse={setBankId} />
             </div>
             <div>
               <label className="text-[11px] font-medium text-slate-500">Held by (if not their own)</label>
@@ -210,7 +213,7 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                    {r.accounts?.account_name ?? <span className="text-amber-600">no bank recorded</span>}
+                    {r.accounts?.account_name ?? <NoBank id={r.id} number={r.account_number} canFix={canEdit} onDone={invalidate} />}
                   </span>
                   {r.is_primary && (
                     <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
@@ -276,5 +279,32 @@ export function StaffBankAccountsSection({ staffId }: { staffId: string }) {
         </ul>
       )}
     </div>
+  )
+}
+
+// A saved account with no bank: what its number suggests, and a one-tap fix.
+function NoBank({ id, number, canFix, onDone }: { id: string; number: string; canFix: boolean; onDone: () => void }) {
+  const { toast } = useToast()
+  const { data: guess } = useBankGuess(number)
+  const [saving, setSaving] = useState(false)
+  async function use() {
+    if (!guess) return
+    setSaving(true)
+    const { error } = await supabase.rpc('bank_fill_missing', { p_src: 'staff', p_id: id, p_bank: guess.bank_id })
+    setSaving(false)
+    if (error) { toast(error.message, 'error'); return }
+    toast(`Bank set to ${bankLabel(guess.bank_name)}`, 'success')
+    onDone()
+  }
+  return (
+    <span className="text-amber-600">
+      no bank recorded
+      {guess && <span className="ml-1 text-xs font-normal text-slate-500" title={guess.basis}>· looks like <b>{bankLabel(guess.bank_name)}</b></span>}
+      {guess && canFix && (
+        <button onClick={use} disabled={saving} className="ml-1.5 rounded border border-sky-300 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-700 dark:text-sky-300">
+          {saving ? 'Saving…' : 'Use it'}
+        </button>
+      )}
+    </span>
   )
 }

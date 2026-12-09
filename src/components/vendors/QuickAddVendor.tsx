@@ -6,6 +6,7 @@ import { dropRecordCache } from '@/lib/queryCache'
 import { useToast } from '@/contexts/ToastContext'
 import { useAccounts } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import { BankGuessHint } from '@/lib/bankGuess'
 import { useVendorTypes, useVendorMatches, MATCH_REASON } from '@/lib/vendors'
 import { AlertTriangle, ExternalLink, Plus } from 'lucide-react'
 
@@ -82,6 +83,7 @@ export function QuickAddVendor({ initialName, initialAccount, defaultType, onAdd
         </label>
         <div className="text-[11px] text-slate-500">Bank
           <SearchableSelect value={bankId} onChange={setBankId} options={bankOptions} placeholder="Their bank…" />
+          <BankGuessHint number={account} bankId={bankId} onUse={setBankId} />
         </div>
         <label className="text-[11px] text-slate-500 sm:col-span-2">Phone
           <input value={phone} onChange={e => setPhone(e.target.value)} className={input} />
