@@ -22,7 +22,7 @@ const field = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:rin
  * code that proves it's ours; printing the same content again reuses the
  * stored copy, and changed content becomes the next version.
  */
-export function DocumentActions({ type, sourceId, number, title, party, partyEmail, partyPhone, total, build, disabled, compact }: {
+export function DocumentActions({ type, sourceId, number, title, party, partyEmail, partyPhone, total, build, disabled, compact, onEmailed }: {
   type: IssuedDocType
   sourceId: string
   number: string | null
@@ -34,6 +34,8 @@ export function DocumentActions({ type, sourceId, number, title, party, partyEma
   build: (verify: VerifyInfo | null) => string
   disabled?: boolean
   compact?: boolean
+  /** After the email goes — e.g. a VO emailed to the client is sent. */
+  onEmailed?: (to: string[]) => void | Promise<void>
 }) {
   const { role } = useAuth()
   const { toast } = useToast()
@@ -117,7 +119,7 @@ export function DocumentActions({ type, sourceId, number, title, party, partyEma
           // The filed copy goes, as printing or sharing would file it; roles
           // that don't file documents send the page as it is.
           prepare={async () => (allowed ? { issuedId: (await issue()).doc.id } : { html: build(null) })}
-          onSent={() => qc.invalidateQueries({ queryKey: ['issued-documents', type, sourceId] })}
+          onSent={async to => { qc.invalidateQueries({ queryKey: ['issued-documents', type, sourceId] }); await onEmailed?.(to) }}
           onClose={() => setEmailOpen(false)} />
       )}
       {copiesOpen && <CopiesDialog copies={copies} onClose={() => setCopiesOpen(false)} onChanged={() => qc.invalidateQueries({ queryKey: ['issued-documents', type, sourceId] })} />}

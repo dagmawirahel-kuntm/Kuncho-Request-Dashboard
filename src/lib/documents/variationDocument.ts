@@ -1,13 +1,15 @@
 import { amountInWords } from '@/lib/amountInWords'
 import {
   documentBaseCss, renderLetterhead, renderFooter, renderParty, renderSignoff, renderHeading, renderWords,
-  bi, esc, escLines, docDate, docMoney, type CompanySignoff,
+  bi, esc, escLines, docDate, docMoney, type CompanySignoff, type VerifyInfo,
 } from '@/lib/documentTheme'
 
 // The variation order as it goes to the client: an addendum to the original
 // agreement (migration 459). It names the agreement it amends, prices the
 // change, shows the contract sum before and after, and has a block for the
 // client to sign. The original is never replaced — each addendum adds to it.
+// The client can accept it online (585): the link prints on the addendum, and
+// once they sign, their name, position, date and signature fill the block.
 
 export interface VariationDocInput {
   code: string
@@ -28,6 +30,13 @@ export interface VariationDocInput {
   sumBefore: number | null
   original: number | null
   signoff?: CompanySignoff | null
+  /** The VO's number on this project — "Addendum No. 3". */
+  voNumber?: number | null
+  /** The client's online acceptance, once given. */
+  acceptance?: { name: string; title: string | null; date: string; signature: string | null } | null
+  /** Where the client accepts or declines online, while they haven't. */
+  acceptUrl?: string | null
+  verify?: VerifyInfo | null
   draft?: boolean
   preview?: boolean
 }
@@ -68,7 +77,7 @@ ${renderLetterhead({
   docTitle: 'VARIATION ORDER', docTitleAm: 'የሥራ ለውጥ ትዕዛዝ',
   docCode: p.code,
   date: p.date,
-  meta: [['Date', esc(docDate(p.date))], ['Addendum to', p.agreementRef ? esc(p.agreementRef) : 'Original agreement']],
+  meta: [['Date', esc(docDate(p.date))], [p.voNumber ? `Addendum No. ${p.voNumber} to` : 'Addendum to', p.agreementRef ? esc(p.agreementRef) : 'Original agreement']],
   gradient: 'bdContract',
 })}
 ${p.client ? renderParty({
@@ -76,7 +85,7 @@ ${p.client ? renderParty({
   lines: [p.client.address, p.client.phone_number, p.client.email],
   right: `<div class="lbl">Project</div><b class="name">${esc(p.projectName)}</b>`,
 }) : renderParty({ label: 'Project', name: p.projectName })}
-<p class="doc-salute">This variation order is an addendum to ${agreement} for <b>${esc(p.projectName)}</b>.
+<p class="doc-salute">This variation order is ${p.voNumber ? `Addendum No. ${p.voNumber}` : 'an addendum'} to ${agreement} for <b>${esc(p.projectName)}</b>, to be annexed to it.
 It changes only what is set out below; every other term of the agreement stays as it is.</p>
 ${renderHeading('The change', 'ለውጡ')}
 <p style="font-size:10.5pt"><b>${esc(p.title)}</b></p>
@@ -104,7 +113,13 @@ ${p.sumBefore != null ? `${renderHeading('Contract sum', 'የውል ዋጋ')}
   <tr><td>This variation (${esc(p.code)})</td><td style="text-align:right">${money(p.total)}</td></tr>
   <tr class="total"><td>Revised contract sum</td><td style="text-align:right">${money(after!)}</td></tr>
 </table>` : ''}
-${renderSignoff({ signoff: p.signoff, acceptance: p.client?.client_name ?? 'the client', acceptanceWhat: 'this variation order' })}
+${p.acceptUrl && !p.acceptance ? `<div style="margin:14px 0 4px;padding:8px 12px;border:1px dashed #b8ad8c;border-radius:6px;font-size:9.5pt">
+  <b>Accept or decline online</b>: open <span style="word-break:break-all;color:#4a4536">${esc(p.acceptUrl)}</span>, write your name and position, and sign on the screen. Or sign below and return a copy.
+</div>` : ''}
+${renderSignoff({
+  signoff: p.signoff, verify: p.verify, acceptance: p.client?.client_name ?? 'the client', acceptanceWhat: 'this variation order',
+  accepted: p.acceptance ? { ...p.acceptance, via: 'Accepted online' } : null,
+})}
 ${renderFooter(p.code, undefined, p.date)}
 </body></html>`
 }

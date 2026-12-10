@@ -125,6 +125,7 @@ const VerifyDocumentPage = lazyPage(() => import('@/pages/public/VerifyDocumentP
 const TripSheetPage = lazyPage(() => import('@/pages/public/TripSheetPage'))
 const StaffDetailsPage = lazyPage(() => import('@/pages/public/StaffDetailsPage'))
 const OfferPage = lazyPage(() => import('@/pages/public/OfferPage'))
+const VariationAcceptPage = lazyPage(() => import('@/pages/public/VariationAcceptPage'))
 const DispatchBoardPage = lazyPage(() => import('@/pages/transportation/DispatchBoardPage'))
 const DriverDayPage = lazyPage(() => import('@/pages/transportation/DriverDayPage'))
 const PaymentRequestPage = lazyPage(() => import('@/pages/clients/PaymentRequestPage'))
@@ -274,6 +275,8 @@ export const router = createBrowserRouter([
   { path: '/trip/:token', element: <TripSheetPage /> },
   { path: '/my-details/:token', element: <StaffDetailsPage /> },
   { path: '/offer/:token', element: <OfferPage /> },
+  // A variation order for the client to accept or decline online (585).
+  { path: '/vo/:token', element: <VariationAcceptPage /> },
   {
     element: <ProtectedRoute />,
     children: [
