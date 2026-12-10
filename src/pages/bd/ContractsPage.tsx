@@ -38,7 +38,7 @@ export default function ContractsPage() {
   const { data = [], isLoading } = useQuery({
     queryKey: ['contracts'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('contracts').select('*, clients(client_name), projects(project_name)').order('created_at', { ascending: false })
+      const { data, error } = await supabase.from('contracts').select('*, clients:client_id(client_name), projects:project_id(project_name)').order('created_at', { ascending: false })
       if (error) throw error
       return data as Contract[]
     },
