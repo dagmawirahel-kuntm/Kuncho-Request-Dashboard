@@ -29,6 +29,9 @@ export interface MonthHalf {
   status: 'open' | 'confirmed'
   bank_id: string | null
   bank_name: string | null
+  /** With a bank chosen: anyone without an account there is paid into their
+   *  primary account instead of being left blank (584). */
+  primary_fallback?: boolean
   confirmed_at: string | null
   confirmed_by_name: string | null
   runs: MonthRun[]
@@ -182,6 +185,15 @@ export function halfSheetHtml(sheet: MonthSheet, half: Half): string {
   const total = sum(rows.map(r => r.net))
   const doneTotal = sum(done.map(r => r.net))
   const blank = rows.filter(r => !r.account).length
+  // With the option on, people with no account at the chosen bank are paid
+  // into their primary account at another bank (584): say so, by bank.
+  const elsewhere = h?.bank_id ? rows.filter(r => r.account?.bank_id && r.account.bank_id !== h!.bank_id) : []
+  const elsewhereByBank = [...elsewhere.reduce((m, r) => {
+    const k = bankLabel(r.account!.bank_name) || 'other bank'
+    const v = m.get(k) ?? { n: 0, amt: 0 }
+    v.n += 1; v.amt += r.net
+    return m.set(k, v)
+  }, new Map<string, { n: number; amt: number }>())]
   const cash = half === 'cash'
   const title = cash ? 'Cash payroll sheet' : 'Bank transfer list'
   const cols = cash ? 6 : 5
@@ -246,6 +258,7 @@ export function halfSheetHtml(sheet: MonthSheet, half: Half): string {
   <tbody>${doneBody}</tbody>
   <tbody><tr class="tot"><td></td><td colspan="3">Already ${cash ? 'paid' : 'transferred'}</td><td class="amt">${money(doneTotal)}</td>${cash ? '<td></td>' : ''}</tr></tbody>` : ''}
 </table>
+${elsewhereByBank.length ? `<p class="note">No ${esc(bankLabel(h?.bank_name))} account, so paid into their primary account: ${elsewhereByBank.map(([b, v]) => `${esc(b)} — ${people(v.n)}, ETB ${money(v.amt)}`).join('; ')}.</p>` : ''}
 ${blank ? `<p class="blank">${people(blank)} left blank: ${h?.bank_name ? `no ${esc(bankLabel(h.bank_name))} account on file` : 'no bank account on file'}.</p>` : ''}
 <div class="sigs"><div>Prepared by (HR)</div><div>Approved by (Finance)</div><div>${cash ? 'Paid out by' : 'Sent to bank by'}</div></div>
 </body></html>`
