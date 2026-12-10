@@ -7,10 +7,11 @@ import { useToast } from '@/contexts/ToastContext'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EntityDirectory, type EntityColumn } from '@/components/shared/EntityDirectory'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import { useVendorMoneyMap, useVendorTypes, useCanManageVendors, type VendorMoney } from '@/lib/vendors'
+import { useVendorMoneyMap, useVendorTypes, useCanManageVendors, useVendorCategoryList, PARTY, RECEIPT, GROUP_KIND_LABEL, type VendorMoney, type Party, type Receipt } from '@/lib/vendors'
+import { useVendorTypeLabel } from '@/components/vendors/VendorTypePicker'
 import { MissingBankNames } from '@/lib/bankGuess'
 import { useAuth } from '@/contexts/AuthContext'
-import { Plus, Pencil, Trash2, Search, Building2, Users, ShieldCheck, ShieldAlert, Wallet, Power, GitMerge, ClipboardList, Clock, UserPlus } from 'lucide-react'
+import { Plus, Pencil, Trash2, Search, Building2, Users, ShieldCheck, ShieldAlert, Wallet, Power, GitMerge, ClipboardList, Clock, UserPlus, Tags } from 'lucide-react'
 
 const PALETTE = [
   '#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444',
@@ -42,8 +43,10 @@ function vendorBrandColor(vendor: Vendor) {
   return (vendor.vendor_type && VENDOR_TYPE_COLORS[vendor.vendor_type]) || vendorColor(vendor.vendor_name)
 }
 
-type Flag = 'unverified' | 'owed' | 'no_bank' | 'no_tin' | 'wht' | 'dormant'
+type Flag = 'unverified' | 'owed' | 'no_bank' | 'no_tin' | 'wht' | 'dormant' | 'no_category' | 'receipt_unknown'
 const FLAGS: { id: Flag; label: string }[] = [
+  { id: 'no_category', label: 'No category' },
+  { id: 'receipt_unknown', label: 'Type or receipt not set' },
   { id: 'unverified', label: 'Not verified' },
   { id: 'owed', label: 'We owe them' },
   { id: 'no_bank', label: 'No bank details' },
@@ -51,7 +54,7 @@ const FLAGS: { id: Flag; label: string }[] = [
   { id: 'wht', label: 'WHT' },
   { id: 'dormant', label: 'Not used in a year' },
 ]
-type Sort = 'name' | 'paid' | 'owed' | 'recent'
+type Sort = 'name' | 'paid' | 'owed' | 'recent' | 'supplies'
 
 const ZERO: VendorMoney = { vendor_id: '', paid: 0, sent_awaiting_bank: 0, advances_open: 0, owed: 0, awaiting_approval: 0, committed: 0, credit_left: 0, expense_count: 0, po_count: 0, last_used_on: null, first_expense_on: null }
 
@@ -63,7 +66,9 @@ export default function VendorsPage() {
   const { role } = useAuth()
   const [search, setSearch] = useState('')
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('active')
-  const [type, setType] = useState('')
+  const [party, setParty] = useState<Party | ''>('')
+  const [receipt, setReceipt] = useState<Receipt | ''>('')
+  // A category name, or "g:<group code>" for a whole group, or "(none)".
   const [category, setCategory] = useState('')
   const [flags, setFlags] = useState<Set<Flag>>(new Set())
   const [sort, setSort] = useState<Sort>('recent')
@@ -78,6 +83,21 @@ export default function VendorsPage() {
   })
   const { data: moneyMap } = useVendorMoneyMap()
   const { data: types = [] } = useVendorTypes()
+  const typeOf = useMemo(() => new Map(types.map(t => [t.code, t])), [types])
+  const typeLabel = useVendorTypeLabel()
+  const cats = useVendorCategoryList()
+  // Every active account number, so a search finds a vendor by any of them.
+  const { data: extraAccounts } = useQuery({
+    queryKey: ['vendor-bank-accounts', 'all-numbers'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('vendor_bank_accounts').select('vendor_id, account_number').eq('is_active', true)
+      if (error) throw error
+      const m = new Map<string, string>()
+      for (const r of data ?? []) m.set(r.vendor_id, `${m.get(r.vendor_id) ?? ''} ${r.account_number}`)
+      return m
+    },
+  })
   const money = useCallback((id: string) => moneyMap?.get(id) ?? ZERO, [moneyMap])
 
   // Counts for the review shortcuts.
@@ -91,7 +111,15 @@ export default function VendorsPage() {
     },
   })
 
-  const categories = useMemo(() => [...new Set(data.map(v => v.category).filter(Boolean) as string[])].sort(), [data])
+  const catCount = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const v of data) if (v.category && (filterStatus === 'all' || (filterStatus === 'active') === !!v.active)) {
+      c.set(v.category, (c.get(v.category) ?? 0) + 1)
+      const g = cats.groupOf(v.category)?.code
+      if (g) c.set(`g:${g}`, (c.get(`g:${g}`) ?? 0) + 1)
+    }
+    return c
+  }, [data, cats, filterStatus])
   const yearAgo = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d }, [])
 
   // Deleting a vendor with history fails on the database's references, so
@@ -120,10 +148,18 @@ export default function VendorsPage() {
       const m = money(v.id)
       if (q && !(v.vendor_name.toLowerCase().includes(q) || (v.vendor_type ?? '').toLowerCase().includes(q)
         || (v.category ?? '').toLowerCase().includes(q) || (v.location ?? '').toLowerCase().includes(q)
-        || (v.tin ?? '').includes(q) || (v.bank_account ?? '').includes(q) || (v.phone_contact ?? '').includes(q))) return false
+        || (cats.groupOf(v.category)?.label ?? '').toLowerCase().includes(q) || (v.contact_person ?? '').toLowerCase().includes(q)
+        || (v.tin ?? '').includes(q) || (v.bank_account ?? '').includes(q) || (extraAccounts?.get(v.id) ?? '').includes(q)
+        || (v.phone_contact ?? '').includes(q))) return false
       if (filterStatus !== 'all' && (filterStatus === 'active') !== !!v.active) return false
-      if (type && (type === '(none)' ? !!v.vendor_type : v.vendor_type !== type)) return false
-      if (category && v.category !== category) return false
+      const t = v.vendor_type ? typeOf.get(v.vendor_type) : undefined
+      if (party && t?.party !== party) return false
+      if (receipt && t?.receipt !== receipt) return false
+      if (category === '(none)' ? !!v.category
+        : category.startsWith('g:') ? cats.groupOf(v.category)?.code !== category.slice(2)
+        : category && v.category !== category) return false
+      if (flags.has('no_category') && !!v.category) return false
+      if (flags.has('receipt_unknown') && !(!t || t.receipt === 'unknown')) return false
       if (flags.has('unverified') && v.verification_status !== 'pending_verification') return false
       if (flags.has('owed') && m.owed <= 0) return false
       if (flags.has('no_bank') && !!v.bank_account && !!v.bank_id) return false
@@ -137,9 +173,15 @@ export default function VendorsPage() {
       paid: (a, b) => money(b.id).paid - money(a.id).paid,
       owed: (a, b) => money(b.id).owed - money(a.id).owed,
       recent: (a, b) => (money(b.id).last_used_on ?? '').localeCompare(money(a.id).last_used_on ?? '') || a.vendor_name.localeCompare(b.vendor_name),
+      // Grouped the way the category list is: group, then category, then name.
+      supplies: (a, b) => {
+        const ga = cats.groupOf(a.category), gb = cats.groupOf(b.category)
+        return (ga?.sort_order ?? 9999) - (gb?.sort_order ?? 9999)
+          || (a.category ?? '~').localeCompare(b.category ?? '~') || a.vendor_name.localeCompare(b.vendor_name)
+      },
     }
     return rows.sort(by[sort])
-  }, [data, search, filterStatus, type, category, flags, sort, money, yearAgo])
+  }, [data, search, filterStatus, party, receipt, category, flags, sort, money, yearAgo, typeOf, cats, extraAccounts])
 
   const stats = useMemo(() => {
     const active = data.filter(v => v.active)
@@ -152,7 +194,12 @@ export default function VendorsPage() {
   }, [data, money])
 
   const columns: EntityColumn<Vendor>[] = [
-    { key: 'type', label: 'Type', render: v => v.vendor_type ? <span className="rounded-md bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">{v.vendor_type}</span> : <span className="text-xs text-amber-600">not set</span> },
+    { key: 'type', label: 'Who', render: v => v.vendor_type
+      ? <span className={`rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ${typeOf.get(v.vendor_type)?.receipt === 'unknown' ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>{typeLabel(v.vendor_type)}</span>
+      : <span className="text-xs text-amber-600">not set</span> },
+    { key: 'supplies', label: 'Supplies', render: v => v.category
+      ? <span className="text-xs whitespace-nowrap"><span className="text-slate-400">{cats.groupOf(v.category)?.label} › </span><span className="font-medium text-slate-700 dark:text-slate-200">{v.category}</span></span>
+      : <span className="text-xs text-amber-600">not set</span> },
     { key: 'checked', label: 'Bank details', render: v => v.verification_status === 'pending_verification'
       ? <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400 whitespace-nowrap"><ShieldAlert className="h-3.5 w-3.5" />Not verified</span>
       : !v.bank_account ? <span className="text-xs text-slate-400">none</span>
@@ -209,7 +256,12 @@ export default function VendorsPage() {
           <>
             {v.vendor_type && (
               <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <Building2 className="h-3 w-3" />{v.vendor_type}
+                <Building2 className="h-3 w-3" />{typeLabel(v.vendor_type)}
+              </span>
+            )}
+            {v.category && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300" title={cats.groupOf(v.category)?.label}>
+                <Tags className="h-3 w-3" />{v.category}
               </span>
             )}
             <StatusBadge status={v.active ? 'active' : 'inactive'} />
@@ -255,6 +307,9 @@ export default function VendorsPage() {
                     <GitMerge className="h-4 w-4" /> {dupCount} possible duplicate{dupCount === 1 ? '' : 's'}
                   </Link>
                 )}
+                <Link to="/vendors/review?tab=sort" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+                  <Tags className="h-4 w-4" /> Sort out categories
+                </Link>
                 <Link to="/vendors/review?tab=missing" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
                   <ClipboardList className="h-4 w-4" /> Missing details
                 </Link>
@@ -270,19 +325,35 @@ export default function VendorsPage() {
                 <input type="text" placeholder="Search name, TIN, account, phone…" value={search} onChange={e => setSearch(e.target.value)}
                   className="w-full rounded-lg border dark:border-slate-600 bg-white dark:bg-slate-800 pl-9 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand" />
               </div>
-              <select className={selCls} value={type} onChange={e => setType(e.target.value)} aria-label="Type">
-                <option value="">All types</option>
-                <option value="(none)">Type not set</option>
-                {types.map(t => <option key={t.code} value={t.code}>{t.code}</option>)}
+              <select className={selCls} value={category} onChange={e => setCategory(e.target.value)} aria-label="What they supply">
+                <option value="">Everything they supply</option>
+                <option value="(none)">No category yet</option>
+                {(['goods', 'services', 'other'] as const).map(k => (
+                  <optgroup key={k} label={GROUP_KIND_LABEL[k]}>
+                    {cats.groups.filter(g => g.kind === k).map(g => [
+                      <option key={g.code} value={`g:${g.code}`}>{g.label} — all ({catCount.get(`g:${g.code}`) ?? 0})</option>,
+                      ...cats.inGroup(g.code).filter(c => catCount.has(c.name) || category === c.name).map(c => (
+                        <option key={c.name} value={c.name}>{'   '}{c.name} ({catCount.get(c.name) ?? 0})</option>
+                      )),
+                    ])}
+                  </optgroup>
+                ))}
               </select>
-              <select className={selCls} value={category} onChange={e => setCategory(e.target.value)} aria-label="Category">
-                <option value="">All categories</option>
-                {categories.map(c => <option key={c} value={c}>{c}</option>)}
+              <select className={selCls} value={party} onChange={e => { setParty(e.target.value as Party | ''); if (e.target.value !== 'business') setReceipt('') }} aria-label="Who">
+                <option value="">Anyone</option>
+                {PARTY.filter(p => types.some(t => t.party === p.value)).map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
+              {party === 'business' && (
+                <select className={selCls} value={receipt} onChange={e => setReceipt(e.target.value as Receipt | '')} aria-label="Tax receipt">
+                  <option value="">Any receipt</option>
+                  {RECEIPT.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+              )}
               <select className={selCls} value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort">
                 <option value="recent">Recently used</option>
                 <option value="paid">Most paid</option>
                 <option value="owed">Most owed</option>
+                <option value="supplies">What they supply</option>
                 <option value="name">Name</option>
               </select>
               <div className="flex rounded-lg border dark:border-slate-600 overflow-hidden text-sm bg-white dark:bg-slate-800">
@@ -301,8 +372,8 @@ export default function VendorsPage() {
                   {f.label}
                 </button>
               ))}
-              {(flags.size > 0 || type || category || search) && (
-                <button className="text-xs text-slate-500 hover:text-brand px-1" onClick={() => { setFlags(new Set()); setType(''); setCategory(''); setSearch('') }}>Clear filters</button>
+              {(flags.size > 0 || party || receipt || category || search) && (
+                <button className="text-xs text-slate-500 hover:text-brand px-1" onClick={() => { setFlags(new Set()); setParty(''); setReceipt(''); setCategory(''); setSearch('') }}>Clear filters</button>
               )}
             </div>
           </div>

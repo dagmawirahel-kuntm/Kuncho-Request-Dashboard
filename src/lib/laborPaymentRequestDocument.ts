@@ -312,7 +312,8 @@ export function buildPayeeLines(workers: PrWorkerLine[], opts?: { isLabor?: bool
     const payee = useVendor ? w.vendorName! : w.name
     const bankAccount = useVendor ? w.vendorBankAccount : w.bankAccount
     const bankName = (useVendor ? w.vendorBankName : w.bankName) ?? null
-    const payeeKey = `${kind}:${useVendor ? w.vendorName : w.staffId}`
+    // A vendor paid into two different accounts is two transfers (588).
+    const payeeKey = `${kind}:${useVendor ? `${w.vendorName}|${(bankAccount ?? '').replace(/\D/g, '')}` : w.staffId}`
     const draftKey = `${payeeKey}|${w.expenseId}`
 
     // Overtime is inside subtotal already (see PrWorkerLine.overtimeAmount).

@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useEffect, useMemo, useState } from 'react'
 import { useCanManageVendors } from '@/lib/vendors'
 import { QuickAddVendor } from '@/components/vendors/QuickAddVendor'
+import { VendorAccountChoice } from '@/components/vendors/VendorAccountChoice'
 import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
@@ -999,6 +1000,8 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
         <Field label="Vendor *" error={showErrors ? problems.payee : undefined}>
           <SearchableSelect value={form.vendor_id ?? null} onChange={handleVendorChange} options={vendorOptions} placeholder="Search vendors…" />
           <p className="mt-1 text-[11px] text-slate-400">Not in the list? Procurement adds vendors under Supply Chain → Vendors; meanwhile use "Someone else".</p>
+          <VendorAccountChoice vendorId={form.vendor_id ?? null} value={form.vendors_bank_account ?? null}
+            onChange={n => set('vendors_bank_account', n)} />
         </Field>
       )}
       {payeeMode === 'staff' && (

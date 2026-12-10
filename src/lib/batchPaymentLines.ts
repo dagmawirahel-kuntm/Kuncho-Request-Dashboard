@@ -1,4 +1,5 @@
 import type { PrWorkerLine } from '@/lib/laborPaymentRequestDocument'
+import { vendorPayAccount } from '@/lib/vendorAccounts'
 import type { ExpenseType } from '@/types/database'
 
 // The lines of a batch Payment Request — who is paid, for what, and how much —
@@ -27,7 +28,7 @@ export type BatchExpense = {
   rollup_period_end: string | null
   projects: { project_name: string } | null
   vendor_id: string | null
-  vendors: { vendor_name: string; bank_account: string | null; bank: BankRef } | null
+  vendors: { vendor_name: string; bank_account: string | null; bank: BankRef; vendor_bank_accounts?: { account_number: string; is_active: boolean; bank: BankRef }[] | null } | null
   vendors_name: string | null
   vendors_bank_account: string | null
   paid_to_staff_id: string | null
@@ -63,7 +64,8 @@ export type BatchLine = PrWorkerLine & { expenseCode: string | null }
 export const BATCH_EXPENSE_SELECT = `id, expense_code, expense_type, item_service_description, amount_etb, wht_amount, credit_applied_etb,
   verify_wht, wht_handling_method, payment_state, payment_method, quantity, uom,
   rollup_period_start, rollup_period_end, projects(project_name),
-  vendor_id, vendors(vendor_name, bank_account, bank:accounts!vendors_bank_id_fkey(account_name)), vendors_name, vendors_bank_account,
+  vendor_id, vendors(vendor_name, bank_account, bank:accounts!vendors_bank_id_fkey(account_name),
+    vendor_bank_accounts(account_number, is_active, bank:accounts!vendor_bank_accounts_bank_id_fkey(account_name))), vendors_name, vendors_bank_account,
   paid_to_staff_id, paid_to:staff!expenses_paid_to_staff_id_fkey(employee_name, bank_account, bank:accounts!staff_bank_id_fkey(account_name)),
   account_id, accounts!expenses_account_id_fkey(account_name),
   finance_approved_by, finance_approved_at,
@@ -102,6 +104,9 @@ export function buildBatchLines(expenses: BatchExpense[], workers: BatchWorkerRo
 
   const out: BatchLine[] = []
   for (const e of expenses) {
+    // The vendor account this bill is paid into: the one picked on the bill
+    // if it's on file, else the vendor's main account (588).
+    const pay = vendorPayAccount(e.vendors, e.vendors_bank_account)
     const wht = Number(e.wht_amount ?? 0)
     const credit = Number(e.credit_applied_etb ?? 0)
     const rows = byExpense.get(e.id) ?? []
@@ -126,8 +131,8 @@ export function buildBatchLines(expenses: BatchExpense[], workers: BatchWorkerRo
         overtimeHours: w.overtime_hours, overtimeAmount: w.overtime_amount,
         gangSize: w.gang_size, gangMemberNames: w.gang_member_names,
         vendorName: e.vendors?.vendor_name ?? null,
-        vendorBankAccount: e.vendors?.bank_account ?? null,
-        vendorBankName: e.vendors?.bank?.account_name ?? null,
+        vendorBankAccount: e.vendors ? pay.number : null,
+        vendorBankName: e.vendors ? pay.bank : null,
         whtAmount: whtParts[i] || null,
         // An advance deducted on the PM's request is money the worker already
         // has: the bank sends the rest, like an applied credit.
@@ -141,7 +146,6 @@ export function buildBatchLines(expenses: BatchExpense[], workers: BatchWorkerRo
     // are keyed by vendor, so several certificates to one subcontractor
     // collapse into a single transfer in the schedule.
     const vendorName = e.vendors?.vendor_name ?? e.vendors_name ?? null
-    const vendorAcct = e.vendors?.bank_account ?? e.vendors_bank_account ?? null
     out.push({
       id: e.id, expenseId: e.id, expenseCode: e.expense_code,
       staffId: e.paid_to_staff_id ?? e.id,
@@ -152,10 +156,9 @@ export function buildBatchLines(expenses: BatchExpense[], workers: BatchWorkerRo
       units: e.quantity, unitLabel: e.uom ?? 'pcs',
       rate: null, subtotal: e.amount_etb,
       overtimeHours: null, overtimeAmount: null, gangSize: null, gangMemberNames: null,
-      vendorName, vendorBankAccount: vendorName ? vendorAcct : null,
-      // Only when the account shown is the vendor record's own — a free-text
-      // vendors_bank_account typed on the expense has no bank on file.
-      vendorBankName: vendorName && e.vendors?.bank_account ? (e.vendors?.bank?.account_name ?? null) : null,
+      vendorName, vendorBankAccount: vendorName ? pay.number : null,
+      // A free-text account typed on a bill with no vendor record has no bank on file.
+      vendorBankName: vendorName ? pay.bank : null,
       whtAmount: wht || null,
       creditApplied: credit || null,
     })
