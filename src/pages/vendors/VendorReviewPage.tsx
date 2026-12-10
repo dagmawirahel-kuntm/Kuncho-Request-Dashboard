@@ -11,24 +11,31 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { RecordTabs, Pill, Stat, type TabDef } from '@/components/record/Record'
 import type { Vendor } from '@/types/database'
 import {
-  useVerificationQueue, useVendorMoneyMap, canVerifyVendor, MATCH_REASON, type VerificationRow, type VendorMoney,
+  useVerificationQueue, useVendorMoneyMap, canVerifyVendor, useAccountChecks, useVendorCategoryList, useVendorTypes, VENDOR_DETAIL_KEYS,
+  MATCH_REASON, type VerificationRow, type VendorMoney, type AccountCheckRow,
 } from '@/lib/vendors'
-import { ShieldAlert, ShieldCheck, GitMerge, ClipboardList, Loader2, CheckCircle2, Link2, AlertTriangle, History } from 'lucide-react'
+import { CategoryPicker } from '@/components/vendors/CategoryPicker'
+import { VendorTypePicker, useVendorTypeLabel } from '@/components/vendors/VendorTypePicker'
+import { ShieldAlert, ShieldCheck, GitMerge, ClipboardList, Loader2, CheckCircle2, Link2, AlertTriangle, History, Tags, Check, Landmark } from 'lucide-react'
 
 // Where finance and procurement keep the vendor list honest: bank details
 // waiting to be checked, vendors that are one business under two records,
-// and records missing what a payment or a tax receipt needs.
+// vendors not yet filed by what they supply or who they are, and records
+// missing what a payment or a tax receipt needs.
 
-const REVIEW_TABS = ['verify', 'duplicates', 'missing'] as const
+const REVIEW_TABS = ['verify', 'duplicates', 'sort', 'missing'] as const
 type ReviewTab = typeof REVIEW_TABS[number]
 
 export default function VendorReviewPage() {
   const [tab, setTab] = useTabParam<ReviewTab>(REVIEW_TABS, 'verify')
   const { data: queue = [] } = useVerificationQueue()
   const { data: pairs = [] } = useDuplicatePairs()
+  const { data: accountChecks = [] } = useAccountChecks()
+  const { data: suggestions = [] } = useCategorySuggestions()
   const tabs: TabDef<ReviewTab>[] = [
-    { id: 'verify', label: 'Verify bank details', icon: ShieldAlert, count: queue.length },
+    { id: 'verify', label: 'Verify bank details', icon: ShieldAlert, count: queue.length + accountChecks.length },
     { id: 'duplicates', label: 'Duplicates', icon: GitMerge, count: pairs.length },
+    { id: 'sort', label: 'Sort out', icon: Tags, count: suggestions.length || null },
     { id: 'missing', label: 'Missing details', icon: ClipboardList },
   ]
   return (
@@ -36,18 +43,84 @@ export default function VendorReviewPage() {
       <div>
         <Link to="/vendors" className="text-sm text-slate-500 hover:text-brand">← Vendors</Link>
         <h1 className="mt-1 text-xl font-bold text-slate-800 dark:text-slate-100">Vendor review</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Check bank details, merge duplicates and fill in what's missing.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Check bank details, merge duplicates, file vendors by what they supply and fill in what's missing.</p>
       </div>
       <div className="border-b dark:border-slate-700"><RecordTabs tabs={tabs} active={tab} onChange={setTab} /></div>
-      {tab === 'verify' && <VerifyTab queue={queue} />}
+      {tab === 'verify' && <VerifyTab queue={queue} accounts={accountChecks} />}
       {tab === 'duplicates' && <DuplicatesTab />}
+      {tab === 'sort' && <SortOutTab />}
       {tab === 'missing' && <MissingTab />}
     </div>
   )
 }
 
 // ── Verify ─────────────────────────────────────────────────────────────────
-function VerifyTab({ queue }: { queue: VerificationRow[] }) {
+function VerifyTab({ queue, accounts }: { queue: VerificationRow[]; accounts: AccountCheckRow[] }) {
+  if (queue.length === 0 && accounts.length === 0) {
+    return <Empty text="Every vendor's TIN and bank details have been checked." />
+  }
+  return (
+    <div className="space-y-6">
+      {queue.length > 0 && <VendorQueue queue={queue} />}
+      {accounts.length > 0 && <ExtraAccountChecks rows={accounts} />}
+    </div>
+  )
+}
+
+// Extra (non-main) accounts added to a vendor, checked one by one (588).
+function ExtraAccountChecks({ rows }: { rows: AccountCheckRow[] }) {
+  const { role, profile } = useAuth()
+  const { toast } = useToast()
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState<string | null>(null)
+  const canCheck = (r: AccountCheckRow) => r.entered_by
+    ? canVerifyVendor(role, profile?.id, r.entered_by, r.entered_by_role)
+    : ['finance', 'procurement_officer', 'admin'].includes(role ?? '')
+
+  async function check(r: AccountCheckRow) {
+    setBusy(r.id)
+    const { error } = await supabase.rpc('verify_vendor_bank_account', { p_id: r.id })
+    setBusy(null)
+    if (error) { toast(error.message, 'error'); return }
+    toast(`${r.vendor_name}: account ${r.account_number} checked`, 'success')
+    for (const k of VENDOR_DETAIL_KEYS) qc.invalidateQueries({ queryKey: [k] })
+  }
+
+  return (
+    <section className="space-y-2">
+      <div>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100"><Landmark className="h-4 w-4" /> Extra accounts to check ({rows.length})</h2>
+        <p className="text-xs text-slate-500">Accounts added to a vendor besides its main one. Those found on past payments were entered by no one, so anyone in finance or procurement can confirm them.</p>
+      </div>
+      <div className="rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800 divide-y dark:divide-slate-700">
+        {rows.map(r => (
+          <div key={r.id} className="flex flex-col sm:flex-row sm:items-center gap-2 px-4 py-2.5">
+            <div className="min-w-0 flex-1">
+              <Link to={`/vendors/${r.vendor_id}#accounts`} className="font-medium text-slate-800 dark:text-slate-100 hover:text-brand">{r.vendor_name}</Link>
+              <p className="font-mono text-sm text-slate-700 dark:text-slate-200">{r.account_number}
+                <span className="ml-2 font-sans text-xs text-slate-500">{r.bank_name ?? 'bank not set'}{r.label ? ` · ${r.label}` : ''}</span>
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {r.entered_by_name ? `Added by ${r.entered_by_name}` : 'Found on past payments'}{r.entered_at ? ` · ${formatDate(r.entered_at)}` : ''}
+                {Number(r.times_paid) > 0 && ` · paid into ${r.times_paid} time${Number(r.times_paid) > 1 ? 's' : ''}`}
+              </p>
+            </div>
+            {canCheck(r) ? (
+              <button onClick={() => check(r)} disabled={busy === r.id}
+                className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60">
+                {busy === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Checked
+              </button>
+            ) : (
+              <span className="text-xs text-slate-400">{profile?.id === r.entered_by ? 'You added this: someone else checks it.' : 'Needs the other department.'}</span>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function VendorQueue({ queue }: { queue: VerificationRow[] }) {
   const { role, profile } = useAuth()
   const { toast } = useToast()
   const qc = useQueryClient()
@@ -68,9 +141,6 @@ function VerifyTab({ queue }: { queue: VerificationRow[] }) {
     for (const k of ['vendor-verification-queue', 'unverified-vendor-ids', 'vendors', 'vendor']) qc.invalidateQueries({ queryKey: [k] })
   }
 
-  if (rows.length === 0) {
-    return <Empty text="Every vendor's TIN and bank details have been checked." />
-  }
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -357,6 +427,165 @@ function DuplicateGroup({ ids, pairs, byId, moneyMap, focus }: {
 }
 
 // ── Missing details ────────────────────────────────────────────────────────
+// ── Sort out: file vendors by what they supply and who they are ────────────
+interface Suggestion { vendor_id: string; suggested: string; group_code: string; source: 'items' | 'ledger' | 'name'; detail: string }
+
+function useCategorySuggestions() {
+  return useQuery({
+    queryKey: ['vendor-category-suggestions'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_vendor_category_suggestions').select('*')
+      if (error) throw error
+      return (data ?? []) as Suggestion[]
+    },
+  })
+}
+
+const SOURCE_TONE: Record<Suggestion['source'], 'green' | 'blue' | 'slate'> = { items: 'green', ledger: 'blue', name: 'slate' }
+
+function SortOutTab() {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const { data: vendors = [], isLoading } = useAllVendors()
+  const { data: suggestions = [] } = useCategorySuggestions()
+  const { data: moneyMap } = useVendorMoneyMap()
+  const { data: types = [] } = useVendorTypes()
+  const cats = useVendorCategoryList()
+  const typeLabel = useVendorTypeLabel()
+  const [usedOnly, setUsedOnly] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [picked, setPicked] = useState<Record<string, string | null>>({})
+
+  const used = (id: string) => { const m = moneyMap?.get(id); return !!m && (m.paid > 0 || m.owed > 0 || m.expense_count + m.po_count > 0) }
+  const byId = useMemo(() => new Map(vendors.map(v => [v.id, v])), [vendors])
+  const typeOf = useMemo(() => new Map(types.map(t => [t.code, t])), [types])
+  const sugg = suggestions.filter(s => byId.get(s.vendor_id)?.active !== false && (!usedOnly || used(s.vendor_id)))
+  const suggested = new Set(suggestions.map(s => s.vendor_id))
+  const blank = vendors.filter(v => v.active && !v.category && !suggested.has(v.id) && (!usedOnly || used(v.id)))
+    .sort((a, b) => (moneyMap?.get(b.id)?.paid ?? 0) - (moneyMap?.get(a.id)?.paid ?? 0))
+  const untyped = vendors.filter(v => v.active && (!v.vendor_type || typeOf.get(v.vendor_type)?.receipt === 'unknown') && (!usedOnly || used(v.id)))
+    .sort((a, b) => (moneyMap?.get(b.id)?.paid ?? 0) - (moneyMap?.get(a.id)?.paid ?? 0))
+
+  async function file(items: { id: string; category: string | null }[], label: string) {
+    if (items.length === 0) return
+    setBusy(true)
+    const { error } = await supabase.rpc('set_vendor_categories', { p_items: items })
+    setBusy(false)
+    if (error) { toast(error.message, 'error'); return }
+    toast(label, 'success')
+    for (const k of VENDOR_DETAIL_KEYS) qc.invalidateQueries({ queryKey: [k] })
+  }
+  async function setType(id: string, code: string | null) {
+    const { error } = await supabase.from('vendors').update({ vendor_type: code }).eq('id', id)
+    if (error) { toast(error.message, 'error'); return }
+    for (const k of VENDOR_DETAIL_KEYS) qc.invalidateQueries({ queryKey: [k] })
+  }
+
+  if (isLoading) return <p className="py-10 text-center text-sm text-slate-400">Loading…</p>
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="flex-1 min-w-[240px] text-xs text-slate-500 dark:text-slate-400">
+          Filed vendors can be found by what they supply (Vendors → “Everything they supply”) and grouped the same way purchased items are.
+          Each vendor's old category is shown as “was”.
+        </p>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer">
+          <input type="checkbox" checked={usedOnly} onChange={e => setUsedOnly(e.target.checked)} /> Only vendors we've used
+        </label>
+      </div>
+
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Suggested categories ({sugg.length})</h2>
+            <p className="text-xs text-slate-500">From what we've bought from them, how their bills were coded, or their name. Green and blue come from our own records.</p>
+          </div>
+          {sugg.length > 0 && (
+            <button disabled={busy} onClick={() => file(sugg.map(s => ({ id: s.vendor_id, category: picked[s.vendor_id] ?? s.suggested })), `${sugg.length} vendors filed`)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Accept all {sugg.length}
+            </button>
+          )}
+        </div>
+        {sugg.length === 0 ? <Empty text="No suggestions waiting." /> : (
+          <div className="rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800 divide-y dark:divide-slate-700">
+            {sugg.map(s => {
+              const v = byId.get(s.vendor_id)
+              if (!v) return null
+              const choice = picked[s.vendor_id] ?? s.suggested
+              return (
+                <div key={s.vendor_id} className="flex flex-col lg:flex-row lg:items-center gap-2 px-4 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <Link to={`/vendors/${v.id}`} className="font-medium text-slate-800 dark:text-slate-100 hover:text-brand">{v.vendor_name}</Link>
+                    <p className="text-[11px] text-slate-400">
+                      {v.category ? `now: ${v.category}` : v.category_legacy ? `was: ${v.category_legacy}` : 'no category'}
+                      {moneyMap?.get(v.id)?.paid ? ` · paid ${formatCurrency(moneyMap.get(v.id)!.paid)}` : ''}
+                    </p>
+                  </div>
+                  <Pill tone={SOURCE_TONE[s.source]}>{s.detail}</Pill>
+                  <CategoryPicker className="w-full lg:w-64" value={choice} onChange={c => setPicked(p => ({ ...p, [s.vendor_id]: c }))} />
+                  <button disabled={busy || !choice} onClick={() => file([{ id: v.id, category: choice }], `${v.vendor_name}: ${choice}`)}
+                    className="inline-flex items-center justify-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-200">
+                    <Check className="h-3.5 w-3.5" /> Accept
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">No category, no suggestion ({blank.length})</h2>
+          <p className="text-xs text-slate-500">Most paid first. Pick what they supply; it saves straight away.</p>
+        </div>
+        {blank.length === 0 ? <Empty text="Every vendor here has a category." /> : (
+          <div className="rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800 divide-y dark:divide-slate-700">
+            {blank.slice(0, 60).map(v => (
+              <div key={v.id} className="flex flex-col sm:flex-row sm:items-center gap-2 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <Link to={`/vendors/${v.id}`} className="font-medium text-slate-800 dark:text-slate-100 hover:text-brand">{v.vendor_name}</Link>
+                  <p className="text-[11px] text-slate-400">
+                    {[v.category_legacy && `was: ${v.category_legacy}`, typeLabel(v.vendor_type),
+                      moneyMap?.get(v.id)?.paid ? `paid ${formatCurrency(moneyMap.get(v.id)!.paid)}` : 'never paid'].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+                <CategoryPicker className="w-full sm:w-72" value={null} onChange={c => c && file([{ id: v.id, category: c }], `${v.vendor_name}: ${c}`)} />
+              </div>
+            ))}
+            {blank.length > 60 && <p className="px-4 py-2 text-xs text-slate-400">and {blank.length - 60} more: they show here as these are filed.</p>}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Who are they? ({untyped.length})</h2>
+          <p className="text-xs text-slate-500">No type, or a business whose tax receipt hasn't been checked. The receipt decides whether VAT can be claimed on what we buy from them.</p>
+        </div>
+        {untyped.length === 0 ? <Empty text="Every vendor here has a type and receipt." /> : (
+          <div className="rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800 divide-y dark:divide-slate-700">
+            {untyped.slice(0, 60).map(v => (
+              <div key={v.id} className="flex flex-col lg:flex-row lg:items-start gap-2 px-4 py-2.5">
+                <div className="min-w-0 lg:w-64">
+                  <Link to={`/vendors/${v.id}`} className="font-medium text-slate-800 dark:text-slate-100 hover:text-brand">{v.vendor_name}</Link>
+                  <p className="text-[11px] text-slate-400">
+                    {[v.category && `${cats.groupOf(v.category)?.label ?? ''} › ${v.category}`, v.tin ? `TIN ${v.tin}` : 'no TIN',
+                      moneyMap?.get(v.id)?.paid ? `paid ${formatCurrency(moneyMap.get(v.id)!.paid)}` : null].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+                <div className="flex-1"><VendorTypePicker compact value={v.vendor_type} onChange={c => setType(v.id, c)} /></div>
+              </div>
+            ))}
+            {untyped.length > 60 && <p className="px-4 py-2 text-xs text-slate-400">and {untyped.length - 60} more.</p>}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
 interface MissingRow { id: string; vendor_name: string; vendor_type: string | null; verification_status: string; missing: string[]; paid: number; owed: number; last_used_on: string | null }
 interface UnlinkedRow { bundle_id: string; bundle_code: string | null; status: string; vendor_name: string; total_value: number | null; created_at: string; suggested_vendor_id: string | null; suggested_vendor_name: string | null; suggested_score: number | null }
 

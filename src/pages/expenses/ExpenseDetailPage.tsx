@@ -1,4 +1,5 @@
 import { UnverifiedVendorFlag } from '@/components/vendors/UnverifiedVendorFlag'
+import { vendorPayAccount } from '@/lib/vendorAccounts'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useState, useMemo } from 'react'
@@ -37,7 +38,8 @@ import { OpenAdvancesWarning } from '@/components/purchasing/OpenAdvancesWarning
 const TYPE_THEME = EXPENSE_TYPE_THEME
 
 type ExpenseWithJoins = Expense & {
-  vendors: { vendor_name: string; bank_account: string | null; location: string | null; bank: { account_name: string } | null } | null
+  vendors: { vendor_name: string; bank_account: string | null; location: string | null; bank: { account_name: string } | null
+    vendor_bank_accounts?: { account_number: string; is_active: boolean; bank: { account_name: string } | null }[] | null } | null
   projects: { project_name: string } | null
   accounts: { account_name: string } | null
   categories: { category_name: string } | null
@@ -98,7 +100,8 @@ export default function ExpenseDetailPage() {
         .from('expenses')
         .select(`
           *,
-          vendors:vendor_id ( vendor_name, bank_account, location, bank:bank_id ( account_name ) ),
+          vendors:vendor_id ( vendor_name, bank_account, location, bank:bank_id ( account_name ),
+            vendor_bank_accounts ( account_number, is_active, bank:bank_id ( account_name ) ) ),
           projects:project_id ( project_name ),
           accounts:account_id ( account_name ),
           categories:category_id ( category_name ),
@@ -384,14 +387,16 @@ export default function ExpenseDetailPage() {
     // with an empty bank account onto a document the bank is meant to act on.
     const vendorPayee = (expense.vendors?.vendor_name ?? expense.vendors_name)
       ?? paidToStaffName ?? 'Vendor'
-    const vendorAccount = expense.vendors?.bank_account ?? expense.vendors_bank_account
-      ?? paidToStaffAccount ?? null
+    // The vendor account this bill is paid into: the one picked on the bill
+    // if it's on file, else the vendor's main account (588).
+    const pay = vendorPayAccount(expense.vendors, expense.vendors_bank_account)
+    const vendorAccount = pay.number ?? paidToStaffAccount ?? null
     // The bank holding whichever account is shown. An account typed as free
     // text on the expense has no bank on file, so it gets none rather than
     // borrowing the vendor record's.
-    const payeeBank = expense.vendors?.bank_account
-      ? (expense.vendors.bank?.account_name ?? null)
-      : (!expense.vendors_bank_account && paidToStaffAccount ? paidToStaffBank : null)
+    const payeeBank = pay.number
+      ? pay.bank
+      : (paidToStaffAccount ? paidToStaffBank : null)
     const blankLine = {
       expenseId: expense.id, staffId: expense.id, name: vendorPayee, bankAccount: vendorAccount, bankName: payeeBank,
       overtimeHours: null, overtimeAmount: null, gangSize: null, gangMemberNames: null,
@@ -588,8 +593,8 @@ export default function ExpenseDetailPage() {
             gangSize: w.gang_size,
             gangMemberNames: w.gang_member_names,
             vendorName: expense.vendors?.vendor_name ?? expense.vendors_name ?? null,
-            vendorBankAccount: expense.vendors?.bank_account ?? expense.vendors_bank_account ?? null,
-            vendorBankName: expense.vendors?.bank_account ? (expense.vendors.bank?.account_name ?? null) : null,
+            vendorBankAccount: pay.number,
+            vendorBankName: pay.bank,
           }))
         // A purchase order bills real items, so each one is its own line.
         // They share a payee, so the disbursement schedule still resolves to
@@ -699,7 +704,7 @@ export default function ExpenseDetailPage() {
 
   const projectName = expense.projects?.project_name ?? expense.project_name ?? (expense.is_overhead ? 'Company overhead' : null)
   const vendorName  = expense.vendors?.vendor_name ?? expense.vendors_name
-  const vendorBank  = expense.vendors?.bank_account ?? expense.vendors_bank_account
+  const vendorBank  = vendorPayAccount(expense.vendors, expense.vendors_bank_account).number
 
   const approvalSteps: { label: string; done: boolean; date: string | null; by: string | null }[] = [
     {

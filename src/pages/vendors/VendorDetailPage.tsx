@@ -7,10 +7,11 @@ import type { Vendor, Expense, SourcingBundle, CpoBond, VendorAttachment, Vendor
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { PrivateDocLink } from '@/components/shared/PrivateDocLink'
-import { useAccounts } from '@/hooks/useLookups'
 import { useTabParam } from '@/lib/useTabParam'
 import { RecordHeader, RecordTabs, RecordLayout, Panel, FactList, Stat, Pill, type TabDef, type RecordAction } from '@/components/record/Record'
-import { useVendorMoney, useCanManageVendors, canVerifyVendor, CHANGE_LABEL, type VendorChange } from '@/lib/vendors'
+import { useVendorMoney, useCanManageVendors, canVerifyVendor, useVendorCategoryList, CHANGE_LABEL, type VendorChange } from '@/lib/vendors'
+import { VendorAccountsPanel, VendorContactsPanel } from '@/components/vendors/VendorAccountsPanel'
+import { useVendorTypeLabel } from '@/components/vendors/VendorTypePicker'
 import type { MaterialSection, VendorItem } from '@/lib/vendorMaterials'
 import { ItemsBySection, SimilarVendors, SuppliesStrip } from '@/components/vendors/VendorMaterials'
 import {
@@ -84,11 +85,9 @@ export default function VendorDetailPage() {
     },
     enabled: !!id,
   })
-  // Resolved from the shared accounts list rather than a join, so this
-  // page's ['vendor', id] cache stays the same shape as the edit form's.
-  const { data: accountsList = [] } = useAccounts()
-  const bankName = (accountsList as { id: string; account_name: string }[]).find(a => a.id === vendor?.bank_id)?.account_name ?? null
   const { data: money } = useVendorMoney(id)
+  const typeLabel = useVendorTypeLabel()
+  const catList = useVendorCategoryList()
 
   const { data: expenses = [] } = useQuery<ExpenseRow[]>({
     queryKey: ['vendor-expenses', id],
@@ -267,7 +266,7 @@ export default function VendorDetailPage() {
       <RecordHeader
         back={{ to: '/vendors', label: 'Vendors' }}
         title={vendor.vendor_name}
-        subtitle={[vendor.vendor_type, vendor.category, vendor.location].filter(Boolean).join(' · ') || undefined}
+        subtitle={[typeLabel(vendor.vendor_type), vendor.category ? `${catList.groupOf(vendor.category)?.label ?? ''} › ${vendor.category}`.replace(/^ › /, '') : null, vendor.location].filter(Boolean).join(' · ') || undefined}
         pills={<>
           {vendor.active ? <Pill tone="green">Active</Pill> : <Pill>Inactive</Pill>}
           {pending ? <Pill tone="red" icon={ShieldAlert}>Bank details not verified</Pill> : <Pill tone="green" icon={ShieldCheck}>Verified</Pill>}
@@ -368,29 +367,25 @@ export default function VendorDetailPage() {
             <Panel title="Tax and bank" icon={ShieldCheck}>
               <FactList facts={[
                 { label: 'TIN', value: vendor.tin ?? '—', tone: vendor.tin ? undefined : 'amber' },
-                { label: 'Bank', value: bankName ?? '—', tone: bankName ? undefined : 'amber' },
-                { label: 'Account', value: vendor.bank_account ?? '—', tone: vendor.bank_account ? undefined : 'amber' },
                 { label: 'Checked', value: pending ? 'Not yet' : (verifiedBy?.full_name ?? 'Yes'), hint: !pending && vendor.verified_at ? formatDate(vendor.verified_at) : undefined, tone: pending ? 'red' : 'green' },
                 { label: 'WHT', value: vendor.wth_eligible ? 'Withheld' : 'Not withheld' },
                 ...(vendor.requires_payment_confirmation ? [{ label: 'Release', value: 'Only against proof of payment' }] : []),
                 ...(vendor.payment_terms ? [{ label: 'Terms', value: vendor.payment_terms }] : []),
               ]} />
             </Panel>
-            <Panel title="Contact">
-              {vendor.contact_person || vendor.phone_contact || vendor.email || vendor.address || vendor.website || vendor.location || vendor.usual_place ? (
+            <VendorAccountsPanel vendorId={id!} vendorName={vendor.vendor_name} />
+            <VendorContactsPanel vendorId={id!} extra={
+              vendor.phone_contact || vendor.email || vendor.address || vendor.website || vendor.location || vendor.usual_place ? (
                 <FactList facts={[
-                  ...(vendor.contact_person ? [{ label: 'Person', value: vendor.contact_person }] : []),
-                  ...(vendor.phone_contact ? [{ label: 'Phone', value: <a href={`tel:${vendor.phone_contact}`} className="text-brand hover:underline inline-flex items-center gap-1"><Phone className="h-3 w-3" />{vendor.phone_contact}</a> }] : []),
+                  ...(vendor.phone_contact ? [{ label: 'Business phone', value: <a href={`tel:${vendor.phone_contact}`} className="text-brand hover:underline inline-flex items-center gap-1"><Phone className="h-3 w-3" />{vendor.phone_contact}</a> }] : []),
                   ...(vendor.email ? [{ label: 'Email', value: <a href={`mailto:${vendor.email}`} className="text-brand hover:underline inline-flex items-center gap-1"><Mail className="h-3 w-3" />{vendor.email}</a> }] : []),
                   ...(vendor.usual_place ? [{ label: 'Usually at', value: vendor.usual_place.location_name, hint: vendor.location_source ?? undefined }] : []),
                   ...(vendor.location ? [{ label: 'Location', value: vendor.location }] : []),
                   ...(vendor.address ? [{ label: 'Address', value: vendor.address }] : []),
                   ...(vendor.website ? [{ label: 'Website', value: <a href={vendor.website} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline inline-flex items-center gap-1"><Globe className="h-3 w-3" />Open <ExternalLink className="h-3 w-3" /></a> }] : []),
                 ]} />
-              ) : (
-                <p className="text-sm text-slate-400">No contact details{canManage && <> — <Link to={`/vendors/${id}/edit`} className="text-brand hover:underline">add them</Link></>}.</p>
-              )}
-            </Panel>
+              ) : undefined
+            } />
             {items.length > 0 && <SimilarVendors vendorId={id!} limit={3} onMore={() => setTab('items')} />}
             {vendor.notes && (
               <Panel title="Notes"><p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{vendor.notes}</p></Panel>

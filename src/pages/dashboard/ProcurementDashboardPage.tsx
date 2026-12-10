@@ -6,6 +6,8 @@ import { formatCurrency, buildMonthlyTrend } from '@/lib/utils'
 import { KpiCard } from '@/components/shared/KpiCard'
 import { BreakdownBarList } from '@/components/shared/BreakdownBarList'
 import { TrendLineChart } from '@/components/shared/TrendLineChart'
+import { useVendorCategoryList } from '@/lib/vendors'
+import { useVendorTypeLabel } from '@/components/vendors/VendorTypePicker'
 
 interface VendorRow { vendor_type: string | null; category: string | null; active: boolean; wth_eligible: boolean }
 interface ReceiptRow { net_facilitation_cost: number | null; trxn_date: string | null }
@@ -27,21 +29,24 @@ export default function ProcurementDashboardPage() {
     },
   })
 
-  const vendors = data?.vendors ?? []
-  const activeVendors = vendors.filter(v => v.active).length
+  const cats = useVendorCategoryList()
+  const typeLabel = useVendorTypeLabel()
+  const vendors = (data?.vendors ?? []).filter(v => v.active)
+  const activeVendors = vendors.length
+  const allVendors = data?.vendors.length ?? 0
   const whtVendors = vendors.filter(v => v.wth_eligible).length
   const receipts = data?.receipts ?? []
   const totalFacilitationCost = receipts.reduce((sum, r) => sum + (r.net_facilitation_cost ?? 0), 0)
 
   const typeCounts = new Map<string, number>()
   for (const v of vendors) {
-    const key = v.vendor_type ?? 'Unspecified'
+    const key = typeLabel(v.vendor_type) ?? 'Not set'
     typeCounts.set(key, (typeCounts.get(key) ?? 0) + 1)
   }
 
   const categoryCounts = new Map<string, number>()
   for (const v of vendors) {
-    const key = v.category ?? 'Uncategorized'
+    const key = cats.groupOf(v.category)?.label ?? 'Not filed yet'
     categoryCounts.set(key, (categoryCounts.get(key) ?? 0) + 1)
   }
 
@@ -55,15 +60,15 @@ export default function ProcurementDashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Active Vendors" value={activeVendors} sub={`${vendors.length} total`} icon={Building2} color="bg-blue-50 text-blue-500" to="/vendors" />
+        <KpiCard label="Active Vendors" value={activeVendors} sub={`${allVendors} total`} icon={Building2} color="bg-blue-50 text-blue-500" to="/vendors" />
         <KpiCard label="WHT Eligible" value={whtVendors} sub="vendors" icon={ShieldCheck} color="bg-emerald-50 text-emerald-500" to="/vendors" />
         <KpiCard label="General Ledgers" value={data?.categoryCount ?? '—'} sub="defined" icon={Tag} color="bg-purple-50 text-purple-500" to="/general-ledger" />
         <KpiCard label="Facilitation Cost" value={formatCurrency(totalFacilitationCost)} sub="net cost across receipts" icon={FileText} color="bg-orange-50 text-orange-500" to="/vendor-receipts" />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <BreakdownBarList title="Vendors by Type" items={[...typeCounts.entries()].map(([label, value]) => ({ label, value }))} />
-        <BreakdownBarList title="Vendors by Category" items={[...categoryCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, value]) => ({ label, value }))} />
+        <BreakdownBarList title="Active vendors by who they are" items={[...typeCounts.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }))} />
+        <BreakdownBarList title="Active vendors by what they supply" items={[...categoryCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([label, value]) => ({ label, value }))} />
       </div>
 
       <TrendLineChart title="Vendor Receipt Facilitation Cost — Last 6 Months" data={trend} formatValue={formatCurrency} />

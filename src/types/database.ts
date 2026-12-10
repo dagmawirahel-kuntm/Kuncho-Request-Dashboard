@@ -347,7 +347,10 @@ export interface Vendor {
   bank_id: string | null
   phone_contact: string | null
   email: string | null
+  /** What they supply: a name from vendor_categories, grouped by vendor_category_groups (migration 587). */
   category: string | null
+  /** The free-text category this vendor had before 587. */
+  category_legacy?: string | null
   wth_eligible: boolean
   /** Vendor releases goods only against proof of payment — bank payments should carry a certificate. */
   requires_payment_confirmation: boolean
@@ -358,6 +361,7 @@ export interface Vendor {
   location_source?: string | null
   usual_place?: { id: string; location_name: string } | null
   address: string | null
+  /** The main contact's name, kept in step with vendor_contacts (migration 588). */
   contact_person: string | null
   payment_terms: string | null
   website: string | null

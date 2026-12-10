@@ -7,7 +7,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { useAccounts } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { BankGuessHint } from '@/lib/bankGuess'
-import { useVendorTypes, useVendorMatches, MATCH_REASON } from '@/lib/vendors'
+import { useVendorTypes, useVendorMatches, MATCH_REASON, PARTY, RECEIPT_LABEL, VENDOR_DETAIL_KEYS } from '@/lib/vendors'
 import { AlertTriangle, ExternalLink, Plus } from 'lucide-react'
 
 // A vendor added from a typed-in name (562), on the spot: the same record and
@@ -59,9 +59,7 @@ export function QuickAddVendor({ initialName, initialAccount, defaultType, onAdd
     } as any]).select('id, vendor_name').single()
     if (error) { setBusy(false); toast(error.message, 'error'); return }
     dropRecordCache(qc, 'vendor')
-    for (const k of ['vendors', 'vendors-lookup', 'vendor-money', 'unverified-vendor-ids', 'vendor-verification-queue', 'vendor-categories', 'vendor-missing-details']) {
-      qc.invalidateQueries({ queryKey: [k] })
-    }
+    for (const k of VENDOR_DETAIL_KEYS) qc.invalidateQueries({ queryKey: [k] })
     await onAdded(data as AddedVendor)
     setBusy(false)
   }
@@ -75,7 +73,16 @@ export function QuickAddVendor({ initialName, initialAccount, defaultType, onAdd
         <label className="text-[11px] text-slate-500">Type
           <select value={type} onChange={e => setType(e.target.value)} className={input}>
             <option value="">Pick a type…</option>
-            {types.map(t => <option key={t.code} value={t.code} title={t.hint}>{t.code}</option>)}
+            {PARTY.filter(p => types.some(t => t.party === p.value)).map(p => (
+              <optgroup key={p.value} label={p.label}>
+                {types.filter(t => t.party === p.value).map(t => (
+                  <option key={t.code} value={t.code} title={t.hint}>
+                    {t.party === 'business' && t.receipt ? `Business: ${RECEIPT_LABEL[t.receipt]}` : p.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {types.filter(t => !t.party).map(t => <option key={t.code} value={t.code} title={t.hint}>{t.code}</option>)}
           </select>
         </label>
         <label className="text-[11px] text-slate-500">Bank account number

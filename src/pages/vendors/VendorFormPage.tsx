@@ -9,7 +9,9 @@ import { BankGuessHint } from '@/lib/bankGuess'
 import { useAccounts } from '@/hooks/useLookups'
 import type { Vendor, VendorInsert } from '@/types/database'
 import { useToast } from '@/contexts/ToastContext'
-import { useVendorTypes, useVendorCategories, useVendorMatches, MATCH_REASON } from '@/lib/vendors'
+import { useVendorMatches, useVendorBankAccounts, useVendorContacts, MATCH_REASON, VENDOR_DETAIL_KEYS } from '@/lib/vendors'
+import { VendorTypePicker } from '@/components/vendors/VendorTypePicker'
+import { CategoryPicker } from '@/components/vendors/CategoryPicker'
 import { AlertTriangle, ShieldAlert, ExternalLink } from 'lucide-react'
 
 const inputCls = 'w-full rounded-md border dark:border-slate-600 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-800 dark:text-slate-100'
@@ -86,9 +88,11 @@ function VendorFormPageBody({ id, record }: { id?: string; record?: Vendor }) {
     () => (accounts as { id: string; account_name: string }[]).map(a => ({ id: a.id, label: a.account_name })),
     [accounts],
   )
-  const { data: types = [] } = useVendorTypes()
-  const { data: categories = [] } = useVendorCategories()
-  const typeHint = types.find(t => t.code === form.vendor_type)?.hint
+  const { data: accountsOnFile = [] } = useVendorBankAccounts(id)
+  const { data: contacts = [] } = useVendorContacts(id)
+  const extraAccounts = accountsOnFile.filter(a => !a.is_primary && a.is_active).length
+  // A new vendor's first contact person; after that, contacts live on the vendor page.
+  const [contactPhone, setContactPhone] = useState('')
 
   // Someone already on file with this bank account, TIN or (nearly) this name.
   const { data: matches = [] } = useVendorMatches(form.vendor_name ?? '', form.tin ?? '', form.bank_account ?? '', id)
@@ -104,16 +108,23 @@ function VendorFormPageBody({ id, record }: { id?: string; record?: Vendor }) {
       return
     }
     setError(''); setSaving(true)
-    const payload = { ...form, vendor_type: form.vendor_type || null, category: form.category?.trim() || null }
+    // Contacts are a list now (vendor_contacts): the vendor record's
+    // contact_person follows the main contact, so the form doesn't write it.
+    const { contact_person: firstContact, ...rest } = form
+    const payload = { ...rest, vendor_type: rest.vendor_type || null, category: rest.category || null }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = isEdit ? await supabase.from('vendors').update(payload as any).eq('id', id!) : await supabase.from('vendors').insert([payload as any]).select('id').single()
     setSaving(false)
     if (res.error) { setError(res.error.message); toast(res.error.message, 'error'); return }
-    dropRecordCache(qc, 'vendor')
-    for (const k of ['vendors', 'vendors-lookup', 'vendor-money', 'unverified-vendor-ids', 'vendor-verification-queue', 'vendor-categories', 'vendor-missing-details']) {
-      qc.invalidateQueries({ queryKey: [k] })
-    }
     const newId = isEdit ? id! : (res.data as { id: string } | null)?.id
+    if (!isEdit && newId && firstContact?.trim()) {
+      const c = await supabase.from('vendor_contacts').insert({
+        vendor_id: newId, name: firstContact.trim(), phone: contactPhone.trim() || null, is_primary: true,
+      })
+      if (c.error) toast(`Vendor added, but the contact wasn't saved: ${c.error.message}`, 'error')
+    }
+    dropRecordCache(qc, 'vendor')
+    for (const k of VENDOR_DETAIL_KEYS) qc.invalidateQueries({ queryKey: [k] })
     toast(isEdit
       ? (bankDetailsChanged ? 'Vendor updated — bank details sent for verification' : 'Vendor updated')
       : 'Vendor added — its TIN and bank details go to the other department to verify', 'success')
@@ -150,19 +161,12 @@ function VendorFormPageBody({ id, record }: { id?: string; record?: Vendor }) {
             )}
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Vendor Type" hint={typeHint}>
-            <select className={inputCls} value={form.vendor_type ?? ''} onChange={e => set('vendor_type', e.target.value || null)}>
-              <option value="">— Select —</option>
-              {form.vendor_type && !types.some(t => t.code === form.vendor_type) && <option value={form.vendor_type}>{form.vendor_type}</option>}
-              {types.map(t => <option key={t.code} value={t.code}>{t.code}</option>)}
-            </select>
-          </Field>
-          <Field label="Category" hint="What they supply — pick one already in use where it fits.">
-            <input type="text" className={inputCls} list="vendor-categories" value={form.category ?? ''} onChange={e => set('category', e.target.value)} placeholder="e.g. Building Materials" />
-            <datalist id="vendor-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
-          </Field>
-        </div>
+        <Field label="Who are they?">
+          <VendorTypePicker value={form.vendor_type} onChange={v => set('vendor_type', v)} />
+        </Field>
+        <Field label="What they supply">
+          <CategoryPicker value={form.category} onChange={v => set('category', v)} />
+        </Field>
       </Section>
 
       <Section title="Tax and bank">
@@ -192,7 +196,10 @@ function VendorFormPageBody({ id, record }: { id?: string; record?: Vendor }) {
           <Field label="Bank">
             <SearchableSelect value={form.bank_id ?? null} onChange={v => set('bank_id', v)} options={bankOptions} placeholder="Select bank…" />
           </Field>
-          <Field label="Bank Account">
+          <Field label={isEdit && accountsOnFile.length > 1 ? 'Main bank account' : 'Bank Account'}
+            hint={isEdit
+              ? (extraAccounts > 0 ? `${extraAccounts} more account${extraAccounts > 1 ? 's' : ''} on the vendor page.` : 'Add more accounts on the vendor page.')
+              : 'One account here; add more on the vendor page after saving.'}>
             <input type="text" inputMode="numeric" className={inputCls} value={form.bank_account ?? ''} onChange={e => set('bank_account', e.target.value)} />
             <BankGuessHint number={form.bank_account} bankId={form.bank_id} onUse={v => set('bank_id', v)} />
           </Field>
@@ -204,14 +211,26 @@ function VendorFormPageBody({ id, record }: { id?: string; record?: Vendor }) {
       </Section>
 
       <Section title="Contact">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Contact Person">
-            <input type="text" className={inputCls} value={form.contact_person ?? ''} onChange={e => set('contact_person', e.target.value)} />
-          </Field>
-          <Field label="Phone">
-            <input type="tel" className={inputCls} value={form.phone_contact ?? ''} onChange={e => set('phone_contact', e.target.value)} placeholder="09…" />
-          </Field>
-        </div>
+        {isEdit ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {contacts.length > 0
+              ? `${contacts.length} contact ${contacts.length > 1 ? 'people' : 'person'} (${contacts.map(c => c.name).join(', ')}). `
+              : 'No contact people yet. '}
+            <Link to={`/vendors/${id}#contacts`} className="font-medium text-brand hover:underline">Manage contacts on the vendor page</Link>
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Contact person" hint="More people can be added on the vendor page.">
+              <input type="text" className={inputCls} value={form.contact_person ?? ''} onChange={e => set('contact_person', e.target.value)} />
+            </Field>
+            <Field label="Their phone">
+              <input type="tel" className={inputCls} value={contactPhone} onChange={e => setContactPhone(e.target.value)} placeholder="09…" />
+            </Field>
+          </div>
+        )}
+        <Field label="Business phone">
+          <input type="tel" className={inputCls} value={form.phone_contact ?? ''} onChange={e => set('phone_contact', e.target.value)} placeholder="09…" />
+        </Field>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Email">
             <input type="email" className={inputCls} value={form.email ?? ''} onChange={e => set('email', e.target.value)} />
