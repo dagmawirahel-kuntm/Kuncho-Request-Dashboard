@@ -572,7 +572,9 @@ export interface VerifyInfo { url: string; qrDataUrl: string; version?: number }
  * printing may use them; a received-by or client-acceptance block beside
  * it; and the verification QR on the right.
  */
-export function renderSignoff(p: { forLabel?: string; signoff?: CompanySignoff | null; preparedBy?: string | null; verify?: VerifyInfo | null; receivedBy?: boolean; acceptance?: string | null; acceptanceWhat?: string }): string {
+export function renderSignoff(p: { forLabel?: string; signoff?: CompanySignoff | null; preparedBy?: string | null; verify?: VerifyInfo | null; receivedBy?: boolean; acceptance?: string | null; acceptanceWhat?: string
+  /** The client already accepted (online, 585): their name, position, date and signature fill the block. */
+  accepted?: { name: string; title?: string | null; date: string; signature?: string | null; via?: string | null } | null }): string {
   const s = p.signoff
   const sign = `
   <div class="doc-sign">
@@ -583,7 +585,15 @@ export function renderSignoff(p: { forLabel?: string; signoff?: CompanySignoff |
   </div>`
   const received = p.receivedBy ? `
   <div class="doc-sign"><div style="height:54px"></div><div class="line">Received by (name, signature, date)${bilingual() ? '<span class="am">የተረከበው</span>' : ''}</div></div>` : ''
-  const accept = p.acceptance ? `
+  const done = p.accepted
+  const accept = p.acceptance && done ? `
+  <div class="doc-accept">
+    <div class="t">Accepted by the client${bilingual() ? '<span class="am">የደንበኛ ማረጋገጫ</span>' : ''}</div>
+    <div>We accept ${esc(p.acceptanceWhat ?? 'this offer')} on behalf of <b>${esc(p.acceptance)}</b>.</div>
+    ${done.signature ? `<img src="${esc(done.signature)}" alt="" style="display:block;height:52px;margin:6px 0 2px"/>` : ''}
+    <div class="row"><span>Name${bilingual() ? ' · ስም' : ''}: <b>${esc(done.name)}</b>${done.title ? `, ${esc(done.title)}` : ''}</span><span>Date${bilingual() ? ' · ቀን' : ''}: <b>${esc(docDate(done.date))}</b></span></div>
+    ${done.via ? `<div style="font-size:8.5pt;color:#6b6656">${esc(done.via)}</div>` : ''}
+  </div>` : p.acceptance ? `
   <div class="doc-accept">
     <div class="t">Accepted by the client${bilingual() ? '<span class="am">የደንበኛ ማረጋገጫ</span>' : ''}</div>
     <div>We accept ${esc(p.acceptanceWhat ?? 'this offer')} on behalf of <b>${esc(p.acceptance)}</b>.</div>

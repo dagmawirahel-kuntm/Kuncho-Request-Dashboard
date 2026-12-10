@@ -10,30 +10,42 @@ import { RecordHeader, RecordLayout, Panel, FactList, Pill, Stat, type RecordAct
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { FileUpload } from '@/components/shared/FileUpload'
 import { DocumentFrame } from '@/components/documents/DocumentFrame'
-import { printHtml } from '@/lib/documents/issue'
+import { issueDocument } from '@/lib/documents/issue'
+import { DocumentActions } from '@/components/documents/DocumentActions'
 import { useCompanyProfile, useCompanySignoff } from '@/lib/companyProfile'
 import { buildVariationAddendumHtml } from '@/lib/documents/variationDocument'
 import {
   useVariation, useVariations, useContractSum, useVoSettings, VO_STATUS, VO_ORIGIN, VO_MANAGE_ROLES, VO_APPROVER_ROLES, BASE_SOURCE_LABEL,
 } from '@/lib/variations'
-import { Pencil, Send, CheckCircle2, XCircle, Printer, FileSignature, ShieldCheck, Undo2, Ban, Gift, ExternalLink, AtSign } from 'lucide-react'
-import { EmailDocumentDialog } from '@/components/documents/EmailDocumentDialog'
+import { Pencil, Send, CheckCircle2, XCircle, FileSignature, ShieldCheck, Undo2, Ban, Gift, ExternalLink, Link2, Copy, Check, MessageCircle, Mail } from 'lucide-react'
 
 const formatCurrency = (n: number) => fmtMoney(n).replace(/\.00$/, '')
 
 // One variation order: what changed and its price, where it stands —
 // to price → (executive) → ready → with the client → agreed — the addendum
 // to print and send, and the signed copy once it's back (migration 459).
+// The client can also accept or decline it online with a link (585).
 
-type Dialog = null | 'submit' | 'approve' | 'reject' | 'sent' | 'agreed' | 'declined' | 'absorbed' | 'cancelled' | 'email'
+type Dialog = null | 'submit' | 'approve' | 'reject' | 'sent' | 'agreed' | 'declined' | 'absorbed' | 'cancelled'
+
+interface ClientAnswer {
+  client_token: string | null
+  client_response: 'accepted' | 'declined' | null
+  client_signed_name: string | null
+  client_signed_title: string | null
+  client_signature: string | null
+  client_response_note: string | null
+  client_responded_at: string | null
+}
 
 export default function VariationDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { hasRole } = useAuth()
+  const { hasRole, role } = useAuth()
   const { toast } = useToast()
   const qc = useQueryClient()
   const canManage = hasRole(...VO_MANAGE_ROLES)
   const canApprove = hasRole(...VO_APPROVER_ROLES)
+  const canLink = canManage || role === 'finance'
   const { data, isLoading } = useVariation(id)
   const vo = data?.vo
   const lines = useMemo(() => data?.lines ?? [], [data])
@@ -43,6 +55,22 @@ export default function VariationDetailPage() {
   const { data: company } = useCompanyProfile()
   const { data: signoff } = useCompanySignoff()
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [link, setLink] = useState<string | null>(null)
+  const [linking, setLinking] = useState(false)
+
+  // The client's online answer and the link it came through (585).
+  const { data: answer } = useQuery({
+    queryKey: ['variation-client', id],
+    enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('variation_orders')
+        .select('client_token, client_response, client_signed_name, client_signed_title, client_signature, client_response_note, client_responded_at')
+        .eq('id', id!).maybeSingle()
+      if (error) throw error
+      return data as ClientAnswer | null
+    },
+  })
+  const acceptUrl = answer?.client_token && !answer.client_response ? `${window.location.origin}/vo/${answer.client_token}` : null
 
   const { data: client } = useQuery({
     queryKey: ['client-for-doc', vo?.client_id],
@@ -64,14 +92,18 @@ export default function VariationDetailPage() {
     code: vo.vo_code, date: vo.submitted_at?.slice(0, 10) ?? vo.instructed_on, projectName: vo.project_name, client: client ?? (vo.client_name ? { client_name: vo.client_name } : null),
     agreementRef, title: vo.title, description: vo.description, instructedBy: vo.instructed_by, instructedOn: vo.instructed_on,
     lines, amount: vo.amount, vatRate: vo.vat_rate, total: vo.total, timeExtensionDays: vo.time_extension_days,
-    sumBefore, original, signoff, draft: !['ready', 'sent', 'agreed'].includes(vo.status),
-  } : null), [vo, client, agreementRef, lines, sumBefore, original, signoff])
+    sumBefore, original, signoff, draft: !['ready', 'sent', 'agreed'].includes(vo.status), voNumber: vo.vo_number,
+    acceptance: answer?.client_response === 'accepted' && answer.client_signed_name
+      ? { name: answer.client_signed_name, title: answer.client_signed_title, date: (answer.client_responded_at ?? vo.agreed_on ?? '').slice(0, 10), signature: answer.client_signature }
+      : null,
+    acceptUrl: (vo.status === 'ready' || vo.status === 'sent') ? acceptUrl : null,
+  } : null), [vo, client, agreementRef, lines, sumBefore, original, signoff, answer, acceptUrl])
   // The company profile reaches the letterhead through setDocumentProfile,
   // so the preview is rebuilt when it loads.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const preview = useMemo(() => (docInput ? buildVariationAddendumHtml({ ...docInput, preview: true }) : ''), [docInput, company])
 
-  function refresh() { for (const k of ['variations', 'variation', 'contract-sum']) qc.invalidateQueries({ queryKey: [k] }) }
+  function refresh() { for (const k of ['variations', 'variation', 'contract-sum', 'variation-client']) qc.invalidateQueries({ queryKey: [k] }) }
   async function run(fn: () => PromiseLike<{ error: { message: string } | null; data?: unknown }>, ok: string) {
     const { error, data: res } = await fn()
     if (error) { toast(error.message, 'error'); return false }
@@ -86,15 +118,32 @@ export default function VariationDetailPage() {
   const editable = vo.status === 'draft' || vo.status === 'rejected'
   const sendable = vo.status === 'ready' || vo.status === 'sent'
   const open = !['agreed', 'declined', 'absorbed', 'cancelled'].includes(vo.status)
-  const print = () => docInput && printHtml(buildVariationAddendumHtml(docInput), `${vo.vo_code} ${vo.project_name}`)
+  const party = client?.client_name ?? vo.client_name
+
+  // The link for the client: it files the addendum (with the link printed on
+  // it) so the client sees exactly this copy, and moves a ready VO to sent.
+  async function getLink() {
+    if (!vo || !docInput) return
+    setLinking(true)
+    try {
+      const { data: token, error } = await supabase.rpc('variation_client_link', { p_id: vo.id })
+      if (error) throw error
+      const url = `${window.location.origin}/vo/${token as string}`
+      await issueDocument({
+        type: 'variation', sourceId: vo.id, number: vo.vo_code, title: 'Variation order', party, total: vo.total,
+        build: verify => buildVariationAddendumHtml({ ...docInput, draft: false, acceptUrl: url, verify }),
+      })
+      qc.invalidateQueries({ queryKey: ['issued-documents', 'variation', vo.id] })
+      refresh(); setLink(url)
+    } catch (e) { toast((e as Error).message, 'error') } finally { setLinking(false) }
+  }
 
   const actions: RecordAction[] = [
     { label: vo.amount === 0 ? 'Price it' : 'Edit', icon: Pencil, to: `/variations/${vo.id}/edit`, primary: editable && vo.amount === 0, hidden: !canManage || !editable },
     { label: 'Submit', icon: Send, primary: true, onClick: () => setDialog('submit'), hidden: !canManage || !editable || vo.amount === 0 },
     { label: 'Approve', icon: ShieldCheck, primary: true, onClick: () => setDialog('approve'), hidden: !canApprove || vo.status !== 'awaiting_exec' },
     { label: 'Send back', icon: Undo2, onClick: () => setDialog('reject'), hidden: !canApprove || vo.status !== 'awaiting_exec' },
-    { label: 'Email to client', icon: AtSign, primary: vo.status === 'ready', onClick: () => setDialog('email'), hidden: !sendable && vo.status !== 'agreed' },
-    { label: 'Print addendum', icon: Printer, onClick: print, hidden: !sendable && vo.status !== 'agreed' },
+    { label: linking ? 'Preparing…' : 'Get acceptance link', icon: Link2, primary: vo.status === 'ready', onClick: getLink, hidden: !canLink || !sendable || linking },
     { label: 'Mark sent to client', icon: Send, onClick: () => setDialog('sent'), hidden: !canManage || vo.status !== 'ready' },
     { label: 'Client agreed', icon: FileSignature, primary: vo.status === 'sent', onClick: () => setDialog('agreed'), hidden: !canManage || !sendable },
     { label: 'Client declined', icon: XCircle, onClick: () => setDialog('declined'), hidden: !canManage || !sendable },
@@ -165,10 +214,19 @@ export default function VariationDetailPage() {
           </Panel>
 
           {(vo.status !== 'draft' || vo.amount !== 0) && (
-            <Panel title="Addendum" icon={FileSignature} action={<span className="flex items-center gap-3">
-              {(sendable || vo.status === 'agreed') && <button onClick={() => setDialog('email')} className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"><AtSign className="h-3.5 w-3.5" /> Email</button>}
-              <button onClick={print} className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"><Printer className="h-3.5 w-3.5" /> Print</button>
-            </span>} padded={false}>
+            <Panel title={vo.vo_number ? `Addendum No. ${vo.vo_number}` : 'Addendum'} icon={FileSignature} padded={false}>
+              {(sendable || vo.status === 'agreed') && docInput && (
+                <div className="flex flex-wrap gap-2 border-b px-4 py-3 dark:border-slate-700">
+                  <DocumentActions compact type="variation" sourceId={vo.id} number={vo.vo_code} title="Variation order" party={party}
+                    partyEmail={client?.email} partyPhone={client?.phone_number} total={vo.total}
+                    build={verify => buildVariationAddendumHtml({ ...docInput, verify })}
+                    // Emailing a VO that is ready to go is sending it to the client.
+                    onEmailed={async to => {
+                      if (vo.status === 'ready' && canManage) await supabase.rpc('mark_variation_sent', { p_id: vo.id, p_sent_to: `Emailed to ${to.join(', ')}` })
+                      refresh()
+                    }} />
+                </div>
+              )}
               <div className="h-[34rem]"><DocumentFrame html={preview} title="Variation addendum" /></div>
             </Panel>
           )}
@@ -184,7 +242,20 @@ export default function VariationDetailPage() {
               ...(vo.agreed_on ? [{ label: 'Agreed on', value: formatDate(vo.agreed_on) }] : []),
             ]} />
           </Panel>
-          {(vo.agreement_evidence_url || vo.agreement_note) && (
+          {answer?.client_response ? (
+            <Panel title={answer.client_response === 'accepted' ? 'Accepted online' : 'Declined online'}>
+              <p className="text-sm text-slate-700 dark:text-slate-200"><b>{answer.client_signed_name ?? 'The client'}</b>{answer.client_signed_title ? `, ${answer.client_signed_title}` : ''}</p>
+              {answer.client_responded_at && <p className="text-xs text-slate-500">{formatDate(answer.client_responded_at)}</p>}
+              {answer.client_signature && <img src={answer.client_signature} alt="Client's signature" className="mt-2 h-16 rounded border bg-white p-1 dark:border-slate-600" />}
+              {answer.client_response_note && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">“{answer.client_response_note}”</p>}
+            </Panel>
+          ) : acceptUrl && sendable ? (
+            <Panel title="Waiting for the client">
+              <p className="text-sm text-slate-600 dark:text-slate-300">The acceptance link is out. The client's answer shows here and the VO updates itself.</p>
+              <button onClick={() => setLink(acceptUrl)} className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"><Link2 className="h-3.5 w-3.5" /> Show the link</button>
+            </Panel>
+          ) : null}
+          {(vo.agreement_evidence_url || vo.agreement_note) && !answer?.client_response && (
             <Panel title="Client's agreement">
               {vo.agreement_evidence_url && <a href={vo.agreement_evidence_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-brand hover:underline">Signed addendum <ExternalLink className="h-3 w-3" /></a>}
               {vo.agreement_note && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{vo.agreement_note}</p>}
@@ -213,17 +284,7 @@ export default function VariationDetailPage() {
         <NoteDialog title="Sent to the client" label="To whom / how" placeholder="e.g. Emailed to Ato Bereket" confirm="Mark sent" optional onClose={() => setDialog(null)}
           onConfirm={note => run(() => supabase.rpc('mark_variation_sent', { p_id: vo.id, p_sent_to: note || null }), 'Marked sent')} />
       )}
-      {dialog === 'email' && docInput && (
-        <EmailDocumentDialog kind="variation" sourceId={vo.id} title={`variation order ${vo.vo_code}`} fileName={`${vo.vo_code} ${vo.project_name}`}
-          party={client?.client_name ?? vo.client_name} defaultTo={client?.email}
-          prepare={() => ({ html: buildVariationAddendumHtml(docInput) })}
-          // Emailing a VO that is ready to go is sending it to the client.
-          onSent={async to => {
-            if (vo.status === 'ready' && canManage) await supabase.rpc('mark_variation_sent', { p_id: vo.id, p_sent_to: `Emailed to ${to.join(', ')}` })
-            refresh()
-          }}
-          onClose={() => setDialog(null)} />
-      )}
+      {link && <LinkDialog url={link} code={vo.vo_code} project={vo.project_name} party={party} email={client?.email} phone={client?.phone_number} onClose={() => setLink(null)} />}
       {dialog === 'agreed' && <AgreedDialog code={vo.vo_code} onClose={() => setDialog(null)}
         onConfirm={(url, note, on) => run(() => supabase.rpc('record_variation_agreement', { p_id: vo.id, p_evidence_url: url, p_note: note, p_agreed_on: on }), `${vo.vo_code} agreed — the contract sum is updated`)} />}
       {(dialog === 'declined' || dialog === 'absorbed' || dialog === 'cancelled') && (
@@ -263,6 +324,34 @@ function AgreedDialog({ code, onClose, onConfirm }: { code: string; onClose: () 
           onUpload={(url, name) => setFile({ url, name })} onClear={() => setFile(null)} accept="image/*,application/pdf" label="Signed addendum" />
         <textarea rows={2} value={note} onChange={e => setNote(e.target.value)} className={fieldCls} placeholder="e.g. Agreed by email from the client's PM, 26 Oct" />
         <label className="block text-xs text-slate-500">Agreed on<input type="date" value={on} onChange={e => setOn(e.target.value)} className={fieldCls} /></label>
+      </div>
+    </ActionDialog>
+  )
+}
+
+function LinkDialog({ url, code, project, party, email, phone, onClose }: {
+  url: string; code: string; project: string; party: string | null; email?: string | null; phone?: string | null; onClose: () => void
+}) {
+  const { toast } = useToast()
+  const [copied, setCopied] = useState<null | 'link' | 'message'>(null)
+  const message = `Dear ${party ?? 'Sir / Madam'},\n\nPlease find variation order ${code} for ${project} at the link below. It is an addendum to our agreement. You can read it, then accept it with your name and signature, or decline it and tell us why.\n\n${url}\n\nKind regards`
+  const wa = (phone ?? '').replace(/[^\d]/g, '').replace(/^0/, '251')
+  async function copy(what: 'link' | 'message') {
+    try { await navigator.clipboard.writeText(what === 'link' ? url : message); setCopied(what); setTimeout(() => setCopied(null), 1500) } catch { toast('Copy failed — select the text and copy it', 'error') }
+  }
+  const btn = 'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700'
+  return (
+    <ActionDialog title={`Acceptance link for ${code}`} confirmLabel="Done" onClose={onClose} onConfirm={onClose}
+      description="The client opens it, reads the addendum, and accepts with their name and a signature drawn on screen, or declines with a reason. You are notified either way.">
+      <div className="flex gap-2">
+        <input readOnly value={url} onFocus={e => e.target.select()} className={`${fieldCls} font-mono text-xs`} aria-label="Acceptance link" />
+        <button onClick={() => copy('link')} className={btn} aria-label="Copy link">{copied === 'link' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}</button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => copy('message')} className={btn}>{copied === 'message' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />} Copy message</button>
+        <a href={`https://wa.me/${wa}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" className={btn}><MessageCircle className="h-4 w-4 text-emerald-600" /> WhatsApp</a>
+        <a href={`mailto:${encodeURIComponent(email ?? '')}?subject=${encodeURIComponent(`Variation order ${code} — ${project}`)}&body=${encodeURIComponent(message)}`} className={btn}><Mail className="h-4 w-4 text-brand" /> Email</a>
+        <a href={url} target="_blank" rel="noreferrer" className={btn}><ExternalLink className="h-4 w-4" /> Open</a>
       </div>
     </ActionDialog>
   )

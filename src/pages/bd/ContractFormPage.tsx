@@ -17,6 +17,7 @@ import { DocumentActions } from '@/components/documents/DocumentActions'
 import { useCompanyProfile, useCompanySignoff } from '@/lib/companyProfile'
 import { AlertTriangle, FileCog } from 'lucide-react'
 import { ContractPaymentPlan } from './ContractPaymentPlan'
+import { ContractAddenda } from './ContractAddenda'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-900 dark:border-slate-600 dark:text-slate-100'
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -419,6 +420,11 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
           ? <ContractPaymentPlan contractId={id!} projectId={record?.project_id ?? null} status={record?.status} />
           : <p className="text-xs text-slate-400">Save the contract first, then set its advance, progress and final payments.</p>}
       </Field>
+      {isEdit && record?.project_id && (
+        <Field label="Addenda (variation orders)">
+          <ContractAddenda projectId={record.project_id} />
+        </Field>
+      )}
       <Field label="Notes">
         <textarea rows={2} className={inputCls} value={form.notes ?? ''} onChange={e => set('notes', e.target.value)} />
       </Field>
