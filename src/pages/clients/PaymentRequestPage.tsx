@@ -29,7 +29,9 @@ const KIND_LABEL: Record<PaymentMilestoneKind, string> = {
   advance: 'Advance payment', progress: 'Progress payment', final: 'Final payment', other: 'Payment',
 }
 
-type ProformaOpt = { id: string; proforma_number: string | null; total: number | null; payment_terms: string | null; project_id: string | null; status: string; discount_amount: number | null }
+type ProformaOpt = { id: string; proforma_number: string | null; total: number | null; payment_terms: string | null; project_id: string | null; status: string; discount_amount: number | null
+  /** A shared package (583): any client may pay it, under their own name. */
+  shared: boolean; client_id: string }
 type ContractOpt = { id: string; contract_no: string | null; contract_value: number | null; project_id: string | null; projects: { project_name: string } | null }
 type MilestoneOpt = { id: string; contract_id: string; title: string; kind: PaymentMilestoneKind; status: string; percent_of_contract_value: number }
 type Asked = Pick<ClientPaymentRequest, 'id' | 'proforma_id' | 'contract_id' | 'amount' | 'status'>
@@ -164,8 +166,9 @@ export default function PaymentRequestPage() {
     queryFn: async () => {
       const [cl, pf, co, ms, rq, sv] = await Promise.all([
         supabase.from('clients').select('*').eq('id', id!).single(),
-        supabase.from('proformas').select('id, proforma_number, total, payment_terms, project_id, status, discount_amount')
-          .eq('client_id', id!).order('date', { ascending: false }),
+        // This client's proformas, and the shared packages anyone may pay (583).
+        supabase.from('proformas').select('id, proforma_number, total, payment_terms, project_id, status, discount_amount, shared, client_id')
+          .or(`client_id.eq.${id},shared.eq.true`).order('date', { ascending: false }),
         supabase.from('contracts').select('id, contract_no, contract_value, project_id, projects:project_id ( project_name )')
           .eq('client_id', id!).order('created_at', { ascending: false }),
         supabase.from('payment_milestones').select('id, contract_id, title, kind, status, percent_of_contract_value, contracts!inner(client_id)')
@@ -178,7 +181,8 @@ export default function PaymentRequestPage() {
       for (const r of [cl, pf, co, ms, rq, sv]) if (r.error) throw r.error
       return {
         client: cl.data as Client,
-        proformas: (pf.data ?? []) as ProformaOpt[],
+        // A shared package is never billed to the client it is addressed to.
+        proformas: ((pf.data ?? []) as ProformaOpt[]).filter(p => !(p.shared && p.client_id === id)),
         contracts: (co.data ?? []) as unknown as ContractOpt[],
         milestones: (ms.data ?? []) as unknown as MilestoneOpt[],
         asked: (rq.data ?? []) as Asked[],
@@ -465,7 +469,7 @@ function PaymentRequestBody({ clientId, lookups }: { clientId: string; lookups: 
                     <optgroup label="Proformas">
                       {proformas.map(p => (
                         <option key={p.id} value={`pf:${p.id}`}>
-                          {p.proforma_number ?? 'Proforma'} · {formatCurrency(Number(p.total ?? 0))}{p.status === 'draft' ? ' · draft' : ''}
+                          {p.proforma_number ?? 'Proforma'} · {formatCurrency(Number(p.total ?? 0))}{p.shared ? ' · shared package' : p.status === 'draft' ? ' · draft' : ''}
                         </option>
                       ))}
                     </optgroup>
