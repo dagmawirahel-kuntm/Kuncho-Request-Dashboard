@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CheckCircle2, ClipboardList, Copy, GitBranch, Layers, Percent, Receipt, ShieldAlert, ShieldCheck, ThumbsDown, TrendingUp, UserPlus, Wallet } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ClipboardList, Copy, GitBranch, Layers, Percent, Printer, Receipt, ShieldAlert, ShieldCheck, ThumbsDown, TrendingUp, UserPlus, Users, Wallet, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
@@ -25,6 +25,8 @@ interface PF {
   version: number; root_proforma_id: string | null; parent_proforma_id: string | null; created_by: string | null; created_at: string
   sent_at: string | null; sent_to: string | null; accepted_at: string | null; declined_at: string | null; decline_reason: string | null
   source_boq_id: string | null
+  /** A package many clients pay, each under their own name (583). */
+  shared: boolean
   lines_total: number | null; discount_kind: DiscountKind | null; discount_value: number | null; discount_amount: number | null
   discount_reason: string | null; discount_set_by: string | null; discount_approved_by: string | null; discount_approved_at: string | null
   collect_months: number | null; collect_advance_pct: number | null; collect_final_pct: number | null; collect_final_lag_months: number | null
@@ -61,7 +63,8 @@ export default function ProformaDetailPage() {
   const canSell = canWrite || role === 'sales'
   const { data: company } = useCompanyProfile()
   const { data: signoff } = useCompanySignoff()
-  const [dialog, setDialog] = useState<null | 'decline' | 'copy-to'>(null)
+  const [dialog, setDialog] = useState<null | 'decline' | 'copy-to' | 'payer-request' | 'payer-copy'>(null)
+  const [payerCopy, setPayerCopy] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -115,6 +118,27 @@ export default function ProformaDetailPage() {
       return (data ?? []) as { id: string; request_number: string; kind: string; amount: number; percent: number | null; status: string; request_date: string; sale_id: string | null }[]
     },
   })
+  // Who has paid against it (583): each client's requests, invoices and payments.
+  const { data: payers = [] } = useQuery({
+    queryKey: ['proforma-payers', id],
+    enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_proforma_payers').select('client_id, client_name, requested, invoiced, paid, last_on, refs')
+        .eq('proforma_id', id!).order('last_on', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as { client_id: string; client_name: string; requested: number; invoiced: number; paid: number; last_on: string | null; refs: string | null }[]
+    },
+  })
+  // A copy of a shared proforma addressed to one of its payers.
+  const { data: payerClient } = useQuery({
+    queryKey: ['client-doc-fields', payerCopy],
+    enabled: !!payerCopy,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('clients').select('client_name, tin, address, phone_number, email').eq('id', payerCopy!).single()
+      if (error) throw error
+      return data as { client_name: string; tin: string | null; address: string | null; phone_number: string | null; email: string | null }
+    },
+  })
   const { data: author } = useQuery({
     queryKey: ['user-name', pf?.created_by],
     enabled: !!pf?.created_by,
@@ -158,6 +182,7 @@ export default function ProformaDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pf, lines, author, signoff, company])
   const preview = useMemo(() => (input ? buildProformaHtml({ ...input, preview: true }) : ''), [input])
+  const payerInput = useMemo(() => (input && payerClient ? { ...input, client: payerClient } : null), [input, payerClient])
 
   const margin = useMemo(() => {
     const by = new Map(costs.map(c => [c.proforma_item_id, Number(c.cost_per_unit)]))
@@ -224,6 +249,7 @@ export default function ProformaDetailPage() {
         pills={<>
           <Pill tone={STATUS[status]?.tone ?? 'slate'}>{STATUS[status]?.label ?? status}</Pill>
           {pf.version > 1 && <Pill tone="violet" icon={GitBranch}>Version {pf.version}</Pill>}
+          {pf.shared && <Pill tone="blue" icon={Users}>Shared package · {payers.length} payer{payers.length === 1 ? '' : 's'}</Pill>}
         </>}
       />
 
@@ -258,12 +284,12 @@ export default function ProformaDetailPage() {
         )}
         {canSell && (
           <>
-            {live && !needsApproval && pf.status !== 'accepted' && pf.status !== 'converted' && (
+            {live && !needsApproval && !pf.shared && pf.status !== 'accepted' && pf.status !== 'converted' && (
               <button onClick={() => update({ status: 'accepted', accepted_at: new Date().toISOString(), declined_at: null, decline_reason: null }, 'Marked accepted')} disabled={busy} className={tbtn}>
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Client accepted
               </button>
             )}
-            {live && pf.status !== 'converted' && (
+            {live && !pf.shared && pf.status !== 'converted' && (
               <button onClick={() => setDialog('decline')} disabled={busy} className={tbtn}><ThumbsDown className="h-4 w-4 text-red-500" /> Declined</button>
             )}
             {revisable && (
@@ -275,7 +301,24 @@ export default function ProformaDetailPage() {
             <button onClick={() => setDialog('copy-to')} className={tbtn} title="Start another client's proforma from this one: same lines, their own changes and price">
               <UserPlus className="h-4 w-4" /> Copy for another client
             </button>
-            {canWrite && live && !needsApproval && requested < Number(pf.total) - 1 && (
+            {canWrite && live && !needsApproval && pf.shared && (
+              <button onClick={() => setDialog('payer-request')} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700">
+                <ArrowRight className="h-4 w-4" /> Request payment from a payer
+              </button>
+            )}
+            {pf.shared && (
+              <button onClick={() => setDialog('payer-copy')} className={tbtn} title="Print or share this proforma addressed to one of the paying clients">
+                <Printer className="h-4 w-4" /> Copy for a payer
+              </button>
+            )}
+            {canWrite && (pf.shared ? payers.length === 0 : requested === 0) && (
+              <button onClick={() => update({ shared: !pf.shared }, pf.shared ? 'No longer shared' : 'Shared — request payment from each paying client under their own name')}
+                disabled={busy} className={tbtn}
+                title={pf.shared ? 'Make it an ordinary proforma for its own client again' : 'Many clients pay this package, each under their own name; it is never billed to its own client'}>
+                <Users className="h-4 w-4" /> {pf.shared ? 'Stop sharing' : 'Share with paying clients'}
+              </button>
+            )}
+            {canWrite && live && !needsApproval && !pf.shared && requested < Number(pf.total) - 1 && (
               <Link to={`/clients/${pf.client_id}/payment-request?proforma_id=${pf.id}`} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700">
                 <ArrowRight className="h-4 w-4" /> Request payment
               </Link>
@@ -293,10 +336,21 @@ export default function ProformaDetailPage() {
         </p>
       )}
 
+      {pf.shared && payerCopy && payerInput && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm dark:border-blue-800/50 dark:bg-blue-900/20">
+          <Printer className="h-4 w-4 text-blue-600" />
+          <span className="text-blue-900 dark:text-blue-200">Copy addressed to <b>{payerInput.client.client_name}</b></span>
+          <DocumentActions type="proforma" sourceId={pf.id} number={pf.proforma_number} title="Proforma" party={payerInput.client.client_name}
+            partyEmail={payerInput.client.email} partyPhone={payerInput.client.phone_number} total={Number(pf.total)}
+            build={verify => buildProformaHtml({ ...payerInput, verify })} disabled={!live || needsApproval} compact />
+          <button onClick={() => setPayerCopy(null)} className="ml-auto rounded p-1 text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-900/40" title="Back to the proforma"><X className="h-4 w-4" /></button>
+        </div>
+      )}
+
       <RecordLayout
         main={
           <div className="overflow-hidden rounded-xl border bg-white shadow-sm dark:border-slate-700" style={{ height: 'min(1000px, calc(100vh - 220px))', minHeight: 520 }}>
-            <DocumentFrame html={preview} title="Proforma" />
+            <DocumentFrame html={payerInput && payerCopy ? buildProformaHtml({ ...payerInput, preview: true }) : preview} title="Proforma" />
           </div>
         }
         rail={
@@ -318,14 +372,47 @@ export default function ProformaDetailPage() {
                 { label: discountAmt > 0 ? 'Subtotal after discount' : 'Subtotal', value: formatCurrency(Number(pf.subtotal)) },
                 { label: 'VAT', value: formatCurrency(Number(pf.vat_amount)) },
                 { label: 'Total', value: formatCurrency(Number(pf.total)) },
-                { label: 'Asked for', value: `${formatCurrency(requested)}${Number(pf.total) > 0 ? ` · ${Math.round((requested / Number(pf.total)) * 100)}%` : ''}` },
-                { label: 'Invoiced', value: formatCurrency(invoiced), tone: invoiced > 0 ? 'green' : undefined },
+                ...(pf.shared ? [
+                  { label: 'Payers', value: String(payers.length), hint: 'Each pays the package under their own name' },
+                  { label: 'Invoiced to payers', value: formatCurrency(payers.reduce((s, p) => s + Number(p.invoiced), 0)) },
+                  { label: 'Paid by payers', value: formatCurrency(payers.reduce((s, p) => s + Number(p.paid), 0)), tone: payers.some(p => Number(p.paid) > 0) ? 'green' as const : undefined },
+                ] : [
+                  { label: 'Asked for', value: `${formatCurrency(requested)}${Number(pf.total) > 0 ? ` · ${Math.round((requested / Number(pf.total)) * 100)}%` : ''}` },
+                  { label: 'Invoiced', value: formatCurrency(invoiced), tone: invoiced > 0 ? 'green' as const : undefined },
+                ]),
                 ...(canSeeCost && margin.revenue > 0 ? [{
                   label: 'Margin', hint: margin.missing ? `${margin.missing} line${margin.missing === 1 ? '' : 's'} without a cost` : undefined,
                   value: <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${marginTone(margin.pct)}`}>{margin.pct}% · {formatCurrency(margin.revenue - margin.cost)}</span>,
                 }] : []),
               ]} />
             </Panel>
+
+            {pf.shared && (
+              <Panel title="Paid by" icon={Users} count={payers.length} padded={false}>
+                {payers.length === 0 ? (
+                  <p className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">No payer yet. Request payment from a payer to start the list.</p>
+                ) : (
+                  <ul className="divide-y text-sm dark:divide-slate-700">
+                    {payers.map(p => {
+                      const state = Number(p.paid) > 0 ? { t: 'Paid', tone: 'green' as Tone } : Number(p.invoiced) > 0 ? { t: 'Invoiced', tone: 'blue' as Tone } : { t: 'Asked', tone: 'amber' as Tone }
+                      return (
+                        <li key={p.client_id} className="px-4 py-2">
+                          <div className="flex items-center gap-2">
+                            <Link to={`/clients/${p.client_id}`} className="min-w-0 flex-1 truncate font-medium text-slate-800 hover:underline dark:text-slate-100">{p.client_name}</Link>
+                            <Pill tone={state.tone}>{state.t}</Pill>
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="tabular-nums">{formatCurrency(Number(p.paid) > 0 ? Number(p.paid) : Number(p.invoiced) > 0 ? Number(p.invoiced) : Number(p.requested))}</span>
+                            {p.refs && <span className="truncate font-mono">{p.refs}</span>}
+                            <button onClick={() => { setPayerCopy(p.client_id); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="ml-auto shrink-0 text-brand hover:underline">Their copy</button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </Panel>
+            )}
 
             <Panel title="What happened" icon={Receipt}>
               <FactList facts={[
@@ -382,6 +469,20 @@ export default function ProformaDetailPage() {
           projectId={pf.project_id} projectName={pf.projects?.project_name ?? null} excludeClientId={pf.client_id}
           onClose={() => setDialog(null)}
           onPick={cid => navigate(`/clients/${cid}/proforma?from=${pf.id}&mode=copy${pf.project_id ? `&project_id=${pf.project_id}` : ''}`)} />
+      )}
+      {(dialog === 'payer-request' || dialog === 'payer-copy') && (
+        <ClientPickerDialog
+          title={dialog === 'payer-request' ? 'Request payment from a payer' : 'Copy for a payer'}
+          description={dialog === 'payer-request'
+            ? `Who is paying ${pf.proforma_number ?? 'this package'}? The request and its invoice go out in their name, against this proforma.`
+            : `A copy of ${pf.proforma_number ?? 'this proforma'} addressed to the client you pick, to print or share.`}
+          projectId={pf.project_id} projectName={pf.projects?.project_name ?? null} excludeClientId={pf.client_id}
+          onClose={() => setDialog(null)}
+          onPick={cid => {
+            setDialog(null)
+            if (dialog === 'payer-request') navigate(`/clients/${cid}/payment-request?proforma_id=${pf.id}`)
+            else { setPayerCopy(cid); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+          }} />
       )}
       {dialog === 'decline' && (
         <ActionDialog title="The client declined" confirmLabel="Mark declined" danger busy={busy} onClose={() => setDialog(null)}
