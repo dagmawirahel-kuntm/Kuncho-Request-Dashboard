@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FilePlus2, FileText, Receipt, Search, Upload, UserPlus, Users } from 'lucide-react'
+import { CheckCircle2, FilePlus2, FileSignature, FileText, Receipt, Search, Upload, UserPlus, Users } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatCurrencyCompact } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
@@ -23,7 +23,8 @@ import { AddProjectClientsDialog } from './AddProjectClientsDialog'
 
 type Deal = Pick<SalesEngagementRow, 'engagement_id' | 'contract_id' | 'client_id' | 'client_name' | 'client_tin' | 'contract_no' | 'contract_value'
   | 'contract_status' | 'invoiced' | 'received' | 'outstanding' | 'invoice_count' | 'wht_certificates_due' | 'wht_certificates_collected' | 'checklist'>
-interface Extra { id: string; contract_value_includes_vat: boolean; wht_rate: number | null; notes: string | null }
+interface Extra { id: string; contract_no: string | null; contract_value: number | null; status: string; contract_value_includes_vat: boolean
+  wht_rate: number | null; notes: string | null; clients: { client_name: string } | null }
 type Filter = 'all' | 'papers' | 'invoice' | 'owing' | 'done'
 interface Pf { id: string; proforma_number: string | null; client_id: string; total: number; status: string; clients: { client_name: string } | null }
 
@@ -74,13 +75,13 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
     queryKey: ['project-clients-extra', projectId],
     queryFn: async () => {
       const [k, c] = await Promise.all([
-        supabase.from('contracts').select('id, contract_value_includes_vat, wht_rate, notes').eq('project_id', projectId),
+        supabase.from('contracts').select('id, contract_no, contract_value, status, contract_value_includes_vat, wht_rate, notes, clients(client_name)').eq('project_id', projectId),
         supabase.from('contracts').select('client_id, clients(id, phone_number)').eq('project_id', projectId),
       ])
       if (k.error) throw k.error
       const phones = new Map<string, string | null>()
       for (const r of (c.data ?? []) as unknown as { clients: { id: string; phone_number: string | null } | null }[]) if (r.clients) phones.set(r.clients.id, r.clients.phone_number)
-      return { contracts: new Map(((k.data ?? []) as Extra[]).map(x => [x.id, x])), phones }
+      return { contracts: new Map(((k.data ?? []) as unknown as Extra[]).map(x => [x.id, x])), phones }
     },
   })
 
@@ -89,7 +90,7 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
     queryKey: ['project-clients-proformas', projectId],
     queryFn: async () => {
       const [p, f] = await Promise.all([
-        supabase.from('projects').select('base_proforma_id').eq('id', projectId).single(),
+        supabase.from('projects').select('base_proforma_id, base_contract_id').eq('id', projectId).single(),
         supabase.from('proformas').select('id, proforma_number, client_id, total, status, clients(client_name)')
           .eq('project_id', projectId).order('created_at', { ascending: false }),
       ])
@@ -97,11 +98,15 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
       const list = (f.data ?? []) as unknown as Pf[]
       const latest = new Map<string, Pf>()
       for (const x of list) if (!['superseded', 'declined'].includes(x.status) && !latest.has(x.client_id)) latest.set(x.client_id, x)
-      const baseId = (p.data as { base_proforma_id: string | null } | null)?.base_proforma_id ?? null
-      return { list, latest, base: list.find(x => x.id === baseId) ?? null }
+      const proj = p.data as { base_proforma_id: string | null; base_contract_id: string | null } | null
+      const baseId = proj?.base_proforma_id ?? null
+      return { list, latest, base: list.find(x => x.id === baseId) ?? null, baseContractId: proj?.base_contract_id ?? null }
     },
   })
   const base = pfs?.base ?? null
+  // The common contract (584): the whole job, which the payers' contracts are shares of.
+  const baseContractId = pfs?.baseContractId ?? null
+  const baseContract = baseContractId ? extra?.contracts.get(baseContractId) ?? null : null
 
   function refresh() {
     for (const k of ['project-clients', 'project-clients-extra', 'project-clients-proformas', 'sales-engagements', 'project-workspace', 'project-contract']) qc.invalidateQueries({ queryKey: [k] })
@@ -110,6 +115,20 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
     const { error } = await supabase.rpc('project_set_common_proforma', { p_project_id: projectId, p_proforma_id: id })
     if (error) { toast(error.message, 'error'); return }
     toast(id ? 'Every new proforma here now starts from that one' : 'No common proforma', 'success')
+    refresh()
+  }
+  async function chooseCommonContract(id: string | null) {
+    const { error } = await supabase.rpc('project_set_common_contract', { p_project_id: projectId, p_contract_id: id })
+    if (error) { toast(error.message, 'error'); return }
+    toast(id ? 'Common contract chosen — the other contracts are its shares' : 'No common contract', 'success')
+    qc.invalidateQueries({ queryKey: ['contract-share', projectId] })
+    refresh()
+  }
+  async function applyCommonTerms() {
+    if (!window.confirm('Copy the common contract\'s scope, payment terms, retention, defects period, notice, completion date and VAT basis to every payer\'s draft contract? Their client, price and withholding stay as they are.')) return
+    const { data, error } = await supabase.rpc('project_apply_common_contract', { p_project_id: projectId })
+    if (error) { toast(error.message, 'error'); return }
+    toast(`Terms copied to ${data} draft contract${data === 1 ? '' : 's'}`, 'success')
     refresh()
   }
   // A proforma's total has VAT in it, so the contract price does too.
@@ -141,16 +160,18 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
     refresh()
   }
 
-  const withNext = useMemo(() => deals.map(d => ({ d, next: nextStep(d, d.client_id ? pfs?.latest.get(d.client_id) : undefined, !!pfs?.base) })), [deals, pfs])
+  const payersOnly = useMemo(() => deals.filter(d => !baseContractId || d.contract_id !== baseContractId), [deals, baseContractId])
+  const withNext = useMemo(() => payersOnly.map(d => ({ d, next: nextStep(d, d.client_id ? pfs?.latest.get(d.client_id) : undefined, !!pfs?.base) })), [payersOnly, pfs])
   const shown = withNext.filter(({ d, next }) =>
     (filter === 'all' || next.filter === filter)
     && (!q.trim() || `${d.client_name ?? ''} ${d.contract_no ?? ''} ${d.client_tin ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())))
-  const sum = (f: (d: Deal) => number) => deals.reduce((s, d) => s + f(d), 0)
+  const sum = (f: (d: Deal) => number) => payersOnly.reduce((s, d) => s + f(d), 0)
   const agreed = sum(d => Number(d.contract_value ?? 0))
   const invoiced = sum(d => Number(d.invoiced))
   const received = sum(d => Number(d.received))
   const count = (f: Filter) => withNext.filter(x => x.next.filter === f).length
-  const noPrice = deals.filter(d => d.contract_value == null).length
+  const noPrice = payersOnly.filter(d => d.contract_value == null).length
+  const wholeJob = baseContract?.contract_value == null ? null : Number(baseContract.contract_value)
 
   if (!isLoading && deals.length <= 1 && !canEdit) return null
 
@@ -168,10 +189,12 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
       ) : (
         <div className="space-y-3 p-4">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            <Stat label="Agreed" value={formatCurrency(agreed)} sub={noPrice ? `${noPrice} without a price yet` : `${deals.length} client${deals.length === 1 ? '' : 's'}`} tone={noPrice ? 'amber' : undefined} />
+            <Stat label="Agreed" value={formatCurrency(agreed)}
+              sub={noPrice ? `${noPrice} without a price yet` : wholeJob != null ? `${Math.round((agreed / (wholeJob || 1)) * 100)}% of the whole job ${formatCurrency(wholeJob)}` : `${payersOnly.length} client${payersOnly.length === 1 ? '' : 's'}`}
+              tone={noPrice || (wholeJob != null && agreed < wholeJob - 1) ? 'amber' : undefined} />
             <Stat label="Invoiced" value={formatCurrency(invoiced)} sub={agreed ? `${Math.round((invoiced / agreed) * 100)}% of agreed` : undefined} />
             <Stat label="Received" value={formatCurrency(received)} tone={received && received >= invoiced ? 'green' : undefined} sub={invoiced > received ? `${formatCurrency(invoiced - received)} owed` : undefined} />
-            <Stat label="Complete" value={`${count('done')} of ${deals.length}`} tone={count('done') === deals.length ? 'green' : undefined} sub={`${count('papers')} missing papers`} />
+            <Stat label="Complete" value={`${count('done')} of ${payersOnly.length}`} tone={count('done') === payersOnly.length ? 'green' : undefined} sub={`${count('papers')} missing papers`} />
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-dashed px-3 py-2 text-xs dark:border-slate-600">
@@ -199,13 +222,46 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
             </span>
           </div>
 
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-dashed px-3 py-2 text-xs dark:border-slate-600">
+            <FileSignature className="h-3.5 w-3.5 text-brand" />
+            <span className="font-medium text-slate-600 dark:text-slate-300">Common contract</span>
+            {baseContract
+              ? <Link to={`/contracts/${baseContractId}/edit`} className="font-mono font-semibold text-brand hover:underline">{baseContract.contract_no ?? 'Draft'}</Link>
+              : <span className="text-slate-400">none chosen</span>}
+            {baseContract && (
+              <span className="text-slate-400">
+                {wholeJob != null ? `whole job ${formatCurrency(wholeJob)} · shares ${formatCurrency(agreed)}` : 'no value yet'}
+                {wholeJob != null && agreed < wholeJob - 1 ? ` · ${formatCurrency(wholeJob - agreed)} not shared out yet` : ''}
+              </span>
+            )}
+            {canChooseBase && (extra?.contracts.size ?? 0) > 1 && (
+              <select value={baseContractId ?? ''} onChange={e => void chooseCommonContract(e.target.value || null)} aria-label="Common contract"
+                className="rounded-md border bg-white px-1.5 py-1 text-xs dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                <option value="">{baseContract ? 'None' : 'Choose…'}</option>
+                {[...(extra?.contracts.values() ?? [])].filter(x => x.status !== 'terminated').map(x => (
+                  <option key={x.id} value={x.id}>{x.contract_no ?? 'Draft'} · {x.clients?.client_name ?? ''}{x.contract_value != null ? ` · ${formatCurrencyCompact(Number(x.contract_value))}` : ''}</option>
+                ))}
+              </select>
+            )}
+            {canChooseBase && baseContract && (
+              <button onClick={() => void applyCommonTerms()} className="rounded-md border bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200">
+                Copy its terms to payers' drafts
+              </button>
+            )}
+            <span className="basis-full text-[11px] text-slate-400 sm:basis-auto">
+              {baseContract
+                ? 'The whole job. Each payer\'s contract below is their share; payment is asked of them, never under the common one, and it is left out of the project\'s value.'
+                : 'When the payers share one job, make a contract for the whole of it (scope, terms, total) and choose it here; the others become its shares.'}
+            </span>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[12rem] max-w-xs flex-1">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
               <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a client…"
                 className="w-full rounded-md border bg-white py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
             </div>
-            {([['all', 'All', deals.length], ['papers', 'Missing papers', count('papers')], ['invoice', 'To invoice', count('invoice')], ['owing', 'Owing', count('owing')], ['done', 'Complete', count('done')]] as [Filter, string, number][]).map(([f, label, n]) => (
+            {([['all', 'All', payersOnly.length], ['papers', 'Missing papers', count('papers')], ['invoice', 'To invoice', count('invoice')], ['owing', 'Owing', count('owing')], ['done', 'Complete', count('done')]] as [Filter, string, number][]).map(([f, label, n]) => (
               <button key={f} onClick={() => setFilter(f)}
                 className={`rounded-full border px-3 py-1 text-xs font-medium ${filter === f ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
                 {label} <span className="opacity-70">{n}</span>

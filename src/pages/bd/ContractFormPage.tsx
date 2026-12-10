@@ -11,6 +11,7 @@ import { resolveHint } from '@/lib/trainerHints'
 import type { Contract, ContractInsert, Client, PaymentMilestone } from '@/types/database'
 import { useClients, useProjects, useOpportunities } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
+import { ContractShareBanner } from '@/components/projects/ContractShareBanner'
 import { buildContractDocx, clientContractSpec, contractDocumentFileName } from '@/lib/generateContractDocument'
 import { missingTerms, renderContractHtml } from '@/lib/documents/contractLayout'
 import { DocumentActions } from '@/components/documents/DocumentActions'
@@ -257,6 +258,7 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
   return (
     <FormPage title={isEdit ? 'Edit Contract' : 'New Contract'} backTo="/contracts" error={error} saving={saving} saveLabel={isEdit ? 'Save Changes' : 'Add Contract'} onSave={handleSave}>
       {isEdit && <TrainerHintBanner entityType="contract" entityId={id!} hint={contractHint} />}
+      {isEdit && record?.project_id && <ContractShareBanner contractId={id!} projectId={record.project_id} />}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Contract No.">
           <input type="text" className={inputCls} value={form.contract_no ?? ''} onChange={e => set('contract_no', e.target.value)} placeholder="e.g. KUN-2026-001" />
