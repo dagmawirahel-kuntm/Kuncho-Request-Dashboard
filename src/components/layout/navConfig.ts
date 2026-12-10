@@ -5,6 +5,7 @@ import {
   Handshake,
   Gauge,
   LocateFixed,
+  FolderInput,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -106,6 +107,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Approval Queue', to: '/expenses/approvals', icon: Clock, roles: ['admin', 'executive', 'finance'] },
       { label: 'Fix Expense Records', to: '/expenses/fix', icon: Wrench, roles: ['admin', 'executive', 'finance'] },
       { label: 'Purchase Requests', to: '/purchase-requests', icon: ShoppingCart },
+      { label: 'Needs a Project', to: '/expenses/needs-project', icon: FolderInput },
       { label: 'Transport Jobs', to: '/transportation', icon: Truck },
       { label: 'Purchase Allocation', to: '/purchase-allocation', icon: Layers },
     ],

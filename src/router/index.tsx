@@ -135,6 +135,7 @@ const GeneralLedgerDashboardPage = lazyPage(() => import('@/pages/general-ledger
 const GeneralLedgerFormPage = lazyPage(() => import('@/pages/general-ledger/GeneralLedgerFormPage'))
 const SubLedgerFormPage = lazyPage(() => import('@/pages/general-ledger/SubLedgerFormPage'))
 const PurchaseAllocationPage = lazyPage(() => import('@/pages/purchase-allocation/PurchaseAllocationPage'))
+const NeedsProjectPage = lazyPage(() => import('@/pages/expenses/NeedsProjectPage'))
 const AllocationFormPage = lazyPage(() => import('@/pages/purchase-allocation/AllocationFormPage'))
 const AttendancePage = lazyPage(() => import('@/pages/attendance/AttendancePage'))
 const CashAdvancesPage = lazyPage(() => import('@/pages/cash-advances/CashAdvancesPage'))
@@ -321,6 +322,7 @@ export const router = createBrowserRouter([
               { path: 'expenses/fix', element: <ExpenseFixPage /> },
             ],
           },
+          { path: 'expenses/needs-project', element: <NeedsProjectPage /> },
           { path: 'expenses/:id', element: <ExpenseDetailPage /> },
           { path: 'expenses/:id/edit', element: <ExpenseFormPage /> },
           { path: 'orders', element: <Navigate to="/purchase-requests" replace /> },
