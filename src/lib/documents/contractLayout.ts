@@ -26,6 +26,8 @@ export interface ContractParty {
   /** Who signs for this party, when known. Left as a line to write on otherwise. */
   signatory?: string | null
   signatoryTitle?: string | null
+  /** Already signed (a client accepting an addendum online, 585): fills the block. */
+  signed?: { name: string; title?: string | null; date: string; signature?: string | null; via?: string | null } | null
 }
 
 export interface KeyTerm {
@@ -74,6 +76,15 @@ export interface ContractSpec {
   clauses: Clause[]
   annexes: Annex[]
   witnesses?: boolean
+  /** The line under the title, in place of "Contract No. · Date · Annexes" (label, value). */
+  meta?: [string, string][]
+  /** Bottom-left of every printed page, in place of "Contract No. …". */
+  pageRef?: string
+  /** "DRAFT" across the page while it isn't ready to sign. */
+  watermark?: string | null
+  /** Shown just above the signatures (e.g. how to accept online). */
+  beforeSign?: string | null
+  extraCss?: string
 }
 
 const isSet = (v: string | null | undefined) => !!v && v.trim() !== ''
@@ -89,7 +100,7 @@ const cssText = (s: string) => s.replace(/[\\"<>\r\n]/g, ' ').trim()
 
 const contractCss = (spec: ContractSpec) => `
 @page{margin:18mm 17mm 22mm;
-  @bottom-left{content:"${cssText(spec.number ? `Contract No. ${spec.number}` : spec.title)}";font:7.5pt Inter,Arial,sans-serif;color:#9a927c}
+  @bottom-left{content:"${cssText(spec.pageRef ?? (spec.number ? `Contract No. ${spec.number}` : spec.title))}";font:7.5pt Inter,Arial,sans-serif;color:#9a927c}
   @bottom-center{content:"Initials  ________   ________";font:7.5pt Inter,Arial,sans-serif;color:#9a927c}}
 body{font-size:10.2pt;line-height:1.55}
 .c-title{text-align:center;font-family:"Cormorant Garamond",Georgia,serif;font-size:19pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);margin:4px 0 2px}
@@ -138,6 +149,10 @@ body{font-size:10.2pt;line-height:1.55}
 .c-annex td.r,.c-annex th.r{text-align:right;white-space:nowrap}
 .c-annex tfoot td{font-weight:700;border-top:1.5px solid #17150F;border-bottom:none}
 @media screen and (max-width:720px){.c-parties,.c-sign-grid{grid-template-columns:1fr}.c-terms td.k{width:42%}}
+.c-sig .sig-img{display:block;height:46px;margin:6px 0 -6px auto}
+.c-sig .via{margin-top:6px;font-size:8pt;color:#6b6453}
+.c-note{border:1px dashed #b8ad8c;border-radius:6px;padding:8px 12px;margin-top:16px;font-size:9.2pt;break-inside:avoid}
+${spec.extraCss ?? ''}
 `
 
 function party(p: ContractParty): string {
@@ -173,7 +188,15 @@ function clauses(spec: ContractSpec): string {
 }
 
 function signatures(spec: ContractSpec, verify: VerifyInfo | null): string {
-  const block = (p: ContractParty) => `
+  const block = (p: ContractParty) => p.signed ? `
+<div class="c-sig">
+  <div class="for">For ${esc(p.name || p.role)}</div>
+  <div class="c-line"><span>Name</span><span>${esc(p.signed.name)}</span></div>
+  <div class="c-line"><span>Title</span><span>${esc(p.signed.title ?? '')}</span></div>
+  <div class="c-line"><span>Signature</span><span>${p.signed.signature ? `<img class="sig-img" src="${esc(p.signed.signature)}" alt=""/>` : ''}</span></div>
+  <div class="c-line"><span>Date</span><span>${esc(p.signed.date)}</span></div>
+  ${p.signed.via ? `<div class="via">${esc(p.signed.via)}</div>` : ''}
+</div>` : `
 <div class="c-sig">
   <div class="for">For ${esc(p.name || p.role)}</div>
   <div class="c-line"><span>Name</span><span>${esc(p.signatory ?? '')}</span></div>
@@ -213,7 +236,7 @@ ${t.foot ? `<tfoot><tr>${t.foot.map((v, i) => cell('td', i, v)).join('')}</tr></
 
 /** The whole contract as a printable page. `verify` adds the register's QR to the signature page. */
 export function renderContractHtml(spec: ContractSpec, verify: VerifyInfo | null = null): string {
-  const meta = [
+  const meta = spec.meta ? spec.meta.map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join('') : [
     spec.number ? `<span>Contract No. <b>${esc(spec.number)}</b></span>` : '',
     `<span>Date <b>${esc(spec.date || 'the date of signing')}</b></span>`,
     spec.annexes.length ? `<span>With ${spec.annexes.map(a => `Annex ${esc(a.letter)}`).join(', ')}</span>` : '',
@@ -223,6 +246,7 @@ export function renderContractHtml(spec: ContractSpec, verify: VerifyInfo | null
 <title>${esc([spec.number, spec.title, spec.parties[1].name].filter(Boolean).join(' - '))}</title>
 <style>${documentBaseCss}${contractCss(spec)}</style></head>
 <body>
+${spec.watermark ? `<div class="doc-watermark">${esc(spec.watermark)}</div>` : ''}
 ${renderCenteredLetterhead({ gradient: spec.gradient, date: spec.date })}
 <h1 class="c-title">${esc(spec.title)}${spec.titleAm ? bi('', spec.titleAm) : ''}</h1>
 <div class="c-meta">${meta}</div>
@@ -230,6 +254,7 @@ ${renderCenteredLetterhead({ gradient: spec.gradient, date: spec.date })}
 <p class="c-intro">${esc(spec.intro)}</p>
 ${keyTerms(spec)}
 ${clauses(spec)}
+${spec.beforeSign ? `<div class="c-note">${spec.beforeSign}</div>` : ''}
 ${signatures(spec, verify)}
 ${spec.annexes.map(a => `<section class="c-annex"><h2>Annex ${esc(a.letter)} — ${esc(a.title)}</h2>${annexBody(a)}</section>`).join('')}
 </body></html>`

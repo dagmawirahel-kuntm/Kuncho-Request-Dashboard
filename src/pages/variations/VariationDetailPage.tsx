@@ -82,6 +82,29 @@ export default function VariationDetailPage() {
     },
   })
 
+  // The contract the addendum amends: the client's own on this project
+  // (each payer has theirs, 447), else the one the contract sum names.
+  const { data: contract } = useQuery({
+    queryKey: ['vo-contract', vo?.project_id, vo?.client_id],
+    enabled: !!vo?.project_id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('contracts')
+        .select('id, contract_no, client_id, signed_date, contract_value, contract_value_includes_vat, completion_date, payment_terms, status')
+        .eq('project_id', vo!.project_id).neq('status', 'terminated').order('signed_date', { ascending: true, nullsFirst: false })
+      if (error) throw error
+      const rows = (data ?? []) as { id: string; contract_no: string | null; client_id: string | null; signed_date: string | null; contract_value: number | null; contract_value_includes_vat: boolean | null; completion_date: string | null; payment_terms: string | null }[]
+      const c = rows.find(r => vo!.client_id && r.client_id === vo!.client_id) ?? rows.find(r => r.contract_no && r.contract_no === sum?.base_ref) ?? rows[0] ?? null
+      return c ? {
+        no: c.contract_no, signedOn: c.signed_date, value: c.contract_value == null ? null : Number(c.contract_value),
+        includesVat: !!c.contract_value_includes_vat, completionDate: c.completion_date, paymentTerms: c.payment_terms,
+      } : null
+    },
+  })
+  const previous = useMemo(() => projectVos
+    .filter(v => v.status === 'agreed' && v.id !== vo?.id && v.vo_number < (vo?.vo_number ?? 0))
+    .sort((a, b) => a.vo_number - b.vo_number)
+    .map(v => ({ no: v.vo_number, code: v.vo_code, title: v.title, agreedOn: v.agreed_on, amount: v.amount, total: v.total, days: v.time_extension_days })), [projectVos, vo])
+
   // The contract sum before this VO: the original plus the VOs agreed ahead of it.
   const earlierAgreed = projectVos.filter(v => v.status === 'agreed' && v.id !== vo?.id && v.vo_number < (vo?.vo_number ?? 0)).reduce((s, v) => s + v.total, 0)
   const original = sum?.base_value ?? null
@@ -90,14 +113,15 @@ export default function VariationDetailPage() {
 
   const docInput = useMemo(() => (vo ? {
     code: vo.vo_code, date: vo.submitted_at?.slice(0, 10) ?? vo.instructed_on, projectName: vo.project_name, client: client ?? (vo.client_name ? { client_name: vo.client_name } : null),
-    agreementRef, title: vo.title, description: vo.description, instructedBy: vo.instructed_by, instructedOn: vo.instructed_on,
+    agreementRef, title: vo.title, description: vo.description, origin: VO_ORIGIN[vo.origin], instructedBy: vo.instructed_by, instructedOn: vo.instructed_on,
+    contract: contract ?? null, previous,
     lines, amount: vo.amount, vatRate: vo.vat_rate, total: vo.total, timeExtensionDays: vo.time_extension_days,
     sumBefore, original, signoff, draft: !['ready', 'sent', 'agreed'].includes(vo.status), voNumber: vo.vo_number,
     acceptance: answer?.client_response === 'accepted' && answer.client_signed_name
       ? { name: answer.client_signed_name, title: answer.client_signed_title, date: (answer.client_responded_at ?? vo.agreed_on ?? '').slice(0, 10), signature: answer.client_signature }
       : null,
     acceptUrl: (vo.status === 'ready' || vo.status === 'sent') ? acceptUrl : null,
-  } : null), [vo, client, agreementRef, lines, sumBefore, original, signoff, answer, acceptUrl])
+  } : null), [vo, client, agreementRef, lines, sumBefore, original, signoff, answer, acceptUrl, contract, previous])
   // The company profile reaches the letterhead through setDocumentProfile,
   // so the preview is rebuilt when it loads.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,7 +154,7 @@ export default function VariationDetailPage() {
       if (error) throw error
       const url = `${window.location.origin}/vo/${token as string}`
       await issueDocument({
-        type: 'variation', sourceId: vo.id, number: vo.vo_code, title: 'Variation order', party, total: vo.total,
+        type: 'variation', sourceId: vo.id, number: vo.vo_code, title: 'Contract addendum', party, total: vo.total,
         build: verify => buildVariationAddendumHtml({ ...docInput, draft: false, acceptUrl: url, verify }),
       })
       qc.invalidateQueries({ queryKey: ['issued-documents', 'variation', vo.id] })
@@ -217,7 +241,7 @@ export default function VariationDetailPage() {
             <Panel title={vo.vo_number ? `Addendum No. ${vo.vo_number}` : 'Addendum'} icon={FileSignature} padded={false}>
               {(sendable || vo.status === 'agreed') && docInput && (
                 <div className="flex flex-wrap gap-2 border-b px-4 py-3 dark:border-slate-700">
-                  <DocumentActions compact type="variation" sourceId={vo.id} number={vo.vo_code} title="Variation order" party={party}
+                  <DocumentActions compact type="variation" sourceId={vo.id} number={vo.vo_code} title="Contract addendum" party={party}
                     partyEmail={client?.email} partyPhone={client?.phone_number} total={vo.total}
                     build={verify => buildVariationAddendumHtml({ ...docInput, verify })}
                     // Emailing a VO that is ready to go is sending it to the client.
