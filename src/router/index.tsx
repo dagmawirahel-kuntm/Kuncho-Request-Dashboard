@@ -256,6 +256,7 @@ const NoDepartmentPage = lazyPage(() => import('@/pages/dashboard/NoDepartmentPa
 const RentPage = lazyPage(() => import('@/pages/properties/RentPage'))
 const PropertyFormPage = lazyPage(() => import('@/pages/properties/PropertyFormPage'))
 const WorkOrdersPage = lazyPage(() => import('@/pages/work-orders/WorkOrdersPage'))
+const WorkshopDaySheetPage = lazyPage(() => import('@/pages/workshop/WorkshopDaySheetPage'))
 const WorkOrderFormPage = lazyPage(() => import('@/pages/work-orders/WorkOrderFormPage'))
 const WorkOrderDetailPage = lazyPage(() => import('@/pages/work-orders/WorkOrderDetailPage'))
 const RolesPage = lazyPage(() => import('@/pages/roles/RolesPage'))
@@ -919,6 +920,7 @@ export const router = createBrowserRouter([
           // admin/manager/operations_manager/project_manager, matching
           // work_orders/work_order_labor/work_order_materials RLS (128).
           { path: 'work-orders', element: <WorkOrdersPage /> },
+          { path: 'workshop/sheet', element: <WorkshopDaySheetPage /> },
           { path: 'work-orders/:id', element: <WorkOrderDetailPage /> },
           {
             element: <ProtectedRoute allowedRoles={['admin', 'executive', 'operations_manager', 'project_manager']} />,

@@ -128,6 +128,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Variations', to: '/variations', icon: GitPullRequestArrow, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'sales'] },
       { label: 'Subcontracts', to: '/subcontracts', icon: HardHat, roles: ['admin', 'executive', 'finance', 'project_manager', 'procurement_officer', 'operations_manager'] },
       { label: 'Work Orders', to: '/work-orders', icon: Hammer, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
+      { label: 'Workshop Day Sheet', to: '/workshop/sheet', icon: ClipboardCheck },
       { label: 'Design Packages', to: '/design', icon: PenTool },
       // Three queues, one per approval step: the PM's, finance's, then the
       // executive's. Admin sees the last two, so they carry the step.
