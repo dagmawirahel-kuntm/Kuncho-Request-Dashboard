@@ -12,7 +12,7 @@ import type { Tone } from '@/components/record/Record'
 export const OVERHEAD = '__overhead__'
 
 export type ExpenseIssue =
-  | 'no_project' | 'no_ledger' | 'no_payee' | 'typed_payee' | 'vague_ledger'
+  | 'no_project' | 'no_ledger' | 'no_payee' | 'typed_payee' | 'vague_ledger' | 'mixed_unsorted'
   | 'no_receipt' | 'no_bank_ref' | 'possible_duplicate'
 
 export const ISSUE: Record<ExpenseIssue, { label: string; hint: string; tone: Tone; blocksApproval?: boolean; dismissable?: boolean }> = {
@@ -21,12 +21,13 @@ export const ISSUE: Record<ExpenseIssue, { label: string; hint: string; tone: To
   no_payee:     { label: 'No payee', hint: 'Nobody is named as paid.', tone: 'red' },
   typed_payee:  { label: 'Payee typed in', hint: 'Named in free text — link the vendor so it counts on their statement.', tone: 'amber', dismissable: true },
   vague_ledger: { label: 'Vague ledger', hint: 'Filed under Multiple or Petty — one ledger would say what it was.', tone: 'amber', dismissable: true },
+  mixed_unsorted: { label: 'Mixed, not sorted', hint: 'A mixed purchase order with lines no category can be found for — set the items\' ledgers, or split it by hand.', tone: 'amber', dismissable: true },
   no_receipt:   { label: 'No receipt', hint: 'Paid, with no receipt photo — VAT on it cannot be claimed.', tone: 'amber', dismissable: true },
   no_bank_ref:  { label: 'No bank ref', hint: 'Paid by transfer with no bank reference.', tone: 'amber' },
   possible_duplicate: { label: 'Possible duplicate', hint: 'Same payee and amount within 3 days of another expense.', tone: 'violet', dismissable: true },
 }
 
-export const ISSUE_ORDER: ExpenseIssue[] = ['no_project', 'no_ledger', 'no_payee', 'possible_duplicate', 'typed_payee', 'no_receipt', 'no_bank_ref', 'vague_ledger']
+export const ISSUE_ORDER: ExpenseIssue[] = ['no_project', 'no_ledger', 'no_payee', 'possible_duplicate', 'typed_payee', 'no_receipt', 'no_bank_ref', 'vague_ledger', 'mixed_unsorted']
 
 export interface ExpenseIssueRow {
   id: string
