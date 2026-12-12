@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCheck, Plus, Printer, RotateCcw, Save, Send, Trash2, Loader2, Moon, Search, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, CheckCheck, Plus, Printer, RotateCcw, Save, Send, Trash2, Loader2, Moon, Search, AlertTriangle, Info } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
@@ -14,7 +14,7 @@ import { addisToday, isSunday } from '@/lib/attendance'
 import { useHolidays } from '@/lib/leave'
 import { formatDate } from '@/lib/utils'
 import {
-  OT_KINDS, OT_STATUS, overtimeFormHtml, printHtml, useOtCrew, useOvertimeLines,
+  OT_KINDS, OT_STATUS, otKindInfo, overtimeFormHtml, printHtml, useOtCrew, useOtRates, useOvertimeLines,
   type CrewMember, type OtDecision, type OtKind, type OtLine, type OtSheet,
 } from '@/lib/overtimeSheets'
 
@@ -60,6 +60,7 @@ export default function OvertimeSheetPage() {
   const { data: crew = [] } = useOtCrew()
   const { data: projects = [] } = useProjects()
   const { data: holidays = [] } = useHolidays()
+  const { data: rates } = useOtRates()
   const holidayOn = (d: string) => holidays.find(h => h.holiday_date === d)?.name ?? null
 
   const mine = sheet?.filled_by === profile?.id
@@ -204,7 +205,7 @@ export default function OvertimeSheetPage() {
     const html = overtimeFormHtml({ ref: sheet.ref, written_by: writtenBy }, groups.map(g => ({
       work_date: g.work_date, project: projectName(g.project_id), kinds: g.kinds, hours: Number(g.hours) || 0, task: g.task,
       names: g.staff.map(s => nameOf.get(s) ?? savedById.get(g.lineOf[s])?.employee_name ?? ''),
-    })))
+    })), [], rates)
     if (!printHtml(html)) toast('Allow pop-ups to print', 'error')
   }
 
@@ -269,16 +270,22 @@ export default function OvertimeSheetPage() {
                 : <p className="pt-1 text-sm font-medium">{projectName(g.project_id)}</p>}
             </div>
             <div>
-              <span className={label}>Time</span>
+              <span className={label}>Time <span className="normal-case tracking-normal text-slate-400">· point at a box to see what it means</span></span>
               <div className="flex flex-wrap gap-1.5">
                 {OT_KINDS.map(k => {
                   const on = g.kinds.includes(k.value)
                   return (
-                    <label key={k.value} className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm ${on ? 'border-brand bg-brand/5 font-medium text-slate-800 dark:text-slate-100' : 'text-slate-500 dark:border-slate-600'} ${editable ? 'cursor-pointer' : 'pointer-events-none'}`}>
-                      <input type="checkbox" checked={on} disabled={!editable}
-                        onChange={e => edit(g.key, { kinds: e.target.checked ? [...g.kinds, k.value] : g.kinds.filter(x => x !== k.value) })} />
-                      {k.value === 'night' && <Moon className="h-3.5 w-3.5 text-violet-500" />}{k.label}
-                    </label>
+                    <span key={k.value} className="group relative">
+                      <label className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm ${on ? 'border-brand bg-brand/5 font-medium text-slate-800 dark:text-slate-100' : 'text-slate-500 dark:border-slate-600'} ${editable ? 'cursor-pointer' : ''}`}>
+                        <input type="checkbox" checked={on} disabled={!editable}
+                          onChange={e => edit(g.key, { kinds: e.target.checked ? [...g.kinds, k.value] : g.kinds.filter(x => x !== k.value) })} />
+                        {k.value === 'night' && <Moon className="h-3.5 w-3.5 text-violet-500" />}{k.label}
+                        <Info className="h-3 w-3 text-slate-300" />
+                      </label>
+                      <span role="tooltip" className="pointer-events-none absolute left-0 top-full z-20 mt-1.5 hidden w-64 rounded-lg bg-slate-900 px-3 py-2 text-xs font-normal leading-relaxed text-white shadow-lg group-hover:block group-focus-within:block">
+                        <b className="mb-0.5 block">{k.label}</b>{otKindInfo(k.value, rates)}
+                      </span>
+                    </span>
                   )
                 })}
               </div>

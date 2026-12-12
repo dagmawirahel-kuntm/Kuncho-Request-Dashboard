@@ -104,6 +104,40 @@ function esc(s: string) {
 }
 const ec = (d: string) => { const e = toEthiopian(d); return `${e.day} ${ETHIOPIAN_MONTHS[e.month - 1]} ${e.year}` }
 
+export type OtRates = { day: number; night: number; rest: number; holiday: number; starts: string; ends: string }
+const DEFAULT_RATES: OtRates = { day: 1.5, night: 1.75, rest: 2, holiday: 2.5, starts: '08:30', ends: '17:30' }
+
+/** The staff overtime rates (payroll settings) and the working day (attendance settings), to explain each kind of time. */
+export function useOtRates() {
+  return useQuery({
+    queryKey: ['overtime-rates'],
+    staleTime: 10 * 60_000,
+    queryFn: async (): Promise<OtRates> => {
+      const [o, a] = await Promise.all([
+        supabase.from('labour_overtime_settings').select('staff_evening_multiplier, staff_night_multiplier, staff_rest_day_multiplier, staff_holiday_multiplier').maybeSingle(),
+        supabase.from('attendance_settings').select('day_starts, day_ends').maybeSingle(),
+      ])
+      const r = (o.data ?? {}) as Record<string, number | null>
+      const t = (a.data ?? {}) as Record<string, string | null>
+      return {
+        day: Number(r.staff_evening_multiplier ?? DEFAULT_RATES.day), night: Number(r.staff_night_multiplier ?? DEFAULT_RATES.night),
+        rest: Number(r.staff_rest_day_multiplier ?? DEFAULT_RATES.rest), holiday: Number(r.staff_holiday_multiplier ?? DEFAULT_RATES.holiday),
+        starts: (t.day_starts ?? DEFAULT_RATES.starts).slice(0, 5), ends: (t.day_ends ?? DEFAULT_RATES.ends).slice(0, 5),
+      }
+    },
+  })
+}
+
+/** What each kind of time means, in the words used on screen and on the paper. */
+export function otKindInfo(k: OtKind, r: OtRates = DEFAULT_RATES): string {
+  switch (k) {
+    case 'morning': return `Extra hours on a working day between 06:00 and 22:00: before work starts (${r.starts}) or after it ends (${r.ends}). Paid ×${r.day}.`
+    case 'night': return `Extra hours between 22:00 and 06:00. All the hours in this group count as night hours. Paid ×${r.night}.`
+    case 'sunday': return `Work on Sunday, the weekly rest day: every hour counts. Ticks itself when the date is a Sunday. Paid ×${r.rest}.`
+    case 'holiday': return `Work on a public holiday in the company calendar: every hour counts. Ticks itself when the date is a holiday. Paid ×${r.holiday}.`
+  }
+}
+
 export type CrewMember = { id: string; employee_name: string; role: string | null; staff_type: string | null }
 
 /** Staff who can be put on an overtime sheet (not terminated), for the tick lists. */
@@ -128,7 +162,7 @@ export type PrintGroup = { work_date: string; project: string; kinds: OtKind[]; 
  * the names to tick, each with a signature box. Blank: one group listing the
  * whole crew to tick. Filled: each saved group with the names ticked.
  */
-export function overtimeFormHtml(sheet: { ref: string; written_by: string } | null, groups: PrintGroup[] | null, crew: string[] = []) {
+export function overtimeFormHtml(sheet: { ref: string; written_by: string } | null, groups: PrintGroup[] | null, crew: string[] = [], rates: OtRates = DEFAULT_RATES) {
   const box = (on: boolean) => `<span class="cb">${on ? '✓' : ''}</span>`
   const fmt = (d: string) => `${new Date(d + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(d)}`
   const blocks: (PrintGroup & { blank: boolean })[] = groups?.length
@@ -153,6 +187,8 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
         <div><label>Hours</label><div class="field hours">${g.hours || ''}</div></div>
       </div>
       <div class="kinds"><label>Time</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${k.label}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+      <div class="info"><b>Which box to tick</b>${OT_KINDS.map(k => `<div><b>${k.label}:</b> ${esc(otKindInfo(k.value, rates))}</div>`).join('')}
+        <div>Tick Night together with Sunday or Holiday when the work ran into the night on those days. Different hours or projects: use another group.</div></div>
       <div class="task"><label>Work done</label><div class="field">${esc(g.task)}</div></div>
       <p class="hint">${g.blank ? 'Tick everyone who worked this overtime; each signs their own line.' : `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`}</p>
       <div class="two">${table(cols[0], 0)}${cols[1].length ? table(cols[1], half) : '<div></div>'}</div>
@@ -176,6 +212,8 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
     .kinds { margin-top: 8px; font-size: 12px; } .kinds label { display: inline-block; margin-right: 10px; }
     .cb { display: inline-block; width: 13px; height: 13px; border: 1.3px solid #333; text-align: center; line-height: 13px; font-size: 11px; vertical-align: -2px; }
     .task { margin-top: 8px; } .task .field { min-height: 34px; }
+    .info { margin-top: 6px; border: 1px solid #999; background: #f6f6f6; padding: 5px 8px; font-size: 9px; line-height: 1.45; }
+    .info > b { display: block; font-size: 9.5px; margin-bottom: 1px; }
     .hint { font-size: 9px; color: #555; margin: 8px 0 4px; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }

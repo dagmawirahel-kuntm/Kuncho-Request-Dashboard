@@ -9,7 +9,7 @@ import { Segmented } from '@/components/shared/Segmented'
 import { Pill } from '@/components/record/Record'
 import { addisToday } from '@/lib/attendance'
 import { formatDate } from '@/lib/utils'
-import { OT_STATUS, kindsLabel, overtimeFormHtml, printHtml, useOtCrew, useOvertimeLines, type OtSheet } from '@/lib/overtimeSheets'
+import { OT_STATUS, kindsLabel, overtimeFormHtml, printHtml, useOtCrew, useOtRates, useOvertimeLines, type OtSheet } from '@/lib/overtimeSheets'
 
 type View = 'todo' | 'all' | 'mine' | 'me'
 type SheetRow = OtSheet & { overtime_lines: { hours: number; decision: string; approved_hours: number | null }[] }
@@ -33,6 +33,7 @@ export default function OvertimeSheetsPage() {
     queryFn: async () => (await supabase.rpc('current_staff_id')).data as string | null,
   })
   const { data: crew = [] } = useOtCrew()
+  const { data: rates } = useOtRates()
   const [blankFor, setBlankFor] = useState('Work Shop')
   const [view, setView] = useState<View | null>(null)
   const active: View = view ?? (isHr ? 'todo' : canFile ? 'mine' : seesAll ? 'all' : 'me')
@@ -78,7 +79,7 @@ export default function OvertimeSheetsPage() {
           <div className="inline-flex items-center overflow-hidden rounded-md border text-xs dark:border-slate-600">
             <button onClick={() => {
               const names = crew.filter(c => blankFor === 'all' || c.staff_type === blankFor).map(c => c.employee_name)
-              if (!printHtml(overtimeFormHtml(null, null, names))) toast('Allow pop-ups to print', 'error')
+              if (!printHtml(overtimeFormHtml(null, null, names, rates))) toast('Allow pop-ups to print', 'error')
             }} className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
               <Printer className="h-3.5 w-3.5" /> Print a blank form for
             </button>
