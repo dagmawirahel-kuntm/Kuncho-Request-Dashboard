@@ -5,7 +5,7 @@ import {
   Handshake,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
-import { useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
+import { useIsDriver, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
 import { useOwnsBucket } from '@/lib/buckets'
 
 export interface NavItem {
@@ -29,6 +29,8 @@ export interface NavItem {
   // another desk holds the badge rather than the role, and would otherwise
   // lose the entries to the surfaces the badge already lets them use.
   showIfLogisticsOfficer?: boolean
+  /** Shown to anyone whose staff record is a Driver, whatever their login role. */
+  showIfDriver?: boolean
   // Shown to whoever owns a cost bucket (503), whatever their role: they
   // approve its spending before finance.
   showIfBucketOwner?: boolean
@@ -189,7 +191,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Stock', label: 'Duplicates', to: '/stock/duplicates', icon: Copy, roles: ['admin', 'executive', 'stock_manager', 'procurement_officer'] },
       { subgroup: 'Stock', label: 'Dispatch Queue', to: '/stock/dispatch-queue', icon: Truck, roles: ['admin', 'executive', 'stock_manager', 'procurement_officer'] },
       { subgroup: 'Stock', label: 'Tools', to: '/stock/tools', icon: Wrench, roles: ['admin', 'executive', 'stock_manager'] },
-      { subgroup: 'Fleet', label: 'My Trips', to: '/my-trips', icon: Route, roles: ['logistics_officer'], showIfLogisticsOfficer: true },
+      { subgroup: 'Fleet', label: 'My Trips', to: '/my-trips', icon: Route, roles: ['logistics_officer'], showIfLogisticsOfficer: true, showIfDriver: true },
       { subgroup: 'Fleet', label: 'Fleet & Logistics', to: '/logistics', icon: Car, animateIcon: 'car-twist-anim' },
       { subgroup: 'Fleet', label: 'Transport Insights', to: '/logistics/insights', icon: TrendingUp },
       { subgroup: 'Fleet', label: 'Vehicle Maintenance', to: '/fleet/maintenance', icon: Wrench },
@@ -282,6 +284,7 @@ export function useNavItemVisible(): (item: NavItem) => boolean {
   const { managesAny } = useMyManagedProjects()
   const { hasAny: isForemanWithProjects } = useMySiteForemanProjects()
   const ownsBucket = useOwnsBucket()
+  const { isDriver } = useIsDriver()
   return (item: NavItem) =>
     !item.roles
     // The login role, or one held as a badge (operations manager, 447).
@@ -301,4 +304,6 @@ export function useNavItemVisible(): (item: NavItem) => boolean {
     || (!!item.showIfSiteForeman && isForemanWithProjects)
     // Owner of a cost bucket: approves its spending on the Overhead page.
     || (!!item.showIfBucketOwner && ownsBucket)
+    // Drivers: My Trips is their landing page.
+    || (!!item.showIfDriver && isDriver)
 }
