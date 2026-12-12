@@ -138,6 +138,8 @@ const PurchaseAllocationPage = lazyPage(() => import('@/pages/purchase-allocatio
 const NeedsProjectPage = lazyPage(() => import('@/pages/expenses/NeedsProjectPage'))
 const AllocationFormPage = lazyPage(() => import('@/pages/purchase-allocation/AllocationFormPage'))
 const AttendancePage = lazyPage(() => import('@/pages/attendance/AttendancePage'))
+const OvertimeSheetsPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetsPage'))
+const OvertimeSheetPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetPage'))
 const CashAdvancesPage = lazyPage(() => import('@/pages/cash-advances/CashAdvancesPage'))
 const CashAdvanceFormPage = lazyPage(() => import('@/pages/cash-advances/CashAdvanceFormPage'))
 const TaxesPage = lazyPage(() => import('@/pages/taxes/TaxesPage'))
@@ -298,6 +300,10 @@ export const router = createBrowserRouter([
           // sees their own day; the page and RLS decide who records whom.
           // Casual labour is recorded under /labour, which pays it.
           { path: 'timesheet', element: <AttendancePage /> },
+          // Paper overtime sheets (593): open to everyone — PMs and the workshop
+          // lead write them, HR approves, each person sees their own overtime.
+          { path: 'overtime-sheets', element: <OvertimeSheetsPage /> },
+          { path: 'overtime-sheets/:id', element: <OvertimeSheetPage /> },
           { path: 'timesheet/new', element: <Navigate to="/timesheet" replace /> },
           { path: 'timesheet/:id/edit', element: <Navigate to="/timesheet" replace /> },
           { path: 'attendance', element: <Navigate to="/timesheet" replace /> },
