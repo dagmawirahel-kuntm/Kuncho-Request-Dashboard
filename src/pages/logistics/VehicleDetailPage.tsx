@@ -25,6 +25,9 @@ import { VehicleEnergyGauge } from '@/components/fleet/VehicleEnergyGauge'
 import { VehiclePapers } from '@/components/fleet/VehiclePapers'
 import { VehicleRunningCosts } from '@/components/fleet/VehicleRunningCosts'
 import { VehicleConditionLog } from '@/components/fleet/VehicleConditionLog'
+import { VehicleHomeLog } from '@/components/fleet/VehicleHomeLog'
+import { useOdometerPoints } from '@/hooks/useOdometerPoints'
+import { estimateFuel } from '@/lib/fuelEstimate'
 import { DriverBadge, PaperSticker } from '@/components/fleet/VehiclePhotoBits'
 import { worstPaper, type FleetPaper } from '@/lib/fleet'
 
@@ -115,6 +118,10 @@ export default function VehicleDetailPage() {
     },
     retry: false,
   })
+
+  const { data: allOdoPoints = [] } = useOdometerPoints(id ? [id] : [])
+  const odoPoints = allOdoPoints.filter(p => p.vehicle_id === id)
+  const staffNameById = new Map((allStaff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name]))
 
   async function setDriver(driverId: string | null) {
     const { error } = await supabase.from('vehicles').update({ assigned_driver_id: driverId }).eq('id', id!)
@@ -409,8 +416,12 @@ export default function VehicleDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <VehiclePapers vehicleId={vehicle.id} driverStaffId={vehicle.assigned_driver_id} canManage={canManage}
-          driverName={driverOptions.find(d => d.id === vehicle.assigned_driver_id)?.employee_name ?? null} />
+        <div className="space-y-5">
+          <VehicleHomeLog points={odoPoints} estimate={estimateFuel(odoPoints, vehicle)} isFuel={vehicle.energy_type === 'fuel'}
+            staffName={sid => (sid ? staffNameById.get(sid) ?? null : null)} />
+          <VehiclePapers vehicleId={vehicle.id} driverStaffId={vehicle.assigned_driver_id} canManage={canManage}
+            driverName={driverOptions.find(d => d.id === vehicle.assigned_driver_id)?.employee_name ?? null} />
+        </div>
         <div className="space-y-5">
           <VehicleRunningCosts vehicleId={vehicle.id} isFuel={vehicle.energy_type === 'fuel'} />
         </div>
