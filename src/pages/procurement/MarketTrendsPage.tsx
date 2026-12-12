@@ -176,22 +176,35 @@ export default function MarketTrendsPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set()) }}>
-          <Stat label="Stock items priced" value={`${stats.priced} of ${stats.total}`} sub={`${Math.round((stats.priced / Math.max(stats.total, 1)) * 100)}% have a price`} />
-        </StatButton>
-        <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['fresh'])) }}>
-          <Stat label="Fresh" value={stats.fresh} tone="green" sub="safe to quote from" />
-        </StatButton>
-        <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['aging', 'stale', 'outdated'])) }}>
-          <Stat label="Getting old" value={stats.aging + stats.outdated} tone={stats.aging + stats.outdated ? 'amber' : undefined}
-            sub={stats.outdated ? `${stats.outdated} outdated · check first` : 'check before quoting'} />
-        </StatButton>
-        <StatButton onClick={() => { setTab('stock'); setCoverage('unpriced'); setFreshFilter(new Set()) }}>
-          <Stat label="No price yet" value={stats.unpriced} tone={stats.unpriced ? 'red' : undefined} sub="never bought or quoted" />
-        </StatButton>
-        <StatButton onClick={() => { setTab('free'); setFreshFilter(new Set()) }}>
-          <Stat label="Not in the stock list" value={freeRows.length} sub="bought under a typed name" />
-        </StatButton>
+        {isLoading ? (
+          <>
+            <StatPlaceholder label="Stock items priced" />
+            <StatPlaceholder label="Fresh" />
+            <StatPlaceholder label="Getting old" />
+            <StatPlaceholder label="No price yet" />
+          </>
+        ) : (
+          <>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set()) }}>
+              <Stat label="Stock items priced" value={`${stats.priced} of ${stats.total}`} sub={`${Math.round((stats.priced / Math.max(stats.total, 1)) * 100)}% have a price`} />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['fresh'])) }}>
+              <Stat label="Fresh" value={stats.fresh} tone="green" sub="safe to quote from" />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['aging', 'stale', 'outdated'])) }}>
+              <Stat label="Getting old" value={stats.aging + stats.outdated} tone={stats.aging + stats.outdated ? 'amber' : undefined}
+                sub={stats.outdated ? `${stats.outdated} outdated · check first` : 'check before quoting'} />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('unpriced'); setFreshFilter(new Set()) }}>
+              <Stat label="No price yet" value={stats.unpriced} tone={stats.unpriced ? 'red' : undefined} sub="never bought or quoted" />
+            </StatButton>
+          </>
+        )}
+        {freeLoading ? <StatPlaceholder label="Not in the stock list" /> : (
+          <StatButton onClick={() => { setTab('free'); setFreshFilter(new Set()) }}>
+            <Stat label="Not in the stock list" value={freeRows.length} sub="bought under a typed name" />
+          </StatButton>
+        )}
       </div>
 
       {stats.dupItems > 0 && (
@@ -208,7 +221,12 @@ export default function MarketTrendsPage() {
         </div>
       )}
 
-      {(stats.rises.length > 0 || stats.drops.length > 0) ? (
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" role="status" aria-label="Loading price changes">
+          <MoversPlaceholder title="Went up" icon={<TrendingUp className="h-4 w-4 text-red-500" />} />
+          <MoversPlaceholder title="Came down" icon={<TrendingDown className="h-4 w-4 text-emerald-500" />} />
+        </div>
+      ) : (stats.rises.length > 0 || stats.drops.length > 0) ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           <MoversCard title="Went up" icon={<TrendingUp className="h-4 w-4 text-red-500" />} rows={stats.rises} onOpen={openStock} />
           <MoversCard title="Came down" icon={<TrendingDown className="h-4 w-4 text-emerald-500" />} rows={stats.drops} onOpen={openStock} />
@@ -222,8 +240,8 @@ export default function MarketTrendsPage() {
       <div className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
         <div className="border-b px-4 dark:border-slate-700">
           <RecordTabs<Tab> active={tab} onChange={setTab} tabs={[
-            { id: 'stock', label: 'Stock items', count: filtered.length },
-            { id: 'free', label: 'Not in the stock list', count: freeFiltered.length },
+            { id: 'stock', label: 'Stock items', count: isLoading ? undefined : filtered.length },
+            { id: 'free', label: 'Not in the stock list', count: freeLoading ? undefined : freeFiltered.length },
           ]} />
         </div>
 
@@ -283,7 +301,7 @@ export default function MarketTrendsPage() {
         </div>
 
         {tab === 'stock' ? (
-          isLoading ? <p className="py-12 text-center text-sm text-slate-400">Loading…</p>
+          isLoading ? <TablePlaceholder cols={7} />
             : filtered.length === 0 ? <p className="py-12 text-center text-sm text-slate-400">No items match.</p>
             : (
               <div className="overflow-x-auto border-t dark:border-slate-700">
@@ -354,7 +372,7 @@ export default function MarketTrendsPage() {
               </div>
             )
         ) : (
-          freeLoading ? <p className="py-12 text-center text-sm text-slate-400">Loading…</p>
+          freeLoading ? <TablePlaceholder cols={7} />
             : freeFiltered.length === 0 ? <p className="py-12 text-center text-sm text-slate-400">Nothing here.</p>
             : (
               <>
@@ -442,6 +460,56 @@ function moveOf(p: LatestPriceRow): number | null {
 
 function StatButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return <button onClick={onClick} className="rounded-xl text-left transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand">{children}</button>
+}
+
+/** A number card's shape while the prices load, instead of a 0 that jumps. */
+function StatPlaceholder({ label }: { label: string }) {
+  return (
+    <div className="min-w-0 rounded-xl border bg-white px-3 py-2.5 shadow-sm dark:border-slate-700 dark:bg-slate-800" role="status" aria-label={`${label}: loading`}>
+      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+      <div className="shimmer mt-1.5 h-5 w-16 rounded" />
+      <div className="shimmer mt-1.5 h-2.5 w-24 rounded" />
+    </div>
+  )
+}
+
+function MoversPlaceholder({ title, icon }: { title: string; icon: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{icon}{title}</h3>
+      <ul className="divide-y dark:divide-slate-700">
+        {[0, 1, 2, 3, 4].map(i => (
+          <li key={i} className="flex items-center justify-between gap-3 py-2">
+            <div className="shimmer h-3 rounded" style={{ width: `${55 - (i % 3) * 10}%` }} />
+            <div className="shimmer h-3 w-28 shrink-0 rounded" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The table's rows in grey while it loads. */
+function TablePlaceholder({ cols, rows = 8 }: { cols: number; rows?: number }) {
+  return (
+    <div className="overflow-hidden border-t dark:border-slate-700" role="status" aria-label="Loading prices">
+      <div className="divide-y dark:divide-slate-700">
+        {Array.from({ length: rows }, (_, r) => (
+          <div key={r} className="flex items-center gap-4 px-4 py-3">
+            <div className="min-w-0 flex-[2] space-y-1.5">
+              <div className="shimmer h-3 rounded" style={{ width: `${75 - (r % 3) * 15}%` }} />
+              <div className="shimmer h-2.5 w-1/3 rounded" />
+            </div>
+            {Array.from({ length: cols - 1 }, (_, c) => (
+              <div key={c} className={`flex-1 ${c > 2 ? 'hidden sm:block' : ''}`}>
+                <div className="shimmer h-3 rounded" style={{ width: `${60 - ((r + c) % 3) * 12}%` }} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function MoversCard({ title, icon, rows, onOpen }: { title: string; icon: React.ReactNode; rows: LatestPriceRow[]; onOpen: (r: LatestPriceRow) => void }) {
