@@ -50,6 +50,9 @@ export interface OtLine {
   /** 593d: the kind of time ticked on the paper, and the group of workers the line belongs to. */
   kinds: OtKind[]
   group_no: number
+  /** 593f: the job the overtime was for, and why someone new to it joined. */
+  work_order_id?: string | null
+  join_reason?: string | null
   // from v_overtime_lines
   ref?: string
   sheet_status?: OtStatus
@@ -58,6 +61,8 @@ export interface OtLine {
   filled_by_name?: string | null
   written_by_name?: string | null
   payroll_record?: string | null
+  work_order_code?: string | null
+  work_order_title?: string | null
 }
 
 export const OT_STATUS: Record<OtStatus, { label: string; tone: 'slate' | 'amber' | 'green' }> = {

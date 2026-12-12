@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Hammer, Loader2, Printer, Save } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
@@ -27,7 +26,6 @@ export default function WorkshopJobPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { toast } = useToast()
-  const { user } = useAuth()
   const { data: projects = [] } = useProjects()
   const { data: crew = [] } = useOtCrew()
 
@@ -56,20 +54,15 @@ export default function WorkshopJobPage() {
   async function save(andPrint: boolean) {
     if (problem) { toast(problem, 'error'); return }
     setSaving(true)
-    const { data, error } = await supabase.from('work_orders').insert([{
-      work_type: 'workshop', project_id: projectId, title: title.trim(), scope_of_work: note.trim(), status: 'requested',
-      requested_by: user?.id ?? null, assigned_lead_staff_id: lead, target_completion_date: due || null,
-    }]).select('id').single()
-    if (error) { setSaving(false); toast(error.message, 'error'); return }
-    const woId = (data as { id: string }).id
-    const { data: me } = await supabase.rpc('current_staff_id')
-    const crewRows = staff.filter(s => s !== lead).map(s => ({ work_order_id: woId, staff_id: s, assigned_by_staff_id: (me as string | null) ?? null }))
-    const res = crewRows.length ? await supabase.from('work_order_crew').insert(crewRows) : { error: null }
+    const { data, error } = await supabase.rpc('register_workshop_job', {
+      p_project: projectId, p_title: title.trim(), p_note: note.trim(), p_due: due || null, p_lead: lead, p_staff: staff,
+    })
     setSaving(false)
-    if (res.error) toast(`Job saved, but the crew wasn't: ${res.error.message}`, 'error')
+    if (error) { toast(error.message, 'error'); return }
+    const { id: woId, code } = data as { id: string; code: string | null }
     for (const k of ['work-orders', 'work-order-board', 'work-order-crew', 'open-work-orders']) qc.invalidateQueries({ queryKey: [k] })
-    toast('Workshop job registered', 'success')
-    if (andPrint && !printHtml(card(null))) toast('Allow pop-ups to print the job card', 'error')
+    toast(`Workshop job ${code ?? ''} registered`, 'success')
+    if (andPrint && !printHtml(card(code))) toast('Allow pop-ups to print the job card', 'error')
     navigate(`/work-orders/${woId}`)
   }
 

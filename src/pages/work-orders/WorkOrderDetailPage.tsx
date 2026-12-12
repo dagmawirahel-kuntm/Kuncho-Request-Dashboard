@@ -116,7 +116,7 @@ export default function WorkOrderDetailPage() {
               {effect?.blocked && <Pill tone="red">Blocked</Pill>}
               <span className="text-xs text-slate-500">{wo.work_type === 'workshop' ? 'In the workshop' : 'On site'}</span>
             </div>
-            <h1 className="mt-1 text-xl font-bold text-slate-800 dark:text-slate-100">{wo.title || wo.scope_of_work}</h1>
+            <h1 className="mt-1 text-xl font-bold text-slate-800 dark:text-slate-100">{(wo as { code?: string | null }).code && <span className="mr-2 font-mono text-base text-slate-400">{(wo as { code?: string | null }).code}</span>}{wo.title || wo.scope_of_work}</h1>
             <p className="text-sm text-slate-500">{wo.projects?.project_name ?? '—'}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
