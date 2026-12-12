@@ -51,7 +51,7 @@ export default function OvertimeSheetPage() {
   const { data: projects = [] } = useProjects()
 
   const mine = sheet?.filled_by === profile?.id
-  const editable = !!sheet && ((sheet.status === 'draft' && (mine || isHr)) || (isHr && sheet.status !== 'decided'))
+  const editable = !!sheet && sheet.status === 'draft' && (mine || isHr)
   const deciding = !!sheet && isHr && sheet.status !== 'draft'
 
   const [lines, setLines] = useState<Draft[]>([])
@@ -209,19 +209,19 @@ export default function OvertimeSheetPage() {
       </div>
 
       <div className="overflow-x-auto rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <table className="min-w-[1100px] w-full text-sm">
+        <table className={`${editable ? 'min-w-[1320px]' : 'min-w-[1180px]'} w-full table-fixed text-sm`}>
           <thead className="text-xs text-slate-500 dark:text-slate-400">
             <tr className="border-b dark:border-slate-700">
               <th className="w-8 px-2 py-2">#</th>
-              <th className="w-32 px-2 py-2 text-left font-medium">Date</th>
-              <th className="w-52 px-2 py-2 text-left font-medium">Worker</th>
-              <th className="w-52 px-2 py-2 text-left font-medium">Project</th>
-              <th className="w-32 px-2 py-2 text-left font-medium">Where</th>
-              <th className="w-24 px-2 py-2 text-left font-medium">From</th>
-              <th className="w-24 px-2 py-2 text-left font-medium">To</th>
-              <th className="w-20 px-2 py-2 text-right font-medium">Hours</th>
+              <th className={`${editable ? 'w-36' : 'w-40'} px-2 py-2 text-left font-medium`}>Date</th>
+              <th className={`${editable ? 'w-48' : 'w-40'} px-2 py-2 text-left font-medium`}>Worker</th>
+              <th className={`${editable ? 'w-52' : 'w-44'} px-2 py-2 text-left font-medium`}>Project</th>
+              <th className={`${editable ? 'w-32' : 'w-28'} px-2 py-2 text-left font-medium`}>Where</th>
+              <th className={`${editable ? 'w-32' : 'w-16'} px-2 py-2 text-left font-medium`}>From</th>
+              <th className={`${editable ? 'w-32' : 'w-16'} px-2 py-2 text-left font-medium`}>To</th>
+              <th className="w-16 px-2 py-2 text-right font-medium">Hours</th>
               <th className="px-2 py-2 text-left font-medium">Work done</th>
-              {deciding || sheet.status === 'decided' ? <th className="w-72 px-2 py-2 text-left font-medium">HR</th> : <th className="w-16" />}
+              {deciding || sheet.status === 'decided' ? <th className="w-64 px-2 py-2 text-left font-medium">HR</th> : <th className="w-16" />}
             </tr>
           </thead>
           <tbody className="divide-y dark:divide-slate-700/60">
@@ -232,21 +232,25 @@ export default function OvertimeSheetPage() {
               return (
                 <tr key={l.key} className="align-top">
                   <td className="px-2 py-1.5 text-center text-xs text-slate-400">{i + 1}</td>
-                  <td className="px-2 py-1.5"><input type="date" className={input} value={l.work_date} max={addisToday()} disabled={!editable} onChange={e => edit(l.key, { work_date: e.target.value })} /></td>
+                  <td className="px-2 py-1.5">{editable ? <input type="date" className={input} value={l.work_date} max={addisToday()} onChange={e => edit(l.key, { work_date: e.target.value })} />
+                    : <span className="inline-block pt-1 text-slate-600 dark:text-slate-300">{formatDate(l.work_date)}</span>}</td>
                   <td className="px-2 py-1.5">{editable ? <SearchableSelect value={l.staff_id} onChange={v => edit(l.key, { staff_id: v })} options={staffOptions} placeholder="Who?" />
-                    : <span className="font-medium text-slate-700 dark:text-slate-200">{sv?.employee_name}</span>}</td>
+                    : <span className="inline-block pt-1 font-medium text-slate-700 dark:text-slate-200">{sv?.employee_name}</span>}</td>
                   <td className="px-2 py-1.5">{editable ? <SearchableSelect value={l.project_id} onChange={v => edit(l.key, { project_id: v })} options={projectOptions} placeholder="Which project?" />
-                    : <span>{sv?.project_name ?? '—'}</span>}</td>
-                  <td className="px-2 py-1.5">
-                    <input className={input} list="ot-places" value={l.place} disabled={!editable} onChange={e => edit(l.key, { place: e.target.value })} placeholder="Workshop, site…" />
-                  </td>
-                  <td className="px-2 py-1.5"><input type="time" className={input} value={l.start_time} disabled={!editable} onChange={e => edit(l.key, { start_time: e.target.value })} /></td>
-                  <td className="px-2 py-1.5"><input type="time" className={input} value={l.end_time} disabled={!editable} onChange={e => edit(l.key, { end_time: e.target.value })} /></td>
+                    : <span className="inline-block pt-1">{sv?.project_name ?? '—'}</span>}</td>
+                  <td className="px-2 py-1.5">{editable ? <input className={input} list="ot-places" value={l.place} onChange={e => edit(l.key, { place: e.target.value })} placeholder="Workshop, site…" />
+                    : <span className="inline-block pt-1">{l.place || '—'}</span>}</td>
+                  <td className="px-2 py-1.5">{editable ? <input type="time" className={input} value={l.start_time} onChange={e => edit(l.key, { start_time: e.target.value })} />
+                    : <span className="inline-block pt-1 tabular-nums">{l.start_time || '—'}</span>}</td>
+                  <td className="px-2 py-1.5">{editable ? <input type="time" className={input} value={l.end_time} onChange={e => edit(l.key, { end_time: e.target.value })} />
+                    : <span className="inline-block pt-1 tabular-nums">{l.end_time || '—'}</span>}</td>
                   <td className="px-2 py-1.5 text-right">
                     {c ? <span className="inline-block pt-1 tabular-nums font-medium">{c.hours}{c.night > 0 && <span title={`${c.night} h at night (22:00–06:00)`} className="ml-1 inline-flex items-center text-[11px] text-violet-600"><Moon className="h-3 w-3" />{c.night}</span>}</span>
-                      : <input type="number" min={0.5} max={16} step={0.5} className={`${input} text-right`} value={l.hours} disabled={!editable} onChange={e => edit(l.key, { hours: e.target.value })} />}
+                      : editable ? <input type="number" min={0.5} max={16} step={0.5} className={`${input} text-right`} value={l.hours} onChange={e => edit(l.key, { hours: e.target.value })} />
+                      : <span className="inline-block pt-1 tabular-nums font-medium">{l.hours}</span>}
                   </td>
-                  <td className="px-2 py-1.5"><input className={input} value={l.task} disabled={!editable} onChange={e => edit(l.key, { task: e.target.value })} placeholder="What they did" /></td>
+                  <td className="px-2 py-1.5">{editable ? <input className={input} value={l.task} onChange={e => edit(l.key, { task: e.target.value })} placeholder="What they did" />
+                    : <span className="inline-block pt-1 text-slate-600 dark:text-slate-300">{l.task || '—'}</span>}</td>
                   {(deciding || sheet.status === 'decided') && l.id ? (
                     <td className="px-2 py-1.5">
                       {sv?.payroll_id ? <Pill tone="green">Paid{sv.payroll_record ? ` · ${sv.payroll_record}` : ''}</Pill> : deciding ? (

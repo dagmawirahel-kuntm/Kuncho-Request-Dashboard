@@ -74,7 +74,7 @@ export function StaffSheetRecord({ staffId }: { staffId: string }) {
           <ul className="max-h-72 divide-y overflow-y-auto text-sm dark:divide-slate-700/60">
             {ot.slice(0, 40).map(l => (
               <li key={l.id} className="flex items-center gap-3 px-4 py-1.5">
-                <span className="w-24 shrink-0 text-xs text-slate-500">{formatDate(l.work_date)}</span>
+                <span className="w-40 shrink-0 text-xs text-slate-500">{formatDate(l.work_date)}</span>
                 <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">{[l.project_name, l.place].filter(Boolean).join(' · ')}{l.task ? <span className="text-slate-400"> · {l.task}</span> : ''}</span>
                 <span className="tabular-nums">{Number(l.decision === 'approved' ? l.approved_hours ?? l.hours : l.hours)} h</span>
                 <Link to={`/overtime-sheets/${l.sheet_id}`} className={`w-20 text-right text-xs ${l.decision === 'approved' ? 'text-emerald-600' : l.decision === 'rejected' ? 'text-red-600 line-through' : 'text-amber-600'}`}>{l.ref}</Link>
