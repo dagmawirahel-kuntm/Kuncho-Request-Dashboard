@@ -566,3 +566,18 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'public' AS $$
   ORDER BY 1, 2
 $$;
 GRANT EXECUTE ON FUNCTION market_category_index(integer) TO authenticated;
+
+-- Who can own a price check: active procurement officers' staff records.
+-- user_profiles is only readable to its owner, so this hands out names only.
+CREATE OR REPLACE FUNCTION price_check_owner_options()
+RETURNS TABLE (staff_id uuid, employee_name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+  SELECT s.id, s.employee_name
+  FROM user_profiles u
+  JOIN staff s ON s.user_id = u.id
+  WHERE u.role::text = 'procurement_officer' AND u.account_status IS DISTINCT FROM 'disabled'
+    AND get_user_role()::text IN ('admin', 'executive', 'procurement_officer', 'finance')
+  ORDER BY s.employee_name
+$$;
+REVOKE ALL ON FUNCTION price_check_owner_options() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION price_check_owner_options() TO authenticated;

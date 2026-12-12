@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { Clock, X, Check, AlertTriangle } from 'lucide-react'
 import { useCheckRequests, useFulfillPriceCheck, useCancelPriceCheck, useLatestPrices, useMarketSearch, sourceLabel, type LatestPriceRow } from '@/hooks/useMarketPrices'
 import { useToast } from '@/contexts/ToastContext'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { FreshnessPill } from '@/components/market/MarketBits'
 import { formatCurrency, formatDate, formatDateGC } from '@/lib/utils'
+import { useMyStaffId } from '@/hooks/useMyStaff'
 
 const fieldCls = 'w-full mt-1 rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100'
 
@@ -28,6 +29,34 @@ export default function PriceCheckRequestsPage() {
   const [cancelling, setCancelling] = useState<RequestRow | null>(null)
   const [cancelReason, setCancelReason] = useState('')
   const [now] = useState(() => Date.now())
+  const [who, setWho] = useState<'all' | 'mine' | 'unowned'>('all')
+  const { data: me } = useMyStaffId()
+  const qc = useQueryClient()
+
+  // Whoever in procurement can answer: procurement officers' staff records.
+  const { data: owners = [] } = useQuery({
+    queryKey: ['price-check-owners'],
+    staleTime: 600_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('price_check_owner_options')
+      if (error) throw error
+      return ((data ?? []) as { staff_id: string; employee_name: string }[]).map(r => ({ id: r.staff_id, employee_name: r.employee_name }))
+    },
+  })
+  const ownerOptions = useMemo(() => {
+    const list = [...owners]
+    if (me && !list.some(o => o.id === me.id)) list.push({ id: me.id, employee_name: me.employee_name })
+    return list
+  }, [owners, me])
+
+  async function setOwner(id: string, staffId: string | null) {
+    const { error } = await supabase.from('market_price_check_requests').update({ assigned_to_staff_id: staffId, updated_at: new Date().toISOString() }).eq('id', id)
+    if (error) { toast(error.message, 'error'); return }
+    qc.invalidateQueries({ queryKey: ['market-check-requests'] })
+  }
+
+  const shown = rows.filter((r: RequestRow) => who === 'all' || (who === 'mine' ? r.assigned_to_staff_id === me?.id : !r.assigned_to_staff_id))
+  const weekOld = rows.filter((r: RequestRow) => now - new Date(r.created_at).getTime() > 7 * 86400000).length
 
   const today = new Date(now).toISOString().slice(0, 10)
   const overdue = rows.filter((r: RequestRow) => r.needed_by && r.needed_by < today).length
@@ -50,17 +79,30 @@ export default function PriceCheckRequestsPage() {
           Prices people need checked before they quote or order. Answering one adds a verified price to Market Trends and, if it came from a purchase request line, puts the price on that line.
           {overdue > 0 && <span className="ml-1 font-medium text-red-600">{overdue} past the date needed.</span>}
         </p>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          A check closes by itself when the line it came from is bought, or when a newer purchase or quote of the item comes in. Checks open more than a week go to their owner (or all of procurement) every Monday.
+          {weekOld > 0 && <span className="ml-1 font-medium text-amber-600">{weekOld} waiting over a week.</span>}
+        </p>
       </div>
+
+      {rows.length > 0 && (
+        <div className="inline-flex rounded-md border bg-white p-0.5 text-xs dark:border-slate-600 dark:bg-slate-800" role="group" aria-label="Whose checks">
+          {([['all', `All (${rows.length})`], ['mine', 'Mine'], ['unowned', 'No owner']] as const).map(([k, label]) => (
+            <button key={k} onClick={() => setWho(k)} aria-pressed={who === k}
+              className={`rounded px-2.5 py-1 font-medium ${who === k ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700'}`}>{label}</button>
+          ))}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="rounded-xl border bg-white py-12 text-center text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-800">Loading…</div>
-      ) : rows.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="rounded-xl border bg-white py-12 text-center text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-800">
-          Nothing waiting. When someone asks for a price check, it lands here.
+          {rows.length === 0 ? 'Nothing waiting. When someone asks for a price check, it lands here.' : 'None here.'}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="w-full min-w-[960px] text-sm">
             <thead className="border-b bg-slate-50 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40">
               <tr>
                 <th className="px-4 py-2 text-left font-medium">Item</th>
@@ -69,11 +111,12 @@ export default function PriceCheckRequestsPage() {
                 <th className="px-2 py-2 text-left font-medium">Why</th>
                 <th className="px-2 py-2 text-left font-medium">Needed by</th>
                 <th className="px-2 py-2 text-left font-medium">Waiting</th>
+                <th className="px-2 py-2 text-left font-medium">Owner</th>
                 <th className="px-2 py-2 text-right font-medium"></th>
               </tr>
             </thead>
             <tbody className="divide-y dark:divide-slate-700">
-              {rows.map((r: RequestRow) => {
+              {shown.map((r: RequestRow) => {
                 const days = Math.floor((now - new Date(r.created_at).getTime()) / 86400000)
                 const known: LatestPriceRow | undefined = r.stock_item_id ? latestBy.get(r.stock_item_id) : undefined
                 const late = r.needed_by && r.needed_by < today
@@ -100,7 +143,14 @@ export default function PriceCheckRequestsPage() {
                     </td>
                     <td className="max-w-xs truncate px-2 py-2 text-xs text-slate-500" title={r.reason ?? ''}>{r.reason ?? '—'}</td>
                     <td className={`px-2 py-2 text-xs ${late ? 'font-semibold text-red-600' : 'text-slate-500'}`}>{r.needed_by ? formatDateGC(r.needed_by) : '—'}{late ? ' · late' : ''}</td>
-                    <td className="px-2 py-2 text-xs tabular-nums text-slate-500">{days}d</td>
+                    <td className={`px-2 py-2 text-xs tabular-nums ${days > 14 ? 'font-semibold text-red-600 dark:text-red-400' : days > 7 ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-slate-500'}`}>{days}d</td>
+                    <td className="px-2 py-2">
+                      <select value={r.assigned_to_staff_id ?? ''} onChange={e => setOwner(r.id, e.target.value || null)} aria-label="Owner"
+                        className="max-w-[9rem] rounded-md border px-1.5 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                        <option value="">No owner</option>
+                        {ownerOptions.map(o => <option key={o.id} value={o.id}>{o.id === me?.id ? `${o.employee_name} (me)` : o.employee_name}</option>)}
+                      </select>
+                    </td>
                     <td className="whitespace-nowrap px-2 py-2 text-right">
                       <button onClick={() => setFulfilling(r)} className="mr-2 inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1 text-xs text-white hover:bg-brand/90">
                         <Check className="h-3 w-3" /> Give the price

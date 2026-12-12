@@ -1154,3 +1154,9 @@ button:not(:disabled):active { transform: translateY(1px); }
 @media (prefers-reduced-motion: reduce) {
   .fleet-pulse { animation: none; }
 }
+
+/* ── Market Trends price index chart (MarketTrends › Price index) ──────────
+   One series hue plus a gray, dashed "all materials" context line; dark mode
+   steps the same hue for the dark surface. */
+.mt-index { --mt-series: #257de0; --mt-context: #8a8f98; --mt-grid: #eef1f5; --mt-axis: #94a3b8; --mt-surface: #ffffff; }
+.dark .mt-index { --mt-series: #338ced; --mt-context: #7d8590; --mt-grid: #334155; --mt-axis: #94a3b8; --mt-surface: #1e293b; }
