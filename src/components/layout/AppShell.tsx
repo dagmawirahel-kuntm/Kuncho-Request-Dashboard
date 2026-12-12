@@ -281,7 +281,7 @@ export function AppShell() {
     {theme === 'glass' && <GlassBackdrop />}
     <AnimatedBackground />
     {season?.lights && <FestiveLights />}
-    {theme === 'glass' && <GlassCat />}
+    {canGlass && <GlassCat on={theme === 'glass'} />}
     <div className="relative z-10 flex h-screen overflow-hidden bg-transparent print:block print:h-auto print:overflow-visible" style={accentVars(nav.active.section)}>
       <Sidebar
         nav={nav}

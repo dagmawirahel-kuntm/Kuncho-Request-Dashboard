@@ -164,9 +164,35 @@
 .cat-poke .cat-all { animation: cat-hop .7s ease-out; }
 .cat-poke .cat-ear { animation: none; transform: rotate(-28deg) scaleY(.75); }
 .cat-poke .cat-tail, .cat-poke .cat-tail-tip { animation: none; transform: rotate(18deg); }
+.glass-cat.kitten svg { width: 72px; height: 50px; }
+/* the entrance strut: chin up, tail high, long steps, a bit of sashay */
+.cat-strut .cat-leg-f1, .cat-strut .cat-leg-b2 { animation: cat-stride 1s ease-in-out infinite alternate; }
+.cat-strut .cat-leg-b1, .cat-strut .cat-leg-f2 { animation: cat-stride 1s ease-in-out infinite alternate-reverse; }
+.cat-strut .cat-all { animation: cat-sashay .5s ease-in-out infinite alternate; }
+.cat-strut .cat-head { transform: translateY(-3px) rotate(-8deg); }
+.cat-strut .cat-tail, .cat-strut .cat-tail-tip { animation: none; transform: rotate(16deg); }
+/* running and chasing */
+.cat-run .cat-leg-f1, .cat-run .cat-leg-f2 { animation: cat-gallop .3s ease-in-out infinite alternate; }
+.cat-run .cat-leg-b1, .cat-run .cat-leg-b2 { animation: cat-gallop .3s ease-in-out infinite alternate-reverse; }
+.cat-run .cat-all { animation: cat-bound .3s ease-in-out infinite alternate; }
+.cat-run .cat-head { transform: translate(2px, 2px); }
+.cat-run .cat-tail, .cat-run .cat-tail-tip { animation: none; transform: rotate(-38deg); }
+/* playing: crouched, batting paws, rear wiggle */
+.cat-play .cat-body { transform: rotate(8deg); }
+.cat-play .cat-head { transform: translate(2px, 5px); }
+.cat-play .cat-leg-f1 { animation: cat-bat .45s ease-in-out infinite alternate; }
+.cat-play .cat-leg-f2 { animation: cat-bat .45s ease-in-out infinite alternate-reverse; }
+.cat-play .cat-all { animation: cat-wiggle .25s ease-in-out infinite alternate; }
+.cat-play .cat-tail, .cat-play .cat-tail-tip { animation-duration: .6s; }
+@keyframes cat-stride { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@keyframes cat-sashay { from { transform: translateY(0) rotate(-1deg); } to { transform: translateY(-2px) rotate(1deg); } }
+@keyframes cat-gallop { from { transform: rotate(-32deg); } to { transform: rotate(30deg); } }
+@keyframes cat-bound { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+@keyframes cat-bat { from { transform: rotate(0); } to { transform: rotate(-110deg); } }
+@keyframes cat-wiggle { from { transform: translateX(-1px); } to { transform: translateX(1px); } }
 .cat-z { animation: cat-z 2.4s ease-in-out infinite; }
 .glass-cat-say { animation: cat-say .25s ease-out; }
-.glass-cat-say::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg); background: inherit; border-right: 1px solid rgba(255,255,255,.15); border-bottom: 1px solid rgba(255,255,255,.15); }
+.glass-cat-say::after { content: ''; position: absolute; left: var(--tail, 50%); bottom: -5px; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg); background: inherit; border-right: 1px solid rgba(255,255,255,.15); border-bottom: 1px solid rgba(255,255,255,.15); }
 @keyframes cat-swish { 0% { transform: rotate(-8deg); } 50% { transform: rotate(6deg); } 100% { transform: rotate(-3deg); } }
 @keyframes cat-twitch { 0%, 88%, 100% { transform: rotate(0); } 90% { transform: rotate(-14deg); } 92% { transform: rotate(4deg); } }
 @keyframes cat-step { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
@@ -175,7 +201,7 @@
 @keyframes cat-lick { from { transform: rotate(14deg) translate(2px, 3px); } to { transform: rotate(22deg) translate(3px, 5px); } }
 @keyframes cat-hop { 0% { transform: translateY(0); } 30% { transform: translateY(-12px); } 60% { transform: translateY(0); } 100% { transform: translateY(0); } }
 @keyframes cat-z { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
-@keyframes cat-say { from { opacity: 0; transform: translate(-50%, 6px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes cat-say { from { opacity: 0; transform: translateY(6px) scale(.9); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .glass-cat * { animation: none !important; transition: none !important; } }
 
 /* ── Seasonal moments (src/lib/seasons.ts) ─────────────────────────────
