@@ -1,62 +1,36 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { formatCurrency, formatDate } from '@/lib/utils'
-import type { Project } from '@/types/database'
+import { formatDate } from '@/lib/utils'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
-import { Pill, Stat } from '@/components/record/Record'
+import { Pill } from '@/components/record/Record'
 import { useProjectBoqStatuses, boqLabel } from '@/lib/boq'
 import { ProjectCloseReview } from '@/components/projects/ProjectCloseReview'
-import { Plus, Pencil, Trash2, Search, ChevronRight, Building2, User, MapPin, Briefcase, Layers } from 'lucide-react'
+import {
+  MONEY_IN_ROLES, STATUS_META, birr, daysFromToday, deptKey, deptLabel, projectFlag, useProjectOverviews,
+  type ProjectOverview, type ProjectStatus,
+} from '@/lib/projectOverview'
+import { exportProjectsCost } from '@/lib/projectCost'
+import { ChevronRight, FileSpreadsheet, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 
-type ProjectRow = Project & {
-  staff: { employee_name: string } | null
-  locations: { location_name: string } | null
-  clients: { client_name: string } | null
-}
+// The Projects list (594), in step with the project page: the same status
+// (worked out from what's recorded, not picked), the same money columns and
+// the same "waiting" counts, with a flag where something is off.
 
-type Budget = {
-  project_id: string
-  total_budget: number | null
-  total_actual_with_labor: number | null
-  total_committed_with_labor: number | null
-  any_group_over_budget: boolean | null
-}
+type StatusFilter = 'active' | ProjectStatus | 'flagged' | 'all'
+const STATUS_CHIPS: [StatusFilter, string][] = [
+  ['active', 'Active'], ['quoting', 'Quoting'], ['starting', 'Starting'], ['running', 'Running'], ['wrapping_up', 'Wrapping up'],
+  ['quiet', 'Quiet'], ['closed', 'Closed'], ['flagged', 'Needs a look'], ['all', 'All'],
+]
+const ACTIVE: ProjectStatus[] = ['quoting', 'starting', 'running', 'wrapping_up']
+type Sort = 'last' | 'spent' | 'name'
 
-type Filter = 'active' | 'inactive' | 'all'
-
-// Department was typed freehand for years — "Arch", "ARCH", "ARCH " are one
-// department. Grouped by the trimmed, lower-cased name and shown capitalised.
-const deptKey = (d: string | null) => (d ?? '').trim().toLowerCase()
-const deptLabel = (k: string) => (k ? k[0].toUpperCase() + k.slice(1) : 'No department')
-
-const HEALTH_TONE = { 'On Track': 'green', 'At Risk': 'amber', 'Off Track': 'red' } as const
-
-/** Spent against budget, as a thin bar: green under 85%, amber to 100%, red over. */
-function SpendBar({ b }: { b: Budget | undefined }) {
-  const budget = Number(b?.total_budget ?? 0)
-  const spent = Number(b?.total_actual_with_labor ?? 0)
-  if (!(budget > 0)) {
-    return spent > 0
-      ? <div className="text-right"><p className="text-[10px] uppercase tracking-wide text-slate-400">Spent</p><p className="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(spent).replace(/\.00$/, '')}</p><p className="text-[10px] text-slate-400">No budget set</p></div>
-      : <span className="text-[11px] text-slate-400">No budget yet</span>
-  }
-  const pct = (spent / budget) * 100
-  const over = pct > 100 || !!b?.any_group_over_budget
-  const bar = pct > 100 ? 'bg-red-500' : pct >= 85 || over ? 'bg-amber-500' : 'bg-emerald-500'
-  return (
-    <div className="w-36 text-right">
-      <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-        <span className={`font-semibold ${pct > 100 ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200'}`}>{Math.round(pct)}%</span> of {formatCurrency(budget).replace(/\.00$/, '')}
-      </p>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-        <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.min(Math.max(pct, 3), 100)}%` }} />
-      </div>
-      {over && pct <= 100 && <p className="mt-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">A cost group is over</p>}
-    </div>
-  )
+const ago = (iso: string | null) => {
+  if (!iso) return '—'
+  const d = -(daysFromToday(iso) ?? 0)
+  return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? `${d} days ago` : formatDate(iso).split(' · ')[0]
 }
 
 export default function ProjectsPage() {
@@ -67,181 +41,115 @@ export default function ProjectsPage() {
   // The operations manager runs every project but doesn't open new ones (447).
   const { hasRole } = useAuth()
   const canCreate = hasRole('admin', 'executive', 'finance', 'project_manager')
+  const moneyIn = hasRole(...MONEY_IN_ROLES)
   const [search, setSearch] = useState(searchParams.get('q') ?? '')
-  const [filter, setFilter] = useState<Filter>('active')
+  const [status, setStatus] = useState<StatusFilter>('active')
   const [dept, setDept] = useState<string | null>(null)
   const [missingBoqOnly, setMissingBoqOnly] = useState(false)
+  const [sort, setSort] = useState<Sort>('last')
+  const [exporting, setExporting] = useState(false)
 
-  const { data = [], isLoading, error: loadError } = useQuery({
-    queryKey: ['projects'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('projects')
-        .select('*, staff(employee_name), locations!location_id(location_name), clients(client_name)')
-        .order('project_name')
-      if (error) throw error
-      return data as ProjectRow[]
-    },
-  })
-
-  // Budget against spend for every project, from the same view the project
-  // page uses. A failure here only hides the bars.
-  const { data: budgets = [] } = useQuery({
-    queryKey: ['projects-budget-summary'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('v_project_budget_summary')
-        .select('project_id, total_budget, total_actual_with_labor, total_committed_with_labor, any_group_over_budget')
-      if (error) throw error
-      return (data ?? []) as Budget[]
-    },
-    retry: false,
-  })
-  const budgetBy = useMemo(() => new Map(budgets.map(b => [b.project_id, b])), [budgets])
-
-  // BOQ state per project (migration 402). Hidden for roles that can't read it.
+  const { data = [], isLoading, error: loadError } = useProjectOverviews()
   const { data: boqStatuses = [] } = useProjectBoqStatuses()
   const boqBy = useMemo(() => new Map(boqStatuses.map(b => [b.project_id, b])), [boqStatuses])
   const missingBoq = (id: string) => { const b = boqBy.get(id); return !!b && b.needs_boq && b.boq_status === 'none' }
 
-  const departments = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const p of data) if (!p.is_internal && (filter === 'all' || (filter === 'active') === p.active_for_year)) m.set(deptKey(p.department), (m.get(deptKey(p.department)) ?? 0) + 1)
-    return [...m.entries()].sort((a, b) => b[1] - a[1])
-  }, [data, filter])
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    // Cost buckets live on the Overhead page (503); this list is jobs.
-    return data.filter(p => !p.is_internal &&
-      (filter === 'all' || (filter === 'active') === p.active_for_year) &&
-      (dept == null || deptKey(p.department) === dept) &&
-      (!missingBoqOnly || missingBoq(p.id)) &&
-      (!q || [p.project_name, p.department, p.staff?.employee_name, p.clients?.client_name, p.locations?.location_name]
-        .some(v => (v ?? '').toLowerCase().includes(q))))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, filter, dept, search, missingBoqOnly, boqBy])
-
-  const clientWork = filtered
-  const bucketCount = data.filter(p => p.is_internal).length
-  const noClient = data.filter(p => !p.is_internal && p.active_for_year && !p.client_id && !p.own_work).length
+  const jobs = useMemo(() => data.filter(p => !p.is_internal), [data])
+  const bucketCount = data.length - jobs.length
+  const active = useMemo(() => jobs.filter(p => ACTIVE.includes(p.status)), [jobs])
+  const flags = useMemo(() => new Map(jobs.map(p => [p.project_id, projectFlag(p)])), [jobs])
 
   const stats = useMemo(() => {
-    const active = data.filter(p => p.active_for_year && !p.is_internal)
-    const withBudget = active.filter(p => Number(budgetBy.get(p.id)?.total_budget ?? 0) > 0)
-    const over = active.filter(p => {
-      const b = budgetBy.get(p.id)
-      return b && (b.any_group_over_budget || (Number(b.total_budget) > 0 && Number(b.total_actual_with_labor) > Number(b.total_budget)))
-    })
+    const unbilled = active.filter(p => p.spent > 0 && p.value == null && (!moneyIn || p.billed === 0))
     return {
       active: active.length,
-      withBudget: withBudget.length,
-      over: over.length,
-      spent: active.reduce((s, p) => s + Number(budgetBy.get(p.id)?.total_actual_with_labor ?? 0), 0),
-      contract: active.reduce((s, p) => s + Number(p.contract_value ?? 0), 0),
-      noManager: active.filter(p => !p.project_manager_id).length,
-      noBoq: data.filter(p => missingBoq(p.id)).length,
+      toApprove: active.reduce((s, p) => s + p.to_approve_n, 0),
+      toPayN: active.reduce((s, p) => s + p.to_pay_n, 0),
+      toPay: active.reduce((s, p) => s + p.to_pay_amount, 0),
+      unbilledN: unbilled.length,
+      unbilled: unbilled.reduce((s, p) => s + p.spent, 0),
+      noBoq: jobs.filter(p => missingBoq(p.project_id)).length,
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, budgetBy, boqBy])
+  }, [active, jobs, boqBy, moneyIn])
+
+  const byStatus = (p: ProjectOverview) =>
+    status === 'all' ? true : status === 'active' ? ACTIVE.includes(p.status) : status === 'flagged' ? !!flags.get(p.project_id) : p.status === status
+  const departments = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const p of jobs) if (byStatus(p)) m.set(deptKey(p.department), (m.get(deptKey(p.department)) ?? 0) + 1)
+    return [...m.entries()].sort((a, b) => b[1] - a[1])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs, status, flags])
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = jobs.filter(p => byStatus(p)
+      && (dept == null || deptKey(p.department) === dept)
+      && (!missingBoqOnly || missingBoq(p.project_id))
+      && (!q || [p.project_name, p.client_name, p.pm_name, p.location_name].some(v => v?.toLowerCase().includes(q))))
+    return list.sort((a, b) => sort === 'name' ? a.project_name.localeCompare(b.project_name)
+      : sort === 'spent' ? b.spent - a.spent
+      : (b.last_activity_at ?? '').localeCompare(a.last_activity_at ?? ''))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs, status, dept, missingBoqOnly, search, sort, flags, boqBy])
 
   async function handleDelete(id: string, name: string) {
     if (!window.confirm(`Delete project "${name}"? This cannot be undone.`)) return
     const { error } = await supabase.from('projects').delete().eq('id', id)
     if (error) { toast(error.message, 'error'); return }
+    qc.invalidateQueries({ queryKey: ['project-overview'] })
     qc.invalidateQueries({ queryKey: ['projects'] })
     qc.invalidateQueries({ queryKey: ['projects-lookup'] })
     toast('Project deleted', 'success')
   }
-
-  const renderRow = (p: ProjectRow) => {
-    const progress = p.physical_progress != null ? Number(p.physical_progress) : null
-    return (
-      <div key={p.id} onClick={() => navigate(`/projects/${p.id}`)}
-        className="group flex cursor-pointer items-center gap-3 bg-white px-4 py-3 transition-colors hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700/40">
-        <div className={`hidden shrink-0 rounded-lg p-2 sm:block ${p.is_internal ? 'bg-slate-100 text-slate-400 dark:bg-slate-700' : 'bg-brand/10 text-brand'}`}>
-          {p.is_internal ? <Layers className="h-4 w-4" /> : <Briefcase className="h-4 w-4" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Link to={`/projects/${p.id}`} onClick={e => e.stopPropagation()} className="truncate text-sm font-semibold text-slate-800 hover:text-brand dark:text-slate-100">{p.project_name}</Link>
-            {p.health && <Pill tone={HEALTH_TONE[p.health]}>{p.health}</Pill>}
-            {!p.is_internal && !p.client_id && !p.own_work && <Pill tone="amber" title="Set the client before it's marked delivered">No client yet</Pill>}
-            {p.own_work && <Pill tone="slate">Our own work</Pill>}
-            {p.costing_closed_at
-              ? <Pill tone="slate">{p.delivered_at ? 'Closed' : 'Closed · never went ahead'}</Pill>
-              : !p.active_for_year && (p.is_internal
-                ? <Pill>Off the list</Pill>
-                : <Pill tone="amber" title="Switched off the old way: costs can still land on it until it closes">Off, not closed</Pill>)}
-            {(() => {
-              const l = boqLabel(boqBy.get(p.id))
-              if (!l || l.tone === 'green') return null
-              return <Pill tone={l.tone === 'red' ? 'red' : 'amber'} title={l.tone === 'red' ? 'Active work with nothing to check it against' : 'Started, not approved yet'}>{l.text}</Pill>
-            })()}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400">
-            {p.clients?.client_name && <span className="inline-flex items-center gap-1"><Building2 className="h-3 w-3" />{p.clients.client_name}</span>}
-            <span className="inline-flex items-center gap-1"><User className="h-3 w-3" />
-              {p.staff?.employee_name ?? <span className={p.active_for_year && !p.is_internal ? 'text-amber-600 dark:text-amber-400' : ''}>No project manager</span>}
-            </span>
-            {p.locations?.location_name && <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{p.locations.location_name}</span>}
-            {p.department && <span>{deptLabel(deptKey(p.department))}</span>}
-            {p.target_handover_date && <span>Handover {formatDate(p.target_handover_date)}</span>}
-            {/* Phones: the spend in words, since the bars are hidden. */}
-            {(() => {
-              const b = budgetBy.get(p.id); const budget = Number(b?.total_budget ?? 0); const spent = Number(b?.total_actual_with_labor ?? 0)
-              if (!(budget > 0)) return null
-              const pct = Math.round((spent / budget) * 100)
-              return <span className={`md:hidden ${pct > 100 ? 'font-medium text-red-600 dark:text-red-400' : pct >= 85 ? 'font-medium text-amber-600 dark:text-amber-400' : ''}`}>{pct}% of budget spent</span>
-            })()}
-          </div>
-        </div>
-        <div className="hidden shrink-0 items-center gap-6 md:flex">
-          {progress != null && (
-            <div className="w-20 text-right">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400"><span className="font-semibold text-slate-700 dark:text-slate-200">{Math.round(progress)}%</span> built</p>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                <div className="h-full rounded-full bg-sky-500" style={{ width: `${Math.min(Math.max(progress, 3), 100)}%` }} />
-              </div>
-            </div>
-          )}
-          <SpendBar b={budgetBy.get(p.id)} />
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5" onClick={e => e.stopPropagation()}>
-          <Link to={`/projects/${p.id}/edit`} title="Edit" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700"><Pencil className="h-3.5 w-3.5" /></Link>
-          <button onClick={() => handleDelete(p.id, p.project_name)} title="Delete" className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"><Trash2 className="h-3.5 w-3.5" /></button>
-          <ChevronRight className="hidden h-4 w-4 text-slate-300 group-hover:text-slate-400 sm:block dark:text-slate-600" />
-        </div>
-      </div>
-    )
+  async function doExport() {
+    setExporting(true)
+    try { await exportProjectsCost(rows, moneyIn) } catch (e) { toast((e as Error).message, 'error') } finally { setExporting(false) }
   }
 
-  const chip = (on: boolean) => `inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${on
+  const chip = (on: boolean) => `inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors ${on
     ? 'bg-brand text-white'
-    : 'border bg-white text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}`
+    : 'border bg-white text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}`
+  const tile = (label: string, value: string, sub: string, tone?: 'red' | 'amber', onClick?: () => void) => {
+    const body = (
+      <>
+        <p className={`text-xs font-semibold ${tone === 'red' ? 'text-red-800 dark:text-red-300' : 'text-slate-500 dark:text-slate-400'}`}>{label}</p>
+        <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{value}</p>
+        <p className={`text-xs ${tone === 'red' ? 'text-red-700 dark:text-red-300' : tone === 'amber' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}>{sub}</p>
+      </>
+    )
+    const cls = `rounded-xl border bg-white px-4 py-3 text-left shadow-sm dark:bg-slate-800 ${tone === 'red' ? 'border-red-200 dark:border-red-900/60' : 'dark:border-slate-700'}`
+    return onClick ? <button type="button" onClick={onClick} className={`${cls} hover:border-brand`}>{body}</button> : <div className={cls}>{body}</div>
+  }
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Projects</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Jobs, with what each has spent. Cost buckets are on the Overhead page.</p>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Projects</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">The status is worked out from what's recorded. Cost buckets are on the Overhead page.</p>
         </div>
-        {canCreate && (
-          <Link to="/projects/new" className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90">
-            <Plus className="h-4 w-4" /> New project
-          </Link>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={doExport} disabled={exporting || rows.length === 0}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
+            <FileSpreadsheet className="h-4 w-4" /> {exporting ? 'Preparing…' : 'Export cost'}
+          </button>
+          {canCreate && (
+            <Link to="/projects/new" className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand/90">
+              <Plus className="h-4 w-4" /> New project
+            </Link>
+          )}
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Active jobs" value={stats.active} sub={noClient > 0 ? `${noClient} with no client yet` : 'Cost buckets are on the Overhead page'} tone={noClient > 0 ? 'amber' : undefined} />
-        <Stat label="Over budget" value={stats.over} sub={`of ${stats.withBudget} with a budget`} tone={stats.over > 0 ? 'red' : undefined} />
-        <Stat label="Spent on active work" value={formatCurrency(stats.spent).replace(/\.00$/, '')} sub={stats.contract > 0 ? `against ${formatCurrency(stats.contract).replace(/\.00$/, '')} in contracts` : 'Materials, expenses and labour'} />
-        <Stat label="No project manager" value={stats.noManager} sub="Active jobs" tone={stats.noManager > 0 ? 'amber' : undefined} />
-        {boqStatuses.length > 0 && (
-          <button type="button" onClick={() => setMissingBoqOnly(v => !v)} className="text-left">
-            <Stat label="Missing a BOQ" value={stats.noBoq} sub={missingBoqOnly ? 'Showing only these — tap to show all' : 'Client work with activity · tap to list'} tone={stats.noBoq > 0 ? 'red' : undefined} />
-          </button>
-        )}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tile('Active projects', String(stats.active), 'quoting, starting, running or wrapping up')}
+        {tile('Waiting approval', String(stats.toApprove), 'expenses on active projects', stats.toApprove > 0 ? 'amber' : undefined)}
+        {tile('Approved, not paid', birr(stats.toPay), `${stats.toPayN} expenses waiting for finance`, stats.toPayN > 0 ? 'amber' : undefined)}
+        {tile(moneyIn ? 'Spent, nothing billed' : 'Spent, no contract', birr(stats.unbilled),
+          `${stats.unbilledN} project${stats.unbilledN === 1 ? '' : 's'} with no contract${moneyIn ? ', request or invoice' : ' or proforma'}`,
+          stats.unbilledN > 0 ? 'red' : undefined, stats.unbilledN > 0 ? () => setStatus('flagged') : undefined)}
       </div>
 
       <ProjectCloseReview />
@@ -253,26 +161,34 @@ export default function ProjectsPage() {
       )}
 
       <div className="space-y-2">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input type="text" placeholder="Project, client, manager or site…" value={search} onChange={e => setSearch(e.target.value)}
-              className="w-full rounded-lg border bg-white py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800" />
-          </div>
-          <div className="flex gap-1.5">
-            {([['active', 'Active'], ['inactive', 'Closed'], ['all', 'All']] as [Filter, string][]).map(([v, l]) => (
-              <button key={v} onClick={() => { setFilter(v); setDept(null) }} className={chip(filter === v)}>{l}</button>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]" role="group" aria-label="Status">
+            {STATUS_CHIPS.map(([v, l]) => (
+              <button key={v} onClick={() => { setStatus(v); setDept(null) }} aria-pressed={status === v} className={chip(status === v)} title={v in STATUS_META ? STATUS_META[v as ProjectStatus].hint : undefined}>{l}</button>
             ))}
             {stats.noBoq > 0 && (
-              <button onClick={() => setMissingBoqOnly(v => !v)} className={chip(missingBoqOnly)}>Missing BOQ <span className={`rounded-full px-1.5 text-[10px] ${missingBoqOnly ? 'bg-white/20' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'}`}>{stats.noBoq}</span></button>
+              <button onClick={() => setMissingBoqOnly(v => !v)} aria-pressed={missingBoqOnly} className={chip(missingBoqOnly)}>
+                Missing BOQ <span className={`rounded-full px-1.5 text-[10px] ${missingBoqOnly ? 'bg-white/20' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'}`}>{stats.noBoq}</span>
+              </button>
             )}
+          </div>
+          <div className="flex flex-1 items-center gap-2 lg:justify-end">
+            <div className="relative min-w-0 flex-1 lg:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input type="search" placeholder="Project, client, PM or site…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search projects"
+                className="min-h-[40px] w-full rounded-lg border bg-white py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800" />
+            </div>
+            <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort"
+              className="min-h-[40px] rounded-lg border bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+              <option value="last">Latest activity</option><option value="spent">Most spent</option><option value="name">Name</option>
+            </select>
           </div>
         </div>
         {departments.length > 1 && (
-          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-            <button onClick={() => setDept(null)} className={chip(dept == null)}>Every department</button>
+          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]" role="group" aria-label="Department">
+            <button onClick={() => setDept(null)} aria-pressed={dept == null} className={chip(dept == null)}>Every department</button>
             {departments.map(([k, n]) => (
-              <button key={k || 'none'} onClick={() => setDept(dept === k ? null : k)} className={chip(dept === k)}>
+              <button key={k || 'none'} onClick={() => setDept(dept === k ? null : k)} aria-pressed={dept === k} className={chip(dept === k)}>
                 {deptLabel(k)}<span className={`rounded-full px-1.5 text-[10px] ${dept === k ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-700'}`}>{n}</span>
               </button>
             ))}
@@ -282,35 +198,87 @@ export default function ProjectsPage() {
 
       {isLoading ? (
         <div className="py-12 text-center text-sm text-slate-400">Loading…</div>
-      ) : filtered.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="rounded-xl border-2 border-dashed bg-white py-14 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800">No projects match.</div>
       ) : (
-        <div className="space-y-4">
-          {clientWork.length > 0 && (
-            <section className="overflow-hidden rounded-xl border shadow-sm dark:border-slate-700">
-              <div className="flex items-center justify-between border-b bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900/30 dark:text-slate-400">
-                <span>Jobs · {clientWork.length}</span>
-                <span className="hidden md:block">Spent against budget</span>
-              </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                {clientWork.map(renderRow)}
-              </div>
-            </section>
-          )}
-          {bucketCount > 0 && (
-            <Link to="/overhead" className="flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-sm shadow-sm hover:border-brand dark:border-slate-700 dark:bg-slate-800">
-              <span className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                <Layers className="h-4 w-4 text-slate-400" />
-                {bucketCount} cost bucket{bucketCount === 1 ? '' : 's'} (workshop, taxes, salaries, office…) are on the Overhead page, month by month
-              </span>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </Link>
-          )}
-        </div>
+        <section className="overflow-hidden rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-sm">
+              <thead className="text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <tr className="border-b dark:border-slate-700">
+                  <th className="px-4 py-2.5">Project</th><th className="px-2 py-2.5">Status</th>
+                  <th className="px-2 py-2.5 text-right">Value</th><th className="px-2 py-2.5 text-right">Spent</th>
+                  {moneyIn && <><th className="px-2 py-2.5 text-right">Billed</th><th className="px-2 py-2.5 text-right">Received</th></>}
+                  <th className="px-2 py-2.5">Waiting</th><th className="px-2 py-2.5">Last</th><th className="w-20 px-2 py-2.5"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y dark:divide-slate-700/60">
+                {rows.map(p => {
+                  const flag = flags.get(p.project_id)
+                  const st = STATUS_META[p.status]
+                  const boq = boqLabel(boqBy.get(p.project_id))
+                  const waiting = [p.to_approve_n ? `${p.to_approve_n} to approve` : '', p.to_pay_n ? `${p.to_pay_n} to pay` : '', p.pr_pending_n ? `${p.pr_pending_n} to buy` : ''].filter(Boolean).join(' · ')
+                  return (
+                    <tr key={p.project_id} onClick={() => navigate(`/projects/${p.project_id}`)} className="group cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                      <td className="min-w-[260px] px-4 py-3">
+                        <Link to={`/projects/${p.project_id}`} onClick={e => e.stopPropagation()} className="font-semibold text-slate-900 hover:text-brand hover:underline dark:text-slate-100">{p.project_name}</Link>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {[p.client_name ?? (p.own_work ? 'Our own work' : 'No client set'), p.pm_name ?? 'No PM', p.department ? deptLabel(deptKey(p.department)) : null].filter(Boolean).join(' · ')}
+                        </p>
+                        {/* Phones: the money in words, since the columns are off to the right. */}
+                        <p className="mt-0.5 text-xs tabular-nums text-slate-700 md:hidden dark:text-slate-300">
+                          Spent {p.spent ? birr(p.spent) : '0'}{p.value != null ? ` of ${birr(p.value)}` : ''}{waiting ? ` · ${waiting}` : ''}
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {flag && <span className={`text-xs font-semibold ${flag.tone === 'red' ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>{flag.text}</span>}
+                          {boq && boq.tone !== 'green' && <Pill tone={boq.tone === 'red' ? 'red' : 'amber'}>{boq.text}</Pill>}
+                          {!p.active_for_year && p.status !== 'closed' && <Pill tone="amber" title="Switched off the old way: costs can still land on it until it closes">Off, not closed</Pill>}
+                        </div>
+                      </td>
+                      <td className="px-2 py-3"><span title={st.hint} className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span></td>
+                      <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums">
+                        {p.value != null ? birr(p.value) : '—'}
+                        {p.value_source && p.value_source !== 'contract' && <p className="text-[11px] text-slate-400">{p.value_source}</p>}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums">
+                        {p.spent ? birr(p.spent) : '—'}
+                        {p.budget_total ? <p className={`text-[11px] ${p.spent > p.budget_total ? 'font-semibold text-red-600 dark:text-red-400' : 'text-slate-400'}`}>{Math.round((p.spent / p.budget_total) * 100)}% of budget</p> : null}
+                      </td>
+                      {moneyIn && <>
+                        <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums">{p.billed ? birr(p.billed) : '—'}</td>
+                        <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums">{p.received ? birr(p.received) : '—'}</td>
+                      </>}
+                      <td className="whitespace-nowrap px-2 py-3 text-xs text-slate-600 dark:text-slate-300">{waiting || '—'}</td>
+                      <td className="whitespace-nowrap px-2 py-3 text-xs text-slate-500">{ago(p.last_activity_at)}</td>
+                      <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-0.5">
+                          <Link to={`/projects/${p.project_id}/edit`} title="Edit" aria-label={`Edit ${p.project_name}`} className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700"><Pencil className="h-3.5 w-3.5" /></Link>
+                          <button onClick={() => handleDelete(p.project_id, p.project_name)} title="Delete" aria-label={`Delete ${p.project_name}`} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"><Trash2 className="h-3.5 w-3.5" /></button>
+                          <ChevronRight className="hidden h-4 w-4 text-slate-300 group-hover:text-slate-400 sm:block dark:text-slate-600" />
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="border-t px-4 py-2 text-xs text-slate-500 dark:border-slate-700">{rows.length} project{rows.length === 1 ? '' : 's'} · amounts in ETB{!moneyIn && ' · billed and received are with finance'}</p>
+        </section>
       )}
-      {!isLoading && data.some(p => !p.active_for_year && !p.is_internal) && filter === 'active' && (
+
+      {bucketCount > 0 && (
+        <Link to="/overhead" className="flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-sm shadow-sm hover:border-brand dark:border-slate-700 dark:bg-slate-800">
+          <span className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+            <Layers className="h-4 w-4 text-slate-400" />
+            {bucketCount} cost bucket{bucketCount === 1 ? '' : 's'} (workshop, taxes, salaries, office…) are on the Overhead page, month by month
+          </span>
+          <ChevronRight className="h-4 w-4 text-slate-400" />
+        </Link>
+      )}
+      {!isLoading && status === 'active' && jobs.length > active.length && (
         <p className="text-center text-xs text-slate-400">
-          {(() => { const n = data.filter(p => !p.active_for_year && !p.is_internal).length; return `${n} closed or switched-off project${n === 1 ? ' is' : 's are'} hidden` })()} — <button onClick={() => setFilter('all')} className="text-brand hover:underline">show all</button>
+          {jobs.length - active.length} quiet or closed project{jobs.length - active.length === 1 ? ' is' : 's are'} hidden — <button onClick={() => setStatus('all')} className="text-brand hover:underline">show all</button>
         </p>
       )}
     </div>

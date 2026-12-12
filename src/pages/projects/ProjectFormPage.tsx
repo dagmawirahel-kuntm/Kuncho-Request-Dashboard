@@ -116,6 +116,7 @@ function ProjectFormPageBody({ id, record }: { id?: string; record?: Project }) 
     if (err) { setError(err.message); toast(err.message, 'error'); return }
     dropRecordCache(qc, 'project')
     qc.invalidateQueries({ queryKey: ['projects'] })
+    qc.invalidateQueries({ queryKey: ['project-overview'] })
     qc.invalidateQueries({ queryKey: ['projects-lookup'] })
     qc.invalidateQueries({ queryKey: ['bucket-not-running'] })
     toast(isEdit ? 'Project updated' : 'Project created', 'success')

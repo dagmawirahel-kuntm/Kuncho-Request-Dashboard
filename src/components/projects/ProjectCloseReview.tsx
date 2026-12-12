@@ -67,6 +67,7 @@ export function ProjectCloseReview() {
     setPicked(new Set()); setNever(null); setReason('')
     qc.invalidateQueries({ queryKey: ['project-close-review'] })
     qc.invalidateQueries({ queryKey: ['projects'] })
+    qc.invalidateQueries({ queryKey: ['project-overview'] })
     qc.invalidateQueries({ queryKey: ['projects-lookup'] })
   }
 

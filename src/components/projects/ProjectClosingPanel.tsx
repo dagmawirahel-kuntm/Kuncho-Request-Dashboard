@@ -85,6 +85,7 @@ export function ProjectClosingPanel({ projectId }: { projectId: string }) {
     qc.invalidateQueries({ queryKey: ['project-labour-summary', projectId] })
     qc.invalidateQueries({ queryKey: ['labour-flags'] })
     qc.invalidateQueries({ queryKey: ['projects'] })
+    qc.invalidateQueries({ queryKey: ['project-overview'] })
     qc.invalidateQueries({ queryKey: ['projects-lookup'] })
     qc.invalidateQueries({ queryKey: ['project-close-review'] })
   }
