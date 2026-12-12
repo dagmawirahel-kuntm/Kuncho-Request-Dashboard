@@ -239,11 +239,16 @@ export default function WorkshopDaySheetPage() {
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><Hammer className="h-5 w-5" /> Workshop day sheet</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">What each of the crew worked on today and how it stands. It moves the work orders and puts their salaries on the projects they built for.</p>
         </div>
+        <div className="flex gap-2">
+        <Link to="/workshop/job/new" className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-slate-600 dark:border-slate-600 dark:text-slate-300">
+          <Plus className="h-3.5 w-3.5" /> New workshop job
+        </Link>
         {(role === 'admin' || role === 'operations_manager') && (
           <button onClick={() => setShowLead(s => !s)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-slate-600 dark:border-slate-600 dark:text-slate-300">
             <Settings2 className="h-3.5 w-3.5" /> Who fills it
           </button>
         )}
+        </div>
       </div>
 
       {showLead && <LeadSetting current={(settings?.workshop_sheet_staff_ids as string[] | undefined) ?? []} />}
