@@ -199,6 +199,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Fleet', label: 'Fleet & Logistics', to: '/logistics', icon: Car, animateIcon: 'car-twist-anim' },
       { subgroup: 'Fleet', label: 'Transport Insights', to: '/logistics/insights', icon: TrendingUp },
       { subgroup: 'Fleet', label: 'Vehicle Log', to: '/logistics/vehicle-log', icon: Route, roles: ['admin', 'executive', 'finance', 'operations_manager', 'logistics_officer'], showIfLogisticsOfficer: true },
+      { subgroup: 'Fleet', label: 'Loading & Unloading', to: '/logistics/loaders', icon: Package, roles: ['admin', 'executive', 'finance', 'operations_manager', 'logistics_officer', 'project_manager', 'procurement_officer'], showIfLogisticsOfficer: true },
       { subgroup: 'Fleet', label: 'Vehicle Maintenance', to: '/fleet/maintenance', icon: Wrench },
       { subgroup: 'Fleet', label: 'Traffic Penalties', to: '/fleet/penalties', icon: AlertTriangle },
     ],
