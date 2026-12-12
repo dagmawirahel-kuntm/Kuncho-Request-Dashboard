@@ -11,6 +11,7 @@ import {
   type OverheadHistory, type OverheadRow, type SortKind, type VarianceRow,
 } from '@/lib/buckets'
 import { FiscalBars, MonthLines, OwnerQueue, Standouts, VarianceGrid } from '@/components/overhead/OverheadParts'
+import { OverheadSpreadPanel } from '@/components/overhead/OverheadSpreadPanel'
 import { CalendarRange, ChevronDown, ChevronRight, ClipboardList, Layers, Pencil, Wallet } from 'lucide-react'
 
 
@@ -23,6 +24,7 @@ import { CalendarRange, ChevronDown, ChevronRight, ClipboardList, Layers, Pencil
 export default function OverheadPage() {
   const { hasRole } = useAuth()
   const isFinance = hasRole('admin', 'finance')
+  const seesSpread = hasRole('admin', 'executive', 'finance', 'operations_manager')
   const { data: rows = [], isLoading } = useOverheadSummary()
   const { data: waiting = [] } = useBucketWaiting()
   // The fiscal year, month by month (503e): fiscal months, Hamle … Sene.
@@ -114,6 +116,8 @@ export default function OverheadPage() {
               </ul>
             )}
           </Panel>
+
+          {seesSpread && <OverheadSpreadPanel canRerun={hasRole('admin', 'finance', 'executive')} />}
 
           {apart.length > 0 && (
             <Panel title="Not running costs" icon={Wallet} count={apart.length} padded={false}>

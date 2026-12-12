@@ -135,6 +135,7 @@ const GeneralLedgerDashboardPage = lazyPage(() => import('@/pages/general-ledger
 const GeneralLedgerFormPage = lazyPage(() => import('@/pages/general-ledger/GeneralLedgerFormPage'))
 const SubLedgerFormPage = lazyPage(() => import('@/pages/general-ledger/SubLedgerFormPage'))
 const PurchaseAllocationPage = lazyPage(() => import('@/pages/purchase-allocation/PurchaseAllocationPage'))
+const NeedsProjectPage = lazyPage(() => import('@/pages/expenses/NeedsProjectPage'))
 const AllocationFormPage = lazyPage(() => import('@/pages/purchase-allocation/AllocationFormPage'))
 const AttendancePage = lazyPage(() => import('@/pages/attendance/AttendancePage'))
 const CashAdvancesPage = lazyPage(() => import('@/pages/cash-advances/CashAdvancesPage'))
@@ -161,6 +162,7 @@ const CalendarPage = lazyPage(() => import('@/pages/calendar/CalendarPage'))
 const FleetPage = lazyPage(() => import('@/pages/logistics/FleetPage'))
 const MyTripsPage = lazyPage(() => import('@/pages/logistics/MyTripsPage'))
 const VehicleLogPage = lazyPage(() => import('@/pages/logistics/VehicleLogPage'))
+const LoaderSheetPage = lazyPage(() => import('@/pages/logistics/LoaderSheetPage'))
 const VehicleDetailPage = lazyPage(() => import('@/pages/logistics/VehicleDetailPage'))
 const LocationsMapPage = lazyPage(() => import('@/pages/locations/LocationsMapPage'))
 const LocationsTidyPage = lazyPage(() => import('@/pages/locations/LocationsTidyPage'))
@@ -255,6 +257,7 @@ const NoDepartmentPage = lazyPage(() => import('@/pages/dashboard/NoDepartmentPa
 const RentPage = lazyPage(() => import('@/pages/properties/RentPage'))
 const PropertyFormPage = lazyPage(() => import('@/pages/properties/PropertyFormPage'))
 const WorkOrdersPage = lazyPage(() => import('@/pages/work-orders/WorkOrdersPage'))
+const WorkshopDaySheetPage = lazyPage(() => import('@/pages/workshop/WorkshopDaySheetPage'))
 const WorkOrderFormPage = lazyPage(() => import('@/pages/work-orders/WorkOrderFormPage'))
 const WorkOrderDetailPage = lazyPage(() => import('@/pages/work-orders/WorkOrderDetailPage'))
 const RolesPage = lazyPage(() => import('@/pages/roles/RolesPage'))
@@ -321,6 +324,7 @@ export const router = createBrowserRouter([
               { path: 'expenses/fix', element: <ExpenseFixPage /> },
             ],
           },
+          { path: 'expenses/needs-project', element: <NeedsProjectPage /> },
           { path: 'expenses/:id', element: <ExpenseDetailPage /> },
           { path: 'expenses/:id/edit', element: <ExpenseFormPage /> },
           { path: 'orders', element: <Navigate to="/purchase-requests" replace /> },
@@ -370,6 +374,7 @@ export const router = createBrowserRouter([
           { path: 'logistics', element: <FleetPage /> },
           { path: 'logistics/insights', element: <TransportInsightsPage /> },
           { path: 'logistics/vehicle-log', element: <VehicleLogPage /> },
+          { path: 'logistics/loaders', element: <LoaderSheetPage /> },
           { path: 'my-trips', element: <MyTripsPage /> },
           { path: 'logistics/vehicles/:id', element: <VehicleDetailPage /> },
           { path: 'fleet/maintenance', element: <VehicleMaintenancePage /> },
@@ -917,6 +922,7 @@ export const router = createBrowserRouter([
           // admin/manager/operations_manager/project_manager, matching
           // work_orders/work_order_labor/work_order_materials RLS (128).
           { path: 'work-orders', element: <WorkOrdersPage /> },
+          { path: 'workshop/sheet', element: <WorkshopDaySheetPage /> },
           { path: 'work-orders/:id', element: <WorkOrderDetailPage /> },
           {
             element: <ProtectedRoute allowedRoles={['admin', 'executive', 'operations_manager', 'project_manager']} />,

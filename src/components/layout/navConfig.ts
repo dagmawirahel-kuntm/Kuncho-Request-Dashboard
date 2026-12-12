@@ -5,6 +5,7 @@ import {
   Handshake,
   Gauge,
   LocateFixed,
+  FolderInput,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -106,6 +107,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Approval Queue', to: '/expenses/approvals', icon: Clock, roles: ['admin', 'executive', 'finance'] },
       { label: 'Fix Expense Records', to: '/expenses/fix', icon: Wrench, roles: ['admin', 'executive', 'finance'] },
       { label: 'Purchase Requests', to: '/purchase-requests', icon: ShoppingCart },
+      { label: 'Needs a Project', to: '/expenses/needs-project', icon: FolderInput },
       { label: 'Transport Jobs', to: '/transportation', icon: Truck },
       { label: 'Purchase Allocation', to: '/purchase-allocation', icon: Layers },
     ],
@@ -126,6 +128,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Variations', to: '/variations', icon: GitPullRequestArrow, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'sales'] },
       { label: 'Subcontracts', to: '/subcontracts', icon: HardHat, roles: ['admin', 'executive', 'finance', 'project_manager', 'procurement_officer', 'operations_manager'] },
       { label: 'Work Orders', to: '/work-orders', icon: Hammer, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
+      { label: 'Workshop Day Sheet', to: '/workshop/sheet', icon: ClipboardCheck },
       { label: 'Design Packages', to: '/design', icon: PenTool },
       // Three queues, one per approval step: the PM's, finance's, then the
       // executive's. Admin sees the last two, so they carry the step.
@@ -196,6 +199,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Fleet', label: 'Fleet & Logistics', to: '/logistics', icon: Car, animateIcon: 'car-twist-anim' },
       { subgroup: 'Fleet', label: 'Transport Insights', to: '/logistics/insights', icon: TrendingUp },
       { subgroup: 'Fleet', label: 'Vehicle Log', to: '/logistics/vehicle-log', icon: Route, roles: ['admin', 'executive', 'finance', 'operations_manager', 'logistics_officer'], showIfLogisticsOfficer: true },
+      { subgroup: 'Fleet', label: 'Loading & Unloading', to: '/logistics/loaders', icon: Package, roles: ['admin', 'executive', 'finance', 'operations_manager', 'logistics_officer', 'project_manager', 'procurement_officer'], showIfLogisticsOfficer: true },
       { subgroup: 'Fleet', label: 'Vehicle Maintenance', to: '/fleet/maintenance', icon: Wrench },
       { subgroup: 'Fleet', label: 'Traffic Penalties', to: '/fleet/penalties', icon: AlertTriangle },
     ],
