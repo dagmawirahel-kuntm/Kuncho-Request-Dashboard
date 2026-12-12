@@ -36,9 +36,10 @@ export function PeopleList({ people, costsVisible, onRemove, compact }: {
               {!p.on_crew && p.days > 0 && <span className="text-[11px] text-slate-400">left the crew</span>}
             </div>
             <p className="truncate text-xs text-slate-500">
-              {[p.role, p.on_crew && p.since ? `on the crew since ${formatDate(p.since)}` : null,
+              {[p.role, p.on_crew && p.since ? `on the crew since ${formatDate(p.since)}${p.joined_via ? ` (joined through ${p.joined_via})` : ''}` : null,
                 p.last_day ? `last worked ${formatDate(p.last_day)}` : p.on_crew ? 'no work recorded yet' : null].filter(Boolean).join(' · ')}
             </p>
+            {p.join_reason && <p className="truncate text-[11px] text-slate-500">Why: {p.join_reason}</p>}
             {!compact && p.requests.length > 0 && (
               <p className="truncate text-[11px] text-slate-400">
                 Paid through {p.requests.map((r, i) => (

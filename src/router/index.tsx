@@ -140,6 +140,7 @@ const AllocationFormPage = lazyPage(() => import('@/pages/purchase-allocation/Al
 const AttendancePage = lazyPage(() => import('@/pages/attendance/AttendancePage'))
 const OvertimeSheetsPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetsPage'))
 const OvertimeSheetPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetPage'))
+const WorkshopJobPage = lazyPage(() => import('@/pages/workshop/WorkshopJobPage'))
 const CashAdvancesPage = lazyPage(() => import('@/pages/cash-advances/CashAdvancesPage'))
 const CashAdvanceFormPage = lazyPage(() => import('@/pages/cash-advances/CashAdvanceFormPage'))
 const TaxesPage = lazyPage(() => import('@/pages/taxes/TaxesPage'))
@@ -934,6 +935,8 @@ export const router = createBrowserRouter([
             element: <ProtectedRoute allowedRoles={['admin', 'executive', 'operations_manager', 'project_manager']} />,
             children: [
               { path: 'work-orders/new', element: <WorkOrderFormPage /> },
+              // A workshop job, laid out like the overtime sheet: crew ticked, a note for the work.
+              { path: 'workshop/job/new', element: <WorkshopJobPage /> },
               { path: 'work-orders/:id/edit', element: <WorkOrderFormPage /> },
             ],
           },

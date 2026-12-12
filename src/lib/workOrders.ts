@@ -139,6 +139,9 @@ export interface WorkOrderPerson {
   is_lead: boolean | null
   on_crew: boolean
   since: string | null
+  /** 593f: how they joined the crew (an overtime sheet, the workshop day sheet), and why, when given. */
+  joined_via?: string | null
+  join_reason?: string | null
   days: number
   hours: number
   overtime_hours: number

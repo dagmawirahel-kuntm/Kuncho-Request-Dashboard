@@ -7,7 +7,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { Segmented } from '@/components/shared/Segmented'
 import { SheetPhotos } from '@/components/shared/SheetPhotos'
 import {
-  ATTENDANCE_KEYS, addisToday, isSunday, lockFor, usualPlace, useAttendance, useAttendanceLocks,
+  ATTENDANCE_KEYS, addisToday, daysBetween, ecMonthLabel, ecMonthOf, ecMonthRange, isSunday, lockFor, usualPlace, useAttendance, useAttendanceLocks,
   type AttendancePerson, type AttendanceRow, type AttendanceStatus, type PmStatus,
 } from '@/lib/attendance'
 import { useHolidays, useTeamLeave } from '@/lib/leave'
@@ -200,6 +200,23 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
     qc.invalidateQueries({ queryKey: ['sign-in-sheet', group, day] })
   }
 
+  // Power cuts: the whole Ethiopian month printed ahead, one sheet a working
+  // day (Sundays left out). Each day is still uploaded and marked on the day.
+  const month = useMemo(() => ecMonthRange(ecMonthOf(day)), [day])
+  const { data: monthLeave = [] } = useTeamLeave(month.start, month.end)
+  function printMonth() {
+    const w = window.open('', '_blank')
+    if (!w) { toast('Allow pop-ups to print the month', 'error'); return }
+    const label = groups.find(g => g.value === group)?.label ?? 'All'
+    const sections = daysBetween(month.start, month.end).filter(d => !isSunday(d)).map(d => {
+      const off = (p: AttendancePerson) => monthLeave.some(l => l.staff_id === p.staff_id && l.status === 'approved' && d >= l.start_date && d <= l.end_date)
+      return daySections(shown.filter(p => !off(p)), shown.filter(off), d, label, sheetRef(group, d), holidays.find(h => h.holiday_date === d)?.name ?? null)
+    }).join('')
+    w.document.write(sheetDoc(`Sign-in sheets ${ecMonthLabel(ecMonthOf(day))}`, sections))
+    w.document.close(); w.focus()
+    setTimeout(() => w.print(), 600)
+  }
+
   function print() {
     const w = window.open('', '_blank')
     if (!w) { toast('Allow pop-ups to print the sheet', 'error'); return }
@@ -218,6 +235,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         <p>
           <b>Same paper as always.</b> Print the day's sheet; everyone signs when they come in and again after lunch, and HR writes <b>L</b> in the late box for whoever came late.
           Then photograph the signed pages onto the day, mark each person here from the paper, and approve. Each person's record counts their days, absences and how many times they were late.
+          {' '}<b>Power cuts:</b> print the whole month ahead; each day's sheet is uploaded and marked on that day or after, never before.
         </p>
       </div>
 
@@ -233,6 +251,10 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         <Segmented value={group} onChange={setGroup} size="sm" ariaLabel="Where they work" options={groups} />
         <button onClick={print} className="ml-auto inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
           <Printer className="h-3.5 w-3.5" /> Print the day's sheet
+        </button>
+        <button onClick={printMonth} title="For power cuts: every working day of the month, printed ahead. Each day is uploaded and marked on the day or after."
+          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
+          <Printer className="h-3.5 w-3.5" /> Print the month ({ecMonthLabel(ecMonthOf(day))})
         </button>
       </div>
 
@@ -340,6 +362,10 @@ function esc(s: string) {
 // The printed sheet: portrait, 28 names a page, a signature and a late box
 // for each half of the day, and a line for HR.
 function sheetHtml(people: AttendancePerson[], away: AttendancePerson[], day: string, group: string, ref: string, holiday: string | null) {
+  return sheetDoc(ref, daySections(people, away, day, group, ref, holiday))
+}
+
+function daySections(people: AttendancePerson[], away: AttendancePerson[], day: string, group: string, ref: string, holiday: string | null) {
   const per = 28
   const pages: AttendancePerson[][] = []
   for (let i = 0; i < Math.max(people.length, 1); i += per) pages.push(people.slice(i, i + per))
@@ -367,7 +393,11 @@ function sheetHtml(people: AttendancePerson[], away: AttendancePerson[], day: st
         <span>Checked by HR: ____________________ Signature: __________</span>
       </footer>
     </section>`
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(ref)}</title>
+  return pages.map((l, i) => page(l, i * per, i + 1)).join('')
+}
+
+function sheetDoc(title: string, sections: string) {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
   <style>
     @page { size: A4 portrait; margin: 10mm; }
     body { font-family: Arial, "Noto Sans Ethiopic", sans-serif; color: #111; margin: 0; }
@@ -382,5 +412,5 @@ function sheetHtml(people: AttendancePerson[], away: AttendancePerson[], day: st
     td.name span { display: block; font-size: 8px; color: #666; }
     .away { font-size: 9px; color: #444; margin: 6px 0 0; }
     footer { display: flex; justify-content: space-between; font-size: 9px; margin-top: 8px; }
-  </style></head><body>${pages.map((l, i) => page(l, i * per, i + 1)).join('')}</body></html>`
+  </style></head><body>${sections}</body></html>`
 }
