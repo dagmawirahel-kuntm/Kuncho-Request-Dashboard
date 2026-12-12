@@ -80,6 +80,48 @@
   --color-sidebar: #0c0a07;
 }
 
+/* Glass theme — one account only (AppShell). Layered on .dark like Gold:
+   the page itself is see-through to GlassBackdrop (a night gradient, slow
+   colour glows, gold line drawings), and cards, the sidebar, the header and
+   menus become frosted glass. Popovers stay nearly solid so text in them
+   reads cleanly. */
+.glass {
+  --color-background: #070912;
+  --color-slate-900: rgba(9, 11, 24, 0.55);
+  --color-slate-800: rgba(16, 19, 38, 0.46);
+  --color-slate-700: rgba(255, 255, 255, 0.11);
+  --color-border: rgba(255, 255, 255, 0.13);
+  --color-card: rgba(16, 19, 38, 0.46);
+  --color-popover: rgba(18, 21, 40, 0.92);
+  --color-muted: rgba(255, 255, 255, 0.06);
+  --color-elevated: rgba(22, 26, 48, 0.6);
+  --color-sidebar: rgba(8, 10, 22, 0.5);
+}
+.glass body { background-color: #070912; }
+.glass .bg-sidebar,
+.glass .app-header,
+.glass .rounded-xl.border,
+.glass .rounded-2xl.border,
+.glass .rounded-lg.border,
+.glass [role="dialog"] {
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+.glass .rounded-xl.border, .glass .rounded-2xl.border { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 30px rgba(0, 0, 0, 0.18); }
+.glass .shadow-lg, .glass .shadow-xl, .glass .shadow-2xl { -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%); }
+.glass .z-50.dark\:bg-slate-800, .glass .z-50.bg-white { background-color: rgba(18, 21, 40, 0.92); }
+
+.glass-bd { background:
+  radial-gradient(120% 80% at 0% 0%, #1b1840 0%, transparent 55%),
+  radial-gradient(100% 70% at 100% 100%, #2a160b 0%, transparent 60%),
+  linear-gradient(160deg, #0a0d1d 0%, #070912 55%, #0d0a10 100%); }
+.glass-bd-orb { position: absolute; border-radius: 9999px; filter: blur(60px); animation: glass-orb 40s ease-in-out infinite alternate; }
+.glass-bd-piece { position: absolute; opacity: .22; animation: glass-float 20s ease-in-out infinite alternate; }
+.glass-bd-piece svg { width: 100%; height: auto; display: block; }
+@keyframes glass-orb { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(6vw, 4vh) scale(1.12); } 100% { transform: translate(-4vw, 7vh) scale(.94); } }
+@keyframes glass-float { 0% { transform: translateY(0) rotate(0deg); } 100% { transform: translateY(-18px) rotate(4deg); } }
+@media (prefers-reduced-motion: reduce) { .glass-bd-orb, .glass-bd-piece { animation: none; } }
+
 /* ── Seasonal moments (src/lib/seasons.ts) ─────────────────────────────
    Colours for the Meskel artwork, and the accent layer AppShell puts on
    <html> as .meskel for the festive days. In dark and gold the accent warms

@@ -288,10 +288,14 @@ export function AnimatedBackground() {
       const season = seasonRef.current
 
       ctx!.globalAlpha = 1
-      // Background fill — matches app bg for whichever of the three themes
-      // is active (light / dark / gold; gold is layered on top of dark).
-      ctx!.fillStyle = isGold ? '#0c0a07' : isDark ? '#0f172a' : '#f8fafc'
-      ctx!.fillRect(0, 0, w, h)
+      // Background fill — matches app bg for whichever theme is active
+      // (light / dark / gold; gold is layered on top of dark).
+      // Glass (one account) draws only the numerals over its own backdrop.
+      if (document.documentElement.classList.contains('glass')) ctx!.clearRect(0, 0, w, h)
+      else {
+        ctx!.fillStyle = isGold ? '#0c0a07' : isDark ? '#0f172a' : '#f8fafc'
+        ctx!.fillRect(0, 0, w, h)
+      }
 
       const numRGB = isDark ? '212,175,55' : '30,41,59'
 

@@ -12,6 +12,7 @@ import { GlobalSearch } from './GlobalSearch'
 import { NotificationsBell } from './NotificationsBell'
 import { ReturnTrailBar } from './ReturnTrailBar'
 import { AnimatedBackground } from '@/components/shared/AnimatedBackground'
+import { GlassBackdrop } from '@/components/shared/GlassBackdrop'
 import { SubmitStampHost } from '@/components/shared/SubmitStamp'
 import { NotificationsLive } from '@/components/notifications/NotificationsLive'
 import { WhereAmIButton } from '@/components/location/WhereAmIButton'
@@ -27,7 +28,7 @@ import { FiscalYearFilter } from '@/components/shared/FiscalYearFilter'
 import { useAuth } from '@/contexts/AuthContext'
 import { AtmosphereContext } from '@/components/clientWorld/atmosphereSlot'
 import { useFiscalYear } from '@/contexts/FiscalYearContext'
-import { LogOut, ChevronRight, Menu, Sun, Moon, Gem, CalendarRange, Settings, PanelLeft, PanelLeftDashed, PanelTop, Check, Sparkles } from 'lucide-react'
+import { LogOut, ChevronRight, Menu, Sun, Moon, Gem, CalendarRange, Settings, PanelLeft, PanelLeftDashed, PanelTop, Check, Sparkles, Droplets } from 'lucide-react'
 
 // Confetti, the submit stamp and the phone buzz, and (off unless chosen)
 // soft sounds — lib/celebrate. Both saved per browser, like the theme.
@@ -194,8 +195,10 @@ const roleBadgeColors: Record<string, string> = {
   project_manager: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
 }
 
-export type Theme = 'light' | 'dark' | 'gold'
+export type Theme = 'light' | 'dark' | 'gold' | 'glass'
 const THEME_ORDER: Theme[] = ['light', 'dark', 'gold']
+// Glass (a see-through theme over its own backdrop) is Dagmawi Rahel's alone.
+const GLASS_ACCOUNTS = new Set(['df456dc7-e8da-481a-a038-b277093527c2'])
 
 export function AppShell() {
   const { profile, role, signOut } = useAuth()
@@ -224,8 +227,12 @@ export function AppShell() {
     const saved = localStorage.getItem('theme')
     // Migrates the old binary 'dark'/'light' values transparently — anyone
     // who had 'dark' saved keeps seeing Dark, not Gold, after this ships.
-    return saved === 'dark' || saved === 'gold' ? saved : 'light'
+    return saved === 'dark' || saved === 'gold' || saved === 'glass' ? saved : 'light'
   })
+  const canGlass = !!profile?.id && GLASS_ACCOUNTS.has(profile.id)
+  const themeOrder: Theme[] = canGlass ? [...THEME_ORDER, 'glass'] : THEME_ORDER
+  // Glass saved on a shared computer stays Glass only for its owner.
+  useEffect(() => { if (profile && theme === 'glass' && !canGlass) setTheme('dark') }, [profile, theme, canGlass])
 
   useEffect(() => {
     localStorage.setItem('sidebar-collapsed', collapsed ? '1' : '0')
@@ -239,8 +246,9 @@ export function AppShell() {
     const root = document.documentElement
     // Gold is layered on top of Dark (shares all dark: utility styling,
     // adds its own warm near-black overrides) — so both classes apply.
-    root.classList.toggle('dark', theme === 'dark' || theme === 'gold')
+    root.classList.toggle('dark', theme === 'dark' || theme === 'gold' || theme === 'glass')
     root.classList.toggle('gold', theme === 'gold')
+    root.classList.toggle('glass', theme === 'glass')
     localStorage.setItem('theme', theme)
   }, [theme])
 
@@ -263,12 +271,13 @@ export function AppShell() {
   function cycleTheme() {
     const root = document.documentElement
     root.classList.add('theme-transition')
-    setTheme(t => THEME_ORDER[(THEME_ORDER.indexOf(t) + 1) % THEME_ORDER.length])
+    setTheme(t => themeOrder[(themeOrder.indexOf(t) + 1) % themeOrder.length])
     setTimeout(() => root.classList.remove('theme-transition'), 350)
   }
 
   return (
     <>
+    {theme === 'glass' && <GlassBackdrop />}
     <AnimatedBackground />
     {season?.lights && <FestiveLights />}
     <div className="relative z-10 flex h-screen overflow-hidden bg-transparent print:block print:h-auto print:overflow-visible" style={accentVars(nav.active.section)}>
@@ -331,11 +340,11 @@ export function AppShell() {
             <NavLayoutPicker layout={layout} onChange={setLayout} />
             <button
               onClick={cycleTheme}
-              title={theme === 'light' ? 'Switch to dark mode' : theme === 'dark' ? 'Switch to gold theme' : 'Switch to light mode'}
+              title={theme === 'light' ? 'Switch to dark mode' : theme === 'dark' ? 'Switch to gold theme' : theme === 'gold' && canGlass ? 'Switch to glass' : 'Switch to light mode'}
               data-motion="tilt"
               className="hdr-icon rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
             >
-              {theme === 'light' ? <Moon className="h-4 w-4" /> : theme === 'dark' ? <Gem className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : theme === 'dark' ? <Gem className="h-4 w-4" /> : theme === 'gold' && canGlass ? <Droplets className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </button>
             <FunEffectsToggle />
             <NotificationsBell />
