@@ -936,3 +936,17 @@ button:not(:disabled):active { transform: translateY(1px); }
 @media (prefers-reduced-motion: reduce) {
   .notif-pop, .notif-item .notif-chip { animation: none !important; transform: none !important; }
 }
+
+/* Fleet photos: status shown on the vehicle photo itself */
+@keyframes fleet-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(255, 255, 255, .75); }
+  70%  { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+.fleet-pulse { animation: fleet-pulse 1.8s ease-out infinite; }
+.fleet-hazard {
+  background: repeating-linear-gradient(-45deg, #f59e0b 0 16px, #111827 16px 32px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fleet-pulse { animation: none; }
+}

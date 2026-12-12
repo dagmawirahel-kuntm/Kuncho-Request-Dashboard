@@ -89,7 +89,7 @@ export function useStaff() {
     queryFn: async () => {
       const { data } = await supabase
         .from('staff')
-        .select('id,employee_name,role,bank_account,monthly_salary')
+        .select('id,employee_name,role,bank_account,monthly_salary,photo_url')
         .order('employee_name')
       return data ?? []
     },
