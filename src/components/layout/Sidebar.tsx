@@ -31,7 +31,7 @@ export function Logo({ theme, festive, onClick, showName }: { theme: Theme; fest
   return (
     <button
       onClick={handleClick}
-      title={theme === 'light' ? 'Switch to dark mode' : theme === 'dark' ? 'Switch to gold theme' : 'Switch to light mode'}
+      title={theme === 'light' ? 'Switch to dark mode' : theme === 'dark' ? 'Switch to gold theme' : 'Switch theme'}
       className="flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
     >
       <span className="relative inline-block">
