@@ -10,7 +10,10 @@ import { FileUpload } from '@/components/shared/FileUpload'
 import type { Vehicle, VehicleStatus, TransportationRequest } from '@/types/database'
 import { useStaff } from '@/hooks/useLookups'
 import { DriverBadge, PaperSticker } from '@/components/fleet/VehiclePhotoBits'
-import { Car, Truck, Bike, Plus, BookOpen, BookX, ArrowRight, MapPin, Camera, UserCircle2, ChevronRight, FileText, Route, Wrench, ShieldAlert } from 'lucide-react'
+import { FuelEstimateLine } from '@/components/fleet/FuelEstimate'
+import { useOdometerPoints } from '@/hooks/useOdometerPoints'
+import { estimateFuel, homeState, type FuelEstimate } from '@/lib/fuelEstimate'
+import { Car, Truck, Bike, Plus, BookOpen, BookX, ArrowRight, MapPin, Camera, UserCircle2, ChevronRight, FileText, Route, Wrench, ShieldAlert, Home } from 'lucide-react'
 
 const STATUS_META: Record<VehicleStatus, { label: string; cls: string; dot: string }> = {
   available:   { label: 'Available',   cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300', dot: '#10B981' },
@@ -54,7 +57,10 @@ function StatCard({ label, value, sub, tone }: { label: string; value: string | 
 
 function VehicleCard({
   vehicle, jobs, canManage, onStatusChange, onImageSaved, driverOptions, driverName, driverPhoto, workshopSince, onDriverChange, papers, month, lastMonthTotal,
+  fuel, home,
 }: {
+  fuel: FuelEstimate | null
+  home: { kind: 'left_home' | 'parked_home'; at: string } | null
   driverPhoto: string | null
   workshopSince: string | null
   papers: FleetPaper[]
@@ -225,6 +231,13 @@ function VehicleCard({
           </p>
         )}
 
+        {home?.kind === 'parked_home' && jobs.length === 0 && (
+          <p className="flex items-center gap-1.5 text-xs text-indigo-700 dark:text-indigo-300">
+            <Home className="h-3.5 w-3.5 shrink-0" />
+            Parked at {driverName ? `${driverName.split(' ')[0]}'s` : 'the driver’s'} home since {new Date(home.at).toLocaleString([], new Date(home.at).toDateString() === new Date().toDateString() ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+          </p>
+        )}
+
         <div className="flex items-center gap-1.5 text-xs">
           <UserCircle2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           {canManage ? (
@@ -241,6 +254,8 @@ function VehicleCard({
             <span className="text-slate-600 dark:text-slate-300">{driverName ?? 'No dedicated driver'}</span>
           )}
         </div>
+
+        {fuel && <FuelEstimateLine estimate={fuel} />}
 
         {/* Papers: problems first, missing ones grouped */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -382,6 +397,9 @@ export default function FleetPage() {
       return data as JobRow[]
     },
   })
+  // Fill-ups and home check-ins: fuel guess and where each vehicle sleeps
+  const { data: odoPoints = [] } = useOdometerPoints(vehicles.map(v => v.id))
+
   // Open workshop visits, for "in workshop since …" on the photo
   const { data: openMaintenance = [] } = useQuery({
     queryKey: ['fleet-open-maintenance'],
@@ -586,6 +604,8 @@ export default function FleetPage() {
               driverName={v.assigned_driver_id ? (driverNameById.get(v.assigned_driver_id) ?? null) : null}
               driverPhoto={v.assigned_driver_id ? (driverPhotoById.get(v.assigned_driver_id) ?? null) : null}
               workshopSince={openMaintenance.find(m => m.vehicle_id === v.id)?.created_at ?? null}
+              fuel={estimateFuel(odoPoints.filter(p => p.vehicle_id === v.id), v)}
+              home={homeState(odoPoints.filter(p => p.vehicle_id === v.id))}
               onDriverChange={setDriver}
             />
           ))}
