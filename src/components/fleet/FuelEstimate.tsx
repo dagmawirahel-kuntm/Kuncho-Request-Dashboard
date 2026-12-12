@@ -1,6 +1,11 @@
 // The guessed tank level and next fill-up (src/lib/fuelEstimate.ts).
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Fuel } from 'lucide-react'
-import { dueText, type FuelEstimate } from '@/lib/fuelEstimate'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
+import { useToast } from '@/contexts/ToastContext'
+import { GAUGE_CHOICES, dueText, roughLevel, type FuelEstimate } from '@/lib/fuelEstimate'
 
 const tone = (e: FuelEstimate) =>
   e.fillDueDays === 0 || e.percent <= 15 ? { bar: 'bg-red-500', text: 'text-red-600 dark:text-red-400' }
@@ -70,6 +75,84 @@ export function FuelEstimateCard({ estimate: e, action }: { estimate: FuelEstima
         {e.dailyKm ? `, about ${Math.round(e.dailyKm)} km a day` : ''}.
         {e.projected ? ` No reading since ${new Date(e.lastReadingAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}, so today's driving is assumed.` : ''}
       </p>
+    </div>
+  )
+}
+
+/**
+ * The driver's version: a reminder, not an audit. The level in quarters, the
+ * next fill-up, and "Gauge says different?" so the driver can put it right —
+ * their reading restarts the guess (migration 549).
+ */
+export function DriverFuelCard({ estimate: e, vehicleId }: { estimate: FuelEstimate; vehicleId: string }) {
+  const { user } = useAuth()
+  const { toast } = useToast()
+  const qc = useQueryClient()
+  const [fixing, setFixing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const level = roughLevel(e.percent)
+  const due = dueText(e)
+  const t = tone(e)
+
+  async function setGauge(share: number) {
+    setSaving(true)
+    const { error } = await supabase.from('vehicle_energy_log').insert([{
+      vehicle_id: vehicleId,
+      energy_type: 'fuel',
+      fuel_liters: Math.round(e.tankLiters * share * 10) / 10,
+      odometer_km: e.odometerNow || null,
+      note: 'Gauge check from My Trips',
+      logged_by: user?.id ?? null,
+    }])
+    setSaving(false)
+    if (error) { toast(error.message, 'error'); return }
+    toast('Thanks — the guess now starts from your gauge', 'success')
+    setFixing(false)
+    qc.invalidateQueries({ queryKey: ['odometer-points'] })
+    qc.invalidateQueries({ queryKey: ['vehicle-energy', vehicleId] })
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <p className={`text-base font-bold sm:text-lg ${due === 'now' ? t.text : 'text-slate-800 dark:text-slate-100'}`}>
+            {due === 'now' ? 'Time to fill up'
+              : due ? `Fill up ${due === 'today' || due === 'tomorrow' ? due : `around ${due}`}`
+              : level.label}
+          </p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{due ? level.tank : 'Log the odometer at home for a fill-up day'}</p>
+        </div>
+        {/* A gauge in quarters, like the one on the dashboard */}
+        <div className="flex h-8 items-end gap-1" aria-label={`Fuel: ${level.label}`}>
+          {[1, 2, 3, 4].map(q => (
+            <span key={q} className={`w-3 rounded-sm ${q <= level.quarters ? t.bar : 'bg-slate-200 dark:bg-slate-700'}`} style={{ height: `${q * 25}%` }} />
+          ))}
+        </div>
+      </div>
+
+      {fixing ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">What does your fuel gauge show?</p>
+          <div className="grid grid-cols-5 gap-1.5">
+            {GAUGE_CHOICES.map(c => (
+              <button key={c.label} type="button" disabled={saving} onClick={() => setGauge(c.share)} aria-label={c.label} title={c.label}
+                className="rounded-lg border px-1 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
+                {c.label === 'Nearly empty' ? 'E' : c.label}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setFixing(false)} className="text-xs text-slate-400 hover:underline">Cancel</button>
+        </div>
+      ) : (
+        <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span>A rough guess from your odometer — your gauge knows best.</span>
+          <button type="button" onClick={() => setFixing(true)}
+            className="rounded-full border px-3 py-1 font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+            Gauge says different?
+          </button>
+        </p>
+      )}
     </div>
   )
 }

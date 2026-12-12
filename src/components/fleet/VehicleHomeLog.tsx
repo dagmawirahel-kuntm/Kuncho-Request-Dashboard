@@ -1,22 +1,27 @@
-// Vehicle page: the fuel guess, where the vehicle sleeps, and any km driven
-// between parking at home and leaving the next morning.
+// Vehicle page, for whoever runs the fleet: the fuel guess in detail, where
+// the vehicle sleeps, and km between parking at home and leaving the next
+// morning. Vehicles are kept at the drivers' homes because the yard has no
+// room, and a night run can be work, so this informs rather than accuses:
+// a run the driver marked as work shows as such, with their note.
 import { Panel } from '@/components/record/Record'
 import { FuelEstimateCard } from '@/components/fleet/FuelEstimate'
-import { overnightMoves, recentOvernightMoves, type FuelEstimate, type OdometerPoint } from '@/lib/fuelEstimate'
-import { Home, Sunrise, Moon, AlertTriangle } from 'lucide-react'
+import { isCheckIn, overnightMoves, recentOvernightMoves, roughLevel, type FuelEstimate, type OdometerPoint } from '@/lib/fuelEstimate'
+import { Home, Sunrise, Moon, Info, Gauge } from 'lucide-react'
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-export function VehicleHomeLog({ points, estimate, isFuel, staffName }: {
+export function VehicleHomeLog({ points, estimate, isFuel, staffName, tankLiters }: {
   points: OdometerPoint[]
   estimate: FuelEstimate | null
   isFuel: boolean
   staffName: (id: string | null) => string | null
+  tankLiters: number | null
 }) {
-  const checkIns = points.filter(p => p.source !== 'fill').sort((a, b) => b.at.localeCompare(a.at))
+  // Check-ins and the drivers' gauge checks, newest first
+  const checkIns = points.filter(p => isCheckIn(p) || p.source === 'gauge').sort((a, b) => b.at.localeCompare(a.at))
   const moves = overnightMoves(points)
   const moveByLeft = new Map(moves.map(m => [m.leftAt, m]))
-  const recentMoves = recentOvernightMoves(points)
+  const unexplained = recentOvernightMoves(points).filter(m => !m.work)
 
   return (
     <Panel title="Fuel & home parking" icon={Home} count={checkIns.length || null}>
@@ -25,11 +30,11 @@ export function VehicleHomeLog({ points, estimate, isFuel, staffName }: {
           ? <FuelEstimateCard estimate={estimate} />
           : <p className="text-sm text-slate-400">No fuel guess yet: it needs the tank capacity and at least one fill-up.</p>)}
 
-        {recentMoves.length > 0 && (
-          <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/10 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Driven while parked at home {recentMoves.length} time{recentMoves.length === 1 ? '' : 's'} in the last 30 days,
-            {' '}{recentMoves.reduce((t, m) => t + m.km, 0).toLocaleString()} km in all.
+        {unexplained.length > 0 && (
+          <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900/40 dark:text-slate-300">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+            {unexplained.length} night{unexplained.length === 1 ? '' : 's'} in the last 30 days with km between parking and leaving and no work note
+            ({unexplained.reduce((t, m) => t + m.km, 0).toLocaleString()} km). Worth a word if it isn't expected.
           </p>
         )}
 
@@ -41,18 +46,25 @@ export function VehicleHomeLog({ points, estimate, isFuel, staffName }: {
               const move = c.source === 'left_home' ? moveByLeft.get(c.at) : undefined
               return (
                 <li key={c.at + c.source} className="flex items-center gap-2.5 py-2">
-                  {c.source === 'left_home'
-                    ? <Sunrise className="h-4 w-4 shrink-0 text-amber-500" />
+                  {c.source === 'left_home' ? <Sunrise className="h-4 w-4 shrink-0 text-amber-500" />
+                    : c.source === 'gauge' ? <Gauge className="h-4 w-4 shrink-0 text-emerald-500" />
                     : <Moon className="h-4 w-4 shrink-0 text-indigo-500" />}
                   <div className="min-w-0 flex-1">
                     <p className="text-slate-700 dark:text-slate-200">
-                      {c.source === 'left_home' ? 'Left home' : 'Parked at home'}
+                      {c.source === 'left_home' ? 'Left home' : c.source === 'gauge'
+                        ? `Gauge: ${tankLiters ? roughLevel((Number(c.fuel_liters) / tankLiters) * 100).label.toLowerCase() : `${c.fuel_liters} L`}`
+                        : 'Parked at home'}
                       <span className="text-slate-400"> · {when(c.at)}</span>
                     </p>
                     {(staffName(c.staff_id) || move) && (
                       <p className="text-[11px] text-slate-400">
                         {staffName(c.staff_id)}
-                        {move && <span className="font-medium text-amber-600 dark:text-amber-400">{staffName(c.staff_id) ? ' · ' : ''}{move.km.toLocaleString()} km driven overnight</span>}
+                        {move && (
+                          <span className={move.work ? 'text-slate-500 dark:text-slate-400' : 'text-amber-600 dark:text-amber-400'}>
+                            {staffName(c.staff_id) ? ' · ' : ''}{move.km.toLocaleString()} km since parking
+                            {move.work ? ` · work run${move.note ? `: ${move.note}` : ''}` : ''}
+                          </span>
+                        )}
                       </p>
                     )}
                   </div>

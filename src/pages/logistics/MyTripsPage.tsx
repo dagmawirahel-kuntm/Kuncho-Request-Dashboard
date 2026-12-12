@@ -15,7 +15,7 @@ import { Car, Play, Check, Plus, Fuel, MapPin, ArrowRight, AlertTriangle, Phone,
 import { buzz, chime, confetti, firstTimeToday } from '@/lib/celebrate'
 import { TripCrewPanel } from '@/components/transport/TripCrew'
 import { HomeCheckIn } from '@/components/fleet/HomeCheckIn'
-import { FuelEstimateCard } from '@/components/fleet/FuelEstimate'
+import { DriverFuelCard } from '@/components/fleet/FuelEstimate'
 import { useOdometerPoints } from '@/hooks/useOdometerPoints'
 import { estimateFuel } from '@/lib/fuelEstimate'
 
@@ -215,12 +215,12 @@ export default function MyTripsPage() {
           guessKm={fuel?.projected ? fuel.odometerNow : null} />
       )}
 
-      {fuel && (
+      {fuel && vehicle && (
         <section className="rounded-2xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
           <h2 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            <Fuel className="h-3.5 w-3.5" /> Fuel in the tank
+            <Fuel className="h-3.5 w-3.5" /> Fuel
           </h2>
-          <FuelEstimateCard estimate={fuel} />
+          <DriverFuelCard estimate={fuel} vehicleId={vehicle.id} />
         </section>
       )}
 

@@ -26,6 +26,9 @@ import { VehiclePapers } from '@/components/fleet/VehiclePapers'
 import { VehicleRunningCosts } from '@/components/fleet/VehicleRunningCosts'
 import { VehicleConditionLog } from '@/components/fleet/VehicleConditionLog'
 import { VehicleHomeLog } from '@/components/fleet/VehicleHomeLog'
+import { DriverFuelCard } from '@/components/fleet/FuelEstimate'
+import { useMyStaffId } from '@/hooks/useMyStaff'
+import { Panel } from '@/components/record/Record'
 import { useOdometerPoints } from '@/hooks/useOdometerPoints'
 import { estimateFuel } from '@/lib/fuelEstimate'
 import { DriverBadge, PaperSticker } from '@/components/fleet/VehiclePhotoBits'
@@ -121,6 +124,7 @@ export default function VehicleDetailPage() {
 
   const { data: allOdoPoints = [] } = useOdometerPoints(id ? [id] : [])
   const odoPoints = allOdoPoints.filter(p => p.vehicle_id === id)
+  const { data: myStaff } = useMyStaffId()
   const staffNameById = new Map((allStaff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name]))
 
   async function setDriver(driverId: string | null) {
@@ -159,6 +163,9 @@ export default function VehicleDetailPage() {
   if (!vehicle) return <div className="py-16 text-center text-sm text-slate-400">Vehicle not found.</div>
 
   const meta = STATUS_META[vehicle.status]
+  const fuelGuess = estimateFuel(odoPoints, vehicle)
+  const ownDriverView = !!myStaff?.id && myStaff.id === vehicle.assigned_driver_id && role !== 'admin' && role !== 'executive'
+  const seesFleetDetail = canManage || role === 'finance' || role === 'operations_manager'
   const driver = driverOptions.find(d => d.id === vehicle.assigned_driver_id) ?? null
   const driverName = driver?.employee_name ?? null
   const driverPhoto = driver?.photo_url ?? null
@@ -417,8 +424,15 @@ export default function VehicleDetailPage() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="space-y-5">
-          <VehicleHomeLog points={odoPoints} estimate={estimateFuel(odoPoints, vehicle)} isFuel={vehicle.energy_type === 'fuel'}
-            staffName={sid => (sid ? staffNameById.get(sid) ?? null : null)} />
+          {/* The vehicle's own driver gets the friendly version (as on My
+              Trips), not the fleet manager's detail about their nights —
+              unless they run the company. */}
+          {ownDriverView ? (
+            fuelGuess && <Panel title="Fuel" icon={Fuel}><DriverFuelCard estimate={fuelGuess} vehicleId={vehicle.id} /></Panel>
+          ) : seesFleetDetail && (
+            <VehicleHomeLog points={odoPoints} estimate={fuelGuess} isFuel={vehicle.energy_type === 'fuel'} tankLiters={vehicle.fuel_tank_liters}
+              staffName={sid => (sid ? staffNameById.get(sid) ?? null : null)} />
+          )}
           <VehiclePapers vehicleId={vehicle.id} driverStaffId={vehicle.assigned_driver_id} canManage={canManage}
             driverName={driverOptions.find(d => d.id === vehicle.assigned_driver_id)?.employee_name ?? null} />
         </div>
