@@ -223,6 +223,8 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
           transport_mode: (searchParams.get('mode') as TransportationRequestInsert['transport_mode'] | null) ?? (who === 'self' ? 'hired' : 'own_fleet'),
           priority: 'normal',
           sourcing_bundle_id: bundleId,
+          // Opened from a project page's "+ Transport" (594).
+          project_id: searchParams.get('project_id'),
           // From the trip estimator or a combined pickup (migrations 413/414).
           pickup_location_id: searchParams.get('pickup'),
           dropoff_location_id: searchParams.get('dropoff'),

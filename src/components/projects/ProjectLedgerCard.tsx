@@ -10,10 +10,10 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { BookOpen } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatCurrencyCompact } from '@/lib/utils'
-import { downloadXlsxSheets, fileDate } from '@/lib/xlsxExport'
+import { exportProjectCost } from '@/lib/projectCost'
 import { ExportButton } from '@/components/shared/ExportButton'
 import { LedgerTree, type LedgerRow } from '@/components/reports/LedgerTree'
-import { LedgerAccountDetailModal, type LedgerDocRow } from './LedgerAccountDetailModal'
+import { LedgerAccountDetailModal } from './LedgerAccountDetailModal'
 
 type PlRow = LedgerRow & { nature: string }
 interface MonthRow { month: string; invoiced: number; cost: number }
@@ -23,7 +23,6 @@ const monthLabel = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { 
 // The group a line belongs to: its nearest heading (Construction materials,
 // Labour, Transport…), the level the table opens to.
 const groupOf = (r: LedgerRow) => r.path?.[r.path.length - 1]?.name ?? r.account_name
-const pathText = (r: LedgerRow) => (r.path ?? []).map(h => h.name).join(' › ')
 
 export function ProjectLedgerCard({ projectId, projectName }: { projectId: string; projectName?: string }) {
   const [openAccount, setOpenAccount] = useState<LedgerRow | null>(null)
@@ -63,77 +62,12 @@ export function ProjectLedgerCard({ projectId, projectName }: { projectId: strin
   const maxGroup = Math.max(1, ...groups.map(g => g.value))
   const chartMonths = months.map(m => ({ ...m, label: monthLabel(m.month) }))
 
+  // The same workbook as the Spending tab's Export (594): P&L, every
+  // expense with where it stands, purchases, items and months.
   async function exportWorkbook() {
-    const { data, error } = await supabase.rpc('project_pl_account_detail', { p_project: projectId })
-    if (error) throw error
-    const docs = (data ?? []) as LedgerDocRow[]
-    const items = docs.flatMap(d => (d.items ?? []).map(it => ({ ...it, doc: d })))
-    const sorted = [...revenue, ...cost].sort((a, b) =>
-      a.account_code.localeCompare(b.account_code, undefined, { numeric: true }))
-    const name = (projectName ?? 'Project').trim().replace(/[\\/:*?"<>|]/g, ' ')
-
-    await downloadXlsxSheets(`${name} P&L ${fileDate()}`, [
-      {
-        name: 'P&L',
-        rows: [
-          ...sorted,
-          { account_code: '', account_name: 'Invoiced', path: null, amount: rev, nature: 'Total' },
-          { account_code: '', account_name: 'Cost booked', path: null, amount: spent, nature: 'Total' },
-          { account_code: '', account_name: margin < 0 ? 'Loss' : 'Margin', path: null, amount: margin, nature: 'Total' },
-        ] as PlRow[],
-        columns: [
-          { header: 'Section', value: (r: PlRow) => r.nature === 'Revenue' ? 'Revenue' : r.nature === 'Expense' ? 'Cost' : 'Total', width: 10 },
-          { header: 'Group', value: (r: PlRow) => pathText(r), width: 48 },
-          { header: 'Account code', value: (r: PlRow) => r.account_code, width: 12 },
-          { header: 'Account', value: (r: PlRow) => r.account_name, width: 32 },
-          { header: 'Amount (ETB)', value: (r: PlRow) => Number(r.amount), kind: 'money', width: 16 },
-          { header: '% of cost', value: (r: PlRow) => r.nature === 'Expense' && spent ? Math.round((Number(r.amount) / spent) * 1000) / 10 : null, kind: 'number', width: 10 },
-        ],
-      },
-      {
-        name: 'Purchases',
-        rows: docs,
-        columns: [
-          { header: 'Account code', value: (d: LedgerDocRow) => d.account_code, width: 12 },
-          { header: 'Account', value: (d: LedgerDocRow) => d.account_name, width: 28 },
-          { header: 'Date', value: (d: LedgerDocRow) => d.doc_date, kind: 'date', width: 13 },
-          { header: 'Kind', value: (d: LedgerDocRow) => d.kind, width: 18 },
-          { header: 'Reference', value: (d: LedgerDocRow) => d.reference, width: 22 },
-          { header: 'PO', value: (d: LedgerDocRow) => d.po_code, width: 14 },
-          { header: 'Vendor or client', value: (d: LedgerDocRow) => d.party, width: 28 },
-          { header: 'Description', value: (d: LedgerDocRow) => d.description, width: 48 },
-          { header: 'Amount (ETB)', value: (d: LedgerDocRow) => Number(d.amount), kind: 'money', width: 16 },
-        ],
-      },
-      {
-        name: 'Items',
-        rows: items,
-        columns: [
-          { header: 'Account code', value: (i: (typeof items)[number]) => i.doc.account_code, width: 12 },
-          { header: 'Account', value: (i: (typeof items)[number]) => i.doc.account_name, width: 28 },
-          { header: 'Date', value: (i: (typeof items)[number]) => i.doc.doc_date, kind: 'date', width: 13 },
-          { header: 'Reference', value: (i: (typeof items)[number]) => i.doc.reference, width: 22 },
-          { header: 'PO', value: (i: (typeof items)[number]) => i.doc.po_code, width: 14 },
-          { header: 'Vendor', value: (i: (typeof items)[number]) => i.doc.party, width: 28 },
-          { header: 'Item', value: (i: (typeof items)[number]) => i.name, width: 36 },
-          { header: 'Quantity', value: (i: (typeof items)[number]) => i.qty, kind: 'money', width: 11 },
-          { header: 'Unit', value: (i: (typeof items)[number]) => i.unit, width: 8 },
-          { header: 'Unit cost (ETB)', value: (i: (typeof items)[number]) => i.unit_cost, kind: 'money', width: 15 },
-          { header: 'Amount (ETB)', value: (i: (typeof items)[number]) => i.amount, kind: 'money', width: 16 },
-        ],
-      },
-      {
-        name: 'By month',
-        rows: months,
-        columns: [
-          { header: 'Month', value: (m: MonthRow) => m.month, kind: 'date', width: 13 },
-          { header: 'Invoiced (ETB)', value: (m: MonthRow) => m.invoiced, kind: 'money', width: 16 },
-          { header: 'Cost booked (ETB)', value: (m: MonthRow) => m.cost, kind: 'money', width: 18 },
-          { header: 'Margin (ETB)', value: (m: MonthRow) => m.invoiced - m.cost, kind: 'money', width: 16 },
-        ],
-      },
-    ])
+    await exportProjectCost(projectId, projectName ?? 'Project')
   }
+
 
   if (isLoading || rows.length === 0) return null
 
@@ -150,7 +84,7 @@ export function ProjectLedgerCard({ projectId, projectName }: { projectId: strin
               {margin < 0 ? 'loss' : 'margin'} {formatCurrency(Math.abs(margin))}{rev > 0 ? ` (${((margin / rev) * 100).toFixed(1)}%)` : ''}
             </span>
           </span>
-          <ExportButton onExport={exportWorkbook} label="Excel" title="The P&L, every purchase and item behind it, and the months, in one workbook" />
+          <ExportButton onExport={exportWorkbook} label="Excel" title="The P&L, every expense and where it stands, every purchase and item behind it, and the months, in one workbook" />
         </div>
       </div>
 

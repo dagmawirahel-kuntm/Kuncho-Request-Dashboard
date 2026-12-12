@@ -1,15 +1,11 @@
-import { useParams, Link, Navigate } from 'react-router-dom'
+import { useParams, Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useCallback, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatCurrencyCompact, formatDate } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { BudgetGroupBar } from '@/components/shared/BudgetGroupBar'
-import { AwaitingDeliveryCard } from '@/components/projects/AwaitingDeliveryCard'
-import { ProjectLedgerCard } from '@/components/projects/ProjectLedgerCard'
-import { ProgressVsSpendCard } from '@/components/shared/ProgressVsSpendCard'
-import { RecentActivityFeed, type ActivityItem } from '@/components/shared/RecentActivityFeed'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { TrainerHintBanner } from '@/components/shared/TrainerHintBanner'
 import { ScheduleSection } from '@/components/projects/ScheduleSection'
@@ -18,26 +14,26 @@ import { PaymentMilestonesSection } from '@/components/projects/PaymentMilestone
 import { ProjectVariationsPanel } from '@/components/projects/ProjectVariationsPanel'
 import { ProjectClientsPanel } from '@/components/projects/ProjectClientsPanel'
 import { resolveHint } from '@/lib/trainerHints'
-import { useTabParam } from '@/lib/useTabParam'
 import { ProjectWorkBoard } from './ProjectWorkBoard'
-import { ProjectWeekSummary } from '@/components/projects/ProjectWeekSummary'
 import { ProjectClosingPanel } from '@/components/projects/ProjectClosingPanel'
-import { FactList, Panel, Pill, RecordHeader, RecordLayout, RecordTabs, Stat, StatusSteps, type TabDef } from '@/components/record/Record'
+import { Panel, Pill, RecordTabs, Stat, StatusSteps, type TabDef } from '@/components/record/Record'
 import { useStaff, useStaffDirectory } from '@/hooks/useLookups'
 import { useMyStaffId } from '@/hooks/useMyStaff'
-import { useProjectBoqStatus, boqActivityWhy } from '@/lib/boq'
+import { useProjectBoqStatus } from '@/lib/boq'
+import { ProjectMoneyStrip } from '@/components/projects/workspace/ProjectMoneyStrip'
+import { ProjectTodayTab } from '@/components/projects/workspace/ProjectTodayTab'
+import { ProjectSpendingTab, type SpendFilter } from '@/components/projects/workspace/ProjectSpendingTab'
+import { ProjectCrewTab } from '@/components/projects/workspace/ProjectCrewTab'
+import { ProjectMoneyTab } from '@/components/projects/workspace/ProjectMoneyTab'
+import { STATUS_META, MONEY_IN_ROLES, daysFromToday, deptKey, deptLabel, useProjectOverview } from '@/lib/projectOverview'
 import type {
   Project, ProjectStage, ProjectHealth, ProjectCostGroupBudget, ProjectBudgetSummary,
   CostGroup, BudgetVariation, BudgetCheckMode, LaborAllocation, LaborAllocationInsert, LaborAllocationStatus,
   StockReturnRequest, StockReturnRequestStatus,
 } from '@/types/database'
 import {
-  Building2, User, CalendarClock, Wallet, Receipt,
-  ShieldCheck, AlertTriangle, Package, TruckIcon, ClipboardCheck,
-  Handshake, PenTool, ClipboardList, HardHat, CheckCircle2, FileCheck2, Pencil, X, Plus, History, Check,
-  Trash2, UserPlus, PackageOpen, Hammer,
-  LayoutDashboard, CalendarRange, Layers, Banknote, Users, Boxes, Activity, ShoppingCart, Flag,
-  GitPullRequestArrow, PackageCheck,
+  ShieldCheck, Package, HardHat, Pencil, X, Plus, History, Check, Trash2, UserPlus, PackageOpen, Hammer,
+  CalendarDays, Wallet, Users, Banknote, Layers, ShoppingCart, Truck, Receipt, MoreHorizontal, Flag,
 } from 'lucide-react'
 
 type ProjectDetail = Project & {
@@ -46,28 +42,30 @@ type ProjectDetail = Project & {
   locations: { location_name: string } | null
 }
 
-
-// Operations manual §6.1 — seven lifecycle gates, in order
-const STAGE_STEPS: { stage: ProjectStage; label: string; icon: React.ReactNode }[] = [
-  { stage: 'business_development',          label: 'Business Dev',    icon: <Handshake className="h-3.5 w-3.5" /> },
-  { stage: 'design_approvals',               label: 'Design',          icon: <PenTool className="h-3.5 w-3.5" /> },
-  { stage: 'pre_construction_mobilization',  label: 'Mobilization',    icon: <ClipboardList className="h-3.5 w-3.5" /> },
-  { stage: 'procurement_logistics',          label: 'Procurement',     icon: <Package className="h-3.5 w-3.5" /> },
-  { stage: 'site_execution',                 label: 'Site Execution',  icon: <HardHat className="h-3.5 w-3.5" /> },
-  { stage: 'quality_snagging_handover',      label: 'Snagging',        icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-  { stage: 'closeout_final_accounts',        label: 'Closeout',        icon: <FileCheck2 className="h-3.5 w-3.5" /> },
+// Operations manual §6.1 — seven lifecycle gates, in order. Optional since
+// the redesign (594): few projects use it, so it sits on the Scope tab.
+const STAGE_STEPS: { stage: ProjectStage; label: string }[] = [
+  { stage: 'business_development', label: 'Business Dev' },
+  { stage: 'design_approvals', label: 'Design' },
+  { stage: 'pre_construction_mobilization', label: 'Mobilization' },
+  { stage: 'procurement_logistics', label: 'Procurement' },
+  { stage: 'site_execution', label: 'Site Execution' },
+  { stage: 'quality_snagging_handover', label: 'Snagging' },
+  { stage: 'closeout_final_accounts', label: 'Closeout' },
 ]
-const PROJECT_TABS = ['overview', 'summary', 'budget', 'boq', 'variations', 'payments', 'team', 'materials', 'closing', 'activity'] as const
+
+// Five tabs, the way work runs (594). Old links (?tab=budget, #closing …)
+// land on the tab that now holds what they pointed at.
+const PROJECT_TABS = ['today', 'spending', 'crew', 'money', 'scope'] as const
 type ProjectTab = typeof PROJECT_TABS[number]
+const OLD_TABS: Record<string, ProjectTab> = {
+  overview: 'today', summary: 'today', activity: 'today', budget: 'spending', team: 'crew',
+  variations: 'money', payments: 'money', boq: 'scope', schedule: 'scope', materials: 'scope', closing: 'scope', stage: 'scope',
+}
 const HEALTH_OPTIONS: ProjectHealth[] = ['On Track', 'At Risk', 'Off Track']
 
 const inputCls = 'w-full rounded-md border px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100'
 
-function daysUntil(dateStr: string | null): number | null {
-  if (!dateStr) return null
-  const diff = new Date(dateStr).getTime() - new Date().setHours(0, 0, 0, 0)
-  return Math.round(diff / 86400000)
-}
 
 // ── Labor Tier 1: routine staff assignment, no approval ─────────────────────
 // Deliberately as fast as logging a verbal assignment — a PM/site lead adds a
@@ -497,18 +495,270 @@ function ReturnToStockSection({ projectId, projectManagerId }: { projectId: stri
   )
 }
 
+
+// ── Budget: shown on the Spending tab, set and varied by finance ─────────────
+// Loaded only when the Spending tab opens: the budget views are the slowest
+// on the page, and most projects have no budget.
+function ProjectBudgetSection({ project, canManageBudget }: { project: ProjectDetail; canManageBudget: boolean }) {
+  const id = project.id
+  const { profile } = useAuth()
+  const { toast } = useToast()
+  const qc = useQueryClient()
+  const isLocked = !!project.budget_baseline_locked_at
+
+  const { data: summary } = useQuery({
+    queryKey: ['project-budget-summary', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_project_budget_summary').select('*').eq('project_id', id).maybeSingle()
+      if (error) throw error
+      return data as ProjectBudgetSummary | null
+    },
+  })
+  const { data: groups = [] } = useQuery({
+    queryKey: ['project-budget-groups', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_project_cost_group_budget').select('*').eq('project_id', id).order('sort_order')
+      if (error) throw error
+      return data as ProjectCostGroupBudget[]
+    },
+  })
+  const { data: costGroups = [] } = useQuery({
+    queryKey: ['cost-groups'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('cost_groups').select('*').order('sort_order')
+      if (error) throw error
+      return data as CostGroup[]
+    },
+  })
+  const { data: checkMode } = useQuery({
+    queryKey: ['budget-check-mode'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('budget_check_mode').select('*').maybeSingle()
+      if (error) throw error
+      return data as BudgetCheckMode | null
+    },
+  })
+  const { data: variations = [] } = useQuery({
+    queryKey: ['project-budget-variations', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('budget_variations')
+        .select('*, cost_groups(name), requester:user_profiles!budget_variations_requested_by_fkey(full_name), approver:user_profiles!budget_variations_approved_by_fkey(full_name)')
+        .eq('project_id', id)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return data as unknown as (BudgetVariation & { cost_groups: { name: string } | null; requester: { full_name: string } | null; approver: { full_name: string } | null })[]
+    },
+  })
+
+  const [editingBudget, setEditingBudget] = useState(false)
+  const [budgetForm, setBudgetForm] = useState<Record<string, string>>({})
+  const [savingBudget, setSavingBudget] = useState(false)
+  function openBudgetEditor() {
+    const next: Record<string, string> = {}
+    for (const g of costGroups) {
+      const row = groups.find(r => r.cost_group_id === g.id)
+      next[g.id] = row ? String(row.budgeted_amount) : '0'
+    }
+    setBudgetForm(next)
+    setEditingBudget(true)
+  }
+  function refresh() {
+    for (const k of ['project-budget-groups', 'project-budget-summary', 'project-budget-variations', 'project-workspace']) qc.invalidateQueries({ queryKey: [k, id] })
+    qc.invalidateQueries({ queryKey: ['project-overview'] })
+  }
+  async function saveBudget() {
+    setSavingBudget(true)
+    const rows = costGroups.map(g => ({
+      project_id: id, cost_group_id: g.id, budgeted_amount: parseFloat(budgetForm[g.id] || '0') || 0,
+      version: project.budget_version, created_by: profile?.id ?? null,
+    }))
+    const { error } = await supabase.from('project_budgets').upsert(rows, { onConflict: 'project_id,cost_group_id,version' })
+    setSavingBudget(false)
+    if (error) { toast(error.message, 'error'); return }
+    refresh()
+    toast('Budget saved', 'success')
+    setEditingBudget(false)
+  }
+
+  const [variationGroup, setVariationGroup] = useState<ProjectCostGroupBudget | null>(null)
+  const [variationDelta, setVariationDelta] = useState('')
+  const [variationReason, setVariationReason] = useState('')
+  const [savingVariation, setSavingVariation] = useState(false)
+  async function submitVariation() {
+    if (!variationGroup?.cost_group_id || !variationDelta || !variationReason.trim()) { toast('Enter an amount and a reason', 'error'); return }
+    setSavingVariation(true)
+    const { error } = await supabase.from('budget_variations').insert([{
+      project_id: id, cost_group_id: variationGroup.cost_group_id, requested_amount_delta: parseFloat(variationDelta),
+      reason: variationReason.trim(), requested_by: profile?.id ?? null,
+    }])
+    setSavingVariation(false)
+    if (error) { toast(error.message, 'error'); return }
+    refresh()
+    toast('Variation requested', 'success')
+    setVariationGroup(null); setVariationDelta(''); setVariationReason('')
+  }
+  async function decideVariation(variationId: string, status: 'approved' | 'rejected') {
+    const { error } = await supabase.from('budget_variations').update({ status, approved_by: profile?.id ?? null }).eq('id', variationId)
+    if (error) { toast(error.message, 'error'); return }
+    refresh()
+    toast(`Variation ${status}`, status === 'approved' ? 'success' : 'error')
+  }
+
+  const hasBudget = !!summary && summary.total_budget > 0
+  const remaining = summary ? summary.total_budget - summary.total_actual_core - summary.total_committed_core : null
+  const marginBelowBid = summary?.projected_margin_core != null && summary.bid_margin != null && summary.projected_margin_core < summary.bid_margin
+
+  if (!hasBudget && !editingBudget && variations.length === 0) {
+    return (
+      <div id="project-budget" className="rounded-xl border border-dashed bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-600 dark:bg-slate-900/30 dark:text-slate-300">
+        No cost budget on this project. Budget against actual by cost group, and the margin, show here once one is set.
+        {canManageBudget && !isLocked && <> <button onClick={openBudgetEditor} className="font-medium text-brand hover:underline">Set a budget</button></>}
+      </div>
+    )
+  }
+
+  return (
+    <div id="project-budget" className="space-y-4">
+      {hasBudget && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <Stat label="Remaining" value={remaining != null ? formatCurrencyCompact(remaining) : '—'} title={remaining != null ? formatCurrency(remaining) : undefined} tone={summary?.any_group_over_budget ? 'red' : undefined} />
+          <Stat label="Coming" value={formatCurrencyCompact(summary!.total_committed_core)} title={formatCurrency(summary!.total_committed_core)} sub="ordered or billed, not received" />
+          <Stat label="Cost budget" value={formatCurrencyCompact(summary!.total_budget)} title={formatCurrency(summary!.total_budget)} sub={project.budget_version ? `version ${project.budget_version}` : undefined} />
+          <Stat label="Cost booked" value={formatCurrencyCompact(summary!.total_actual_core)} title={formatCurrency(summary!.total_actual_core)} sub="from the ledger" />
+          <Stat label="Contract" value={project.contract_value != null ? formatCurrencyCompact(project.contract_value) : '—'} title={project.contract_value != null ? formatCurrency(project.contract_value) : undefined} />
+          <Stat label="Margin" value={summary?.projected_margin_core != null ? `${(summary.projected_margin_core * 100).toFixed(1)}%` : '—'} tone={marginBelowBid ? 'amber' : undefined}
+            sub={summary?.bid_margin != null ? `bid ${(summary.bid_margin * 100).toFixed(1)}%` : undefined} />
+        </div>
+      )}
+      {hasBudget && <BudgetGroupBar title="Budget against actual by cost group" groups={groups} />}
+      <p className="flex flex-wrap gap-1.5 text-[11px]">
+        {isLocked && <Pill icon={ShieldCheck}>Baseline locked {formatDate(summary?.budget_baseline_locked_at ?? project.budget_baseline_locked_at)}</Pill>}
+        {checkMode && <Pill tone={checkMode.enforcing ? 'green' : 'amber'}>Budget checks {checkMode.enforcing ? 'enforcing' : 'preview only'}</Pill>}
+      </p>
+      {canManageBudget && (
+        <div className="flex flex-wrap items-center gap-2">
+          {!isLocked && (
+            <button onClick={editingBudget ? saveBudget : openBudgetEditor} disabled={savingBudget}
+              className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+              <Pencil className="h-3.5 w-3.5" /> {savingBudget ? 'Saving…' : editingBudget ? 'Save budget' : 'Set budget'}
+            </button>
+          )}
+          {groups.filter(g => g.cost_group_id).map(g => (
+            <button key={g.cost_group_id} onClick={() => { setVariationGroup(g); setVariationDelta(''); setVariationReason('') }}
+              className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700">
+              <Plus className="h-3 w-3" /> Vary {g.cost_group_name}
+            </button>
+          ))}
+        </div>
+      )}
+      {editingBudget && !isLocked && (
+        <Panel title="Set budget by cost group" icon={Pencil} action={
+          <button onClick={() => setEditingBudget(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
+        }>
+          <div className="space-y-2">
+            {costGroups.map(g => (
+              <div key={g.id} className="flex items-center justify-between gap-3">
+                <label className="w-32 shrink-0 text-xs font-medium text-slate-600 dark:text-slate-300">{g.name}</label>
+                <input type="number" step="0.01" className={inputCls} value={budgetForm[g.id] ?? ''} onChange={e => setBudgetForm(f => ({ ...f, [g.id]: e.target.value }))} />
+              </div>
+            ))}
+            <button onClick={saveBudget} disabled={savingBudget} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60">{savingBudget ? 'Saving…' : 'Save budget'}</button>
+          </div>
+        </Panel>
+      )}
+      {variations.length > 0 && (
+        <Panel title="Budget changes" icon={History} count={variations.length} padded={false}>
+          <div className="divide-y dark:divide-slate-700">
+            {variations.map(v => (
+              <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm text-slate-700 dark:text-slate-200">
+                    <span className="font-medium">{v.cost_groups?.name ?? '—'}</span>
+                    {' '}{v.requested_amount_delta >= 0 ? '+' : ''}{formatCurrency(v.requested_amount_delta)}
+                    {v.resulting_version && <span className="text-xs text-slate-400"> · v{v.resulting_version}</span>}
+                  </p>
+                  <p className="max-w-md truncate text-xs text-slate-400">{v.reason} — {v.requester?.full_name ?? 'unknown'}, {formatDate(v.created_at)}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {v.status === 'pending' && canManageBudget ? (
+                    <>
+                      <button onClick={() => decideVariation(v.id, 'approved')} className="flex items-center gap-1 rounded-md bg-green-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-green-700"><Check className="h-3 w-3" /> Approve</button>
+                      <button onClick={() => decideVariation(v.id, 'rejected')} className="flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:border-red-800/40 dark:hover:bg-red-900/20"><X className="h-3 w-3" /> Reject</button>
+                    </>
+                  ) : (
+                    <Pill tone={v.status === 'approved' ? 'green' : v.status === 'rejected' ? 'red' : 'amber'}>{v.status}</Pill>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+
+      {variationGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="w-full max-w-sm space-y-3 rounded-xl bg-white p-5 shadow-xl dark:bg-slate-800">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Request a budget change — {variationGroup.cost_group_name}</h3>
+              <button onClick={() => setVariationGroup(null)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Remaining now: <span className="font-medium text-slate-700 dark:text-slate-200">{formatCurrency(variationGroup.remaining_amount)}</span>
+              {variationDelta && !isNaN(parseFloat(variationDelta)) && (
+                <> → after: <span className="font-medium text-slate-700 dark:text-slate-200">{formatCurrency(variationGroup.remaining_amount + parseFloat(variationDelta))}</span></>
+              )}
+            </p>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Change (ETB, negative to reduce)
+              <input type="number" step="0.01" className={`${inputCls} mt-1`} value={variationDelta} onChange={e => setVariationDelta(e.target.value)} placeholder="e.g. 25000" />
+            </label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Reason *
+              <textarea rows={2} className={`${inputCls} mt-1`} value={variationReason} onChange={e => setVariationReason(e.target.value)} placeholder="Why this change is needed…" />
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button onClick={() => setVariationGroup(null)} className="rounded-md px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</button>
+              <button onClick={submitVariation} disabled={savingVariation} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60">{savingVariation ? 'Submitting…' : 'Submit request'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * One project (594): its name and the four things people log on it, the
+ * money line, and five tabs — Today, Spending, Crew, Client & money, Scope &
+ * close-out — in the order the work happens.
+ */
 export default function ProjectWorkspacePage() {
   const { id } = useParams<{ id: string }>()
-  const [tab, setTab] = useTabParam(PROJECT_TABS, 'overview')
-  const { role, profile, hasRole } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const { hash } = useLocation()
+  const raw = params.get('tab') ?? hash.replace('#', '')
+  const tab: ProjectTab = (PROJECT_TABS as readonly string[]).includes(raw) ? (raw as ProjectTab) : OLD_TABS[raw] ?? 'today'
+  const show = params.get('show')
+  const spendFilter: SpendFilter = show === 'to_approve' || show === 'to_pay' || show === 'paid' ? show : 'all'
+
+  const { role, hasRole } = useAuth()
   const { toast } = useToast()
   const qc = useQueryClient()
   const canManageBudget = role === 'admin' || role === 'executive' || role === 'finance'
   // Matches labor_allocations' RLS write policy (093)
   const canManageLabor = hasRole('admin', 'executive', 'project_manager', 'operations_manager')
-  // Same set as WorkOrdersPage's own gate. Named separately from the labor
-  // one so that if either moves, the other doesn't silently follow.
+  // Same set as WorkOrdersPage's own gate.
   const canManageWorkOrders = hasRole('admin', 'executive', 'operations_manager', 'project_manager')
+  const moneyIn = hasRole(...MONEY_IN_ROLES)
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  const setTab = useCallback((t: ProjectTab, filter?: string) => {
+    setParams(p => {
+      const next = new URLSearchParams(p)
+      if (t === 'today') next.delete('tab'); else next.set('tab', t)
+      if (filter) next.set('show', filter); else next.delete('show')
+      return next
+    })
+  }, [setParams])
 
   const { data: project, isLoading: loadingProject, error: projectError } = useQuery({
     queryKey: ['project-workspace', id],
@@ -523,6 +773,15 @@ export default function ProjectWorkspacePage() {
     },
     enabled: !!id,
   })
+  const { data: overview } = useProjectOverview(id)
+
+  // Old anchors (#closing, #schedule, #boq …) and "set a budget": scroll there.
+  useEffect(() => {
+    const target = show === 'budget' ? 'project-budget' : hash ? `section-${hash.replace('#', '')}` : null
+    if (!target) return
+    const t = setTimeout(() => document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400)
+    return () => clearTimeout(t)
+  }, [show, hash, tab])
 
   // Trainer hint: does this project have a linked contract, and does that
   // contract have an upstream opportunity. Where other clients pay their own
@@ -539,9 +798,6 @@ export default function ProjectWorkspacePage() {
     },
     enabled: !!id,
   })
-  // Trainer hint (PR 9b): does this project have an approved BOQ, and
-  // does a schedule already exist for it. Extended in PR 9c: is that
-  // schedule baselined with literally nothing progress-reported yet.
   const { data: boqStatus } = useProjectBoqStatus(id)
   const { data: projectBoqSchedule } = useQuery({
     queryKey: ['project-boq-schedule-link', id],
@@ -579,132 +835,12 @@ export default function ProjectWorkspacePage() {
     })
   }, [project, projectContract, projectBoqSchedule])
 
-  const { data: summary } = useQuery({
-    queryKey: ['project-budget-summary', id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('v_project_budget_summary').select('*').eq('project_id', id!).maybeSingle()
-      if (error) throw error
-      return data as ProjectBudgetSummary | null
-    },
-    enabled: !!id,
-  })
-
-  const { data: groups = [] } = useQuery({
-    queryKey: ['project-budget-groups', id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('v_project_cost_group_budget')
-        .select('*')
-        .eq('project_id', id!)
-        .order('sort_order')
-      if (error) throw error
-      return data as ProjectCostGroupBudget[]
-    },
-    enabled: !!id,
-  })
-
-  const { data: costGroups = [] } = useQuery({
-    queryKey: ['cost-groups'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('cost_groups').select('*').order('sort_order')
-      if (error) throw error
-      return data as CostGroup[]
-    },
-  })
-
-  const { data: checkMode } = useQuery({
-    queryKey: ['budget-check-mode'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('budget_check_mode').select('*').maybeSingle()
-      if (error) throw error
-      return data as BudgetCheckMode | null
-    },
-  })
-
-  const { data: variations = [] } = useQuery({
-    queryKey: ['project-budget-variations', id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('budget_variations')
-        .select('*, cost_groups(name), requester:user_profiles!budget_variations_requested_by_fkey(full_name), approver:user_profiles!budget_variations_approved_by_fkey(full_name)')
-        .eq('project_id', id!)
-        .order('created_at', { ascending: false })
-      if (error) throw error
-      return data as unknown as (BudgetVariation & { cost_groups: { name: string } | null; requester: { full_name: string } | null; approver: { full_name: string } | null })[]
-    },
-    enabled: !!id,
-  })
-
-  const { data: recentExpenses = [] } = useQuery({
-    queryKey: ['project-workspace-expenses', id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('expenses')
-        .select('id, expense_code, item_service_description, amount_etb, date, payment_status')
-        .eq('project_id', id!)
-        .order('date', { ascending: false })
-        .limit(8)
-      if (error) throw error
-      return data
-    },
-    enabled: !!id,
-  })
-
-  const { data: openBundles = [] } = useQuery({
-    queryKey: ['project-workspace-bundles', id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('sourcing_bundle_items')
-        .select('bundle_id, sourcing_bundles(id, bundle_code, status, created_at), order_items!inner(orders!inner(project_id))')
-        .eq('order_items.orders.project_id', id!)
-      if (error) throw error
-      const seen = new Map<string, { id: string; bundle_code: string; status: string; created_at: string }>()
-      for (const row of data as any[]) {
-        const b = row.sourcing_bundles
-        if (b && !seen.has(b.id)) seen.set(b.id, b)
-      }
-      return [...seen.values()]
-    },
-    enabled: !!id,
-  })
-
-  const { data: transportJobs = [] } = useQuery({
-    queryKey: ['project-workspace-transport', id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('transportation_requests')
-        .select('id, request_name, job_status, requested_date')
-        .eq('project_id', id!)
-        .order('requested_date', { ascending: false })
-        .limit(8)
-      if (error) throw error
-      return data
-    },
-    enabled: !!id,
-  })
-
-  const { data: pendingGrns = [] } = useQuery({
-    queryKey: ['project-workspace-grns', id],
-    queryFn: async () => {
-      const bundleIds = openBundles.filter(b => b.status === 'ordered').map(b => b.id)
-      if (bundleIds.length === 0) return []
-      const { data, error } = await supabase
-        .from('goods_received_notes')
-        .select('id, grn_code, sourcing_bundle_id, received_at')
-        .in('sourcing_bundle_id', bundleIds)
-      if (error) throw error
-      return data
-    },
-    enabled: !!id && openBundles.length > 0,
-  })
-
-  // ── Project details edit (contract value, handover date, progress, health) ──
+  // ── Project details (contract value, handover date, progress, health) ──
   const [editingDetails, setEditingDetails] = useState(false)
   const [detailsForm, setDetailsForm] = useState<{ contract_value: string; target_handover_date: string; physical_progress: string; health: ProjectHealth | '' }>({
     contract_value: '', target_handover_date: '', physical_progress: '', health: '',
   })
   const [savingDetails, setSavingDetails] = useState(false)
-
   function openDetailsEditor() {
     if (!project) return
     setDetailsForm({
@@ -714,8 +850,8 @@ export default function ProjectWorkspacePage() {
       health: project.health ?? '',
     })
     setEditingDetails(true)
+    setMoreOpen(false)
   }
-
   async function saveDetails() {
     setSavingDetails(true)
     const { error } = await supabase.from('projects').update({
@@ -727,15 +863,15 @@ export default function ProjectWorkspacePage() {
     setSavingDetails(false)
     if (error) { toast(error.message, 'error'); return }
     qc.invalidateQueries({ queryKey: ['project-workspace', id] })
+    qc.invalidateQueries({ queryKey: ['project-overview'] })
     toast('Project details updated', 'success')
     setEditingDetails(false)
   }
 
-  // ── Stage editor ──
+  // ── Stage (optional) ──
   const [pendingStage, setPendingStage] = useState<ProjectStage | ''>('')
   const [confirmLockOpen, setConfirmLockOpen] = useState(false)
   const [savingStage, setSavingStage] = useState(false)
-
   async function applyStageChange(nextStage: ProjectStage) {
     setSavingStage(true)
     const { error } = await supabase.from('projects').update({ stage: nextStage }).eq('id', id!)
@@ -748,7 +884,6 @@ export default function ProjectWorkspacePage() {
     setPendingStage('')
     setConfirmLockOpen(false)
   }
-
   function handleStageSelect(nextStage: ProjectStage) {
     if (!project) return
     const isLockGate = project.stage === 'pre_construction_mobilization' && nextStage === 'procurement_logistics'
@@ -760,485 +895,187 @@ export default function ProjectWorkspacePage() {
     }
   }
 
-  // ── Budget editor (per cost group, unlocked only) ──
-  const [editingBudget, setEditingBudget] = useState(false)
-  const [budgetForm, setBudgetForm] = useState<Record<string, string>>({})
-  const [savingBudget, setSavingBudget] = useState(false)
-
-  function openBudgetEditor() {
-    const next: Record<string, string> = {}
-    for (const g of costGroups) {
-      const row = groups.find(r => r.cost_group_id === g.id)
-      next[g.id] = row ? String(row.budgeted_amount) : '0'
-    }
-    setBudgetForm(next)
-    setEditingBudget(true)
-  }
-
-  async function saveBudget() {
-    if (!project) return
-    setSavingBudget(true)
-    const rows = costGroups.map(g => ({
-      project_id: id!,
-      cost_group_id: g.id,
-      budgeted_amount: parseFloat(budgetForm[g.id] || '0') || 0,
-      version: project.budget_version,
-      created_by: profile?.id ?? null,
-    }))
-    const { error } = await supabase.from('project_budgets').upsert(rows, { onConflict: 'project_id,cost_group_id,version' })
-    setSavingBudget(false)
-    if (error) { toast(error.message, 'error'); return }
-    qc.invalidateQueries({ queryKey: ['project-budget-groups', id] })
-    qc.invalidateQueries({ queryKey: ['project-budget-summary', id] })
-    toast('Budget saved', 'success')
-    setEditingBudget(false)
-  }
-
-  // ── Variation request ──
-  const [variationGroup, setVariationGroup] = useState<ProjectCostGroupBudget | null>(null)
-  const [variationDelta, setVariationDelta] = useState('')
-  const [variationReason, setVariationReason] = useState('')
-  const [savingVariation, setSavingVariation] = useState(false)
-
-  async function submitVariation() {
-    if (!variationGroup?.cost_group_id || !variationDelta || !variationReason.trim()) { toast('Enter an amount and a reason', 'error'); return }
-    setSavingVariation(true)
-    const { error } = await supabase.from('budget_variations').insert([{
-      project_id: id!,
-      cost_group_id: variationGroup.cost_group_id,
-      requested_amount_delta: parseFloat(variationDelta),
-      reason: variationReason.trim(),
-      requested_by: profile?.id ?? null,
-    }])
-    setSavingVariation(false)
-    if (error) { toast(error.message, 'error'); return }
-    qc.invalidateQueries({ queryKey: ['project-budget-variations', id] })
-    toast('Variation requested', 'success')
-    setVariationGroup(null)
-    setVariationDelta('')
-    setVariationReason('')
-  }
-
-  async function decideVariation(variationId: string, status: 'approved' | 'rejected') {
-    const { error } = await supabase.from('budget_variations').update({ status, approved_by: profile?.id ?? null }).eq('id', variationId)
-    if (error) { toast(error.message, 'error'); return }
-    qc.invalidateQueries({ queryKey: ['project-budget-variations', id] })
-    qc.invalidateQueries({ queryKey: ['project-budget-groups', id] })
-    qc.invalidateQueries({ queryKey: ['project-budget-summary', id] })
-    qc.invalidateQueries({ queryKey: ['project-workspace', id] })
-    toast(`Variation ${status}`, status === 'approved' ? 'success' : 'error')
-  }
-
   if (loadingProject) return <div className="py-16 text-center text-sm text-slate-400">Loading…</div>
   if (projectError) {
     return (
       <div className="py-16 text-center">
         <p className="text-sm font-medium text-red-500">Couldn't load this project</p>
-        <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">{(projectError as { message?: string }).message ?? String(projectError)}</p>
+        <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">{(projectError as { message?: string }).message ?? String(projectError)}</p>
       </div>
     )
   }
   if (!project) return <div className="py-16 text-center text-sm text-slate-400">Project not found.</div>
-  // A cost bucket has its own page: no BOQ, budget or Closing tab (503).
+  // A cost bucket has its own page (503).
   if (project.is_internal) return <Navigate to={`/overhead/${project.id}`} replace />
 
-  const daysLeft = daysUntil(project.target_handover_date)
-  const budgetUsedPct = summary && summary.total_budget > 0
-    ? ((summary.total_actual_core + summary.total_committed_core) / summary.total_budget) * 100
-    : null
-  const isLocked = !!project.budget_baseline_locked_at
-
-  const activityItems: ActivityItem[] = [
-    ...recentExpenses.map(e => ({
-      id: `exp-${e.id}`,
-      label: e.item_service_description ?? e.expense_code ?? 'Expense',
-      sub: `${e.expense_code ?? ''} · ${e.amount_etb != null ? formatCurrency(e.amount_etb) : ''} · ${e.payment_status ? 'Paid' : 'Unpaid'}`,
-      date: e.date,
-      to: `/expenses/${e.id}`,
-      icon: Receipt,
-    })),
-    ...openBundles.map(b => ({
-      id: `po-${b.id}`,
-      label: b.bundle_code,
-      sub: `Purchase Order · ${b.status}`,
-      date: b.created_at,
-      to: `/sourcing/${b.id}`,
-      icon: Package,
-    })),
-    ...pendingGrns.map(g => ({
-      id: `grn-${g.id}`,
-      label: g.grn_code,
-      sub: 'Goods Received Note',
-      date: g.received_at,
-      to: `/sourcing/${g.sourcing_bundle_id}`,
-      icon: ClipboardCheck,
-    })),
-    ...transportJobs.map(t => ({
-      id: `tr-${t.id}`,
-      label: t.request_name ?? 'Transport job',
-      sub: `Transport · ${t.job_status.replace('_', ' ')}`,
-      date: t.requested_date,
-      to: `/transportation/${t.id}/edit`,
-      icon: TruckIcon,
-    })),
-  ]
-
-  const pendingVariations = variations.filter(v => v.status === 'pending')
-  const overGroups = groups.filter(g => g.cost_group_id && g.remaining_amount < 0)
-  const awaitingDelivery = openBundles.filter(b => b.status === 'ordered')
-  const stageLabel = STAGE_STEPS.find(s => s.stage === project.stage)?.label
-  const remaining = summary ? summary.total_budget - summary.total_actual_core - summary.total_committed_core : null
-  const marginBelowBid = summary?.projected_margin_core != null && summary.bid_margin != null && summary.projected_margin_core < summary.bid_margin
-
-  const boqWhy = boqStatus ? boqActivityWhy(boqStatus) : ''
-  // What needs someone's attention on this project, each with where to go.
-  const attention: { key: string; text: string; tone: 'red' | 'amber'; tab?: ProjectTab }[] = [
-    ...(daysLeft != null && daysLeft < 0 ? [{ key: 'late', text: `Handover was due ${formatDate(project.target_handover_date)} — ${Math.abs(daysLeft)} days overdue`, tone: 'red' as const }] : []),
-    ...(daysLeft != null && daysLeft >= 0 && daysLeft <= 14 ? [{ key: 'soon', text: `Handover in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`, tone: 'amber' as const, tab: 'boq' as ProjectTab }] : []),
-    ...overGroups.map(g => ({ key: `over-${g.cost_group_id}`, text: `${g.cost_group_name} is over budget by ${formatCurrency(Math.abs(g.remaining_amount))}`, tone: 'red' as const, tab: 'budget' as ProjectTab })),
-    ...(pendingVariations.length ? [{ key: 'var', text: `${pendingVariations.length} budget variation${pendingVariations.length === 1 ? '' : 's'} waiting for a decision`, tone: 'amber' as const, tab: 'budget' as ProjectTab }] : []),
-    ...(marginBelowBid ? [{ key: 'margin', text: `Projected margin ${(summary!.projected_margin_core! * 100).toFixed(1)}% is below the bid's ${(summary!.bid_margin! * 100).toFixed(1)}%`, tone: 'amber' as const, tab: 'budget' as ProjectTab }] : []),
-    ...(boqStatus?.needs_boq && boqStatus.boq_status === 'none' ? [{ key: 'boq', text: `No BOQ yet${boqWhy ? ` — already ${boqWhy}` : ''}. Start one from the proforma, Excel or another project.`, tone: 'red' as const, tab: 'boq' as ProjectTab }] : []),
-    ...(boqStatus && (boqStatus.boq_status === 'draft' || boqStatus.boq_status === 'internal_review') ? [{ key: 'boq-draft', text: `The BOQ is still a draft (${boqStatus.item_count} line${boqStatus.item_count === 1 ? '' : 's'}) — approve it so work can be checked against it`, tone: 'amber' as const, tab: 'boq' as ProjectTab }] : []),
-    ...(awaitingDelivery.length ? [{ key: 'grn', text: `${awaitingDelivery.length} purchase order${awaitingDelivery.length === 1 ? '' : 's'} ordered, not received yet`, tone: 'amber' as const, tab: 'activity' as ProjectTab }] : []),
-  ]
-
+  const status = overview ? STATUS_META[overview.status] : null
+  const handoverIn = daysFromToday(overview?.handover_date ?? project.target_handover_date)
+  const delivered = !!project.delivered_at
   const tabs: TabDef<ProjectTab>[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'summary', label: 'This week', icon: CalendarRange },
-    { id: 'budget', label: 'Budget', icon: Wallet, count: pendingVariations.length },
-    { id: 'boq', label: boqStatus?.needs_boq && boqStatus.boq_status === 'none' ? 'BOQ & Schedule · missing' : 'BOQ & Schedule', icon: Layers },
-    { id: 'variations', label: 'Variations', icon: GitPullRequestArrow },
-    { id: 'payments', label: 'Payments', icon: Banknote },
-    { id: 'team', label: 'Work', icon: Users },
-    { id: 'materials', label: 'Materials', icon: Boxes },
-    { id: 'closing', label: 'Closing', icon: PackageCheck },
-    { id: 'activity', label: 'Activity', icon: Activity },
+    { id: 'today', label: 'Today', icon: CalendarDays },
+    { id: 'spending', label: 'Spending', icon: Wallet },
+    { id: 'crew', label: 'Crew', icon: Users },
+    { id: 'money', label: 'Client & money', icon: Banknote },
+    { id: 'scope', label: boqStatus?.needs_boq && boqStatus.boq_status === 'none' ? 'Scope & close-out · no BOQ' : 'Scope & close-out', icon: Layers },
   ]
-
-  const statRow = (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <Stat label="Budget used" value={budgetUsedPct != null ? `${budgetUsedPct.toFixed(0)}%` : '—'}
-        tone={budgetUsedPct != null && project.physical_progress != null && budgetUsedPct > Number(project.physical_progress) + 10 ? 'amber' : undefined}
-        sub={project.physical_progress != null ? `${Number(project.physical_progress).toFixed(0)}% built` : 'progress not set'} />
-      <Stat label="Remaining" value={remaining != null ? formatCurrencyCompact(remaining) : '—'} title={remaining != null ? formatCurrency(remaining) : undefined}
-        tone={summary?.any_group_over_budget ? 'red' : undefined} sub={summary ? `of ${formatCurrencyCompact(summary.total_budget)}` : undefined} />
-      <Stat label="Coming" value={summary ? formatCurrencyCompact(summary.total_committed_core) : '—'} title={summary ? formatCurrency(summary.total_committed_core) : undefined}
-        sub={summary ? `${formatCurrencyCompact(summary.total_actual_core)} cost booked` : undefined} />
-      <Stat label="Margin" value={summary?.projected_margin_core != null ? `${(summary.projected_margin_core * 100).toFixed(1)}%` : '—'}
-        tone={marginBelowBid ? 'amber' : undefined} sub={summary?.bid_margin != null ? `bid ${(summary.bid_margin * 100).toFixed(1)}%` : undefined} />
-    </div>
-  )
+  const quick = [
+    { label: 'Purchase', icon: ShoppingCart, to: `/purchase-requests/new?project_id=${id}` },
+    { label: 'Labour', icon: HardHat, to: `/labour/day?project=${id}` },
+    { label: 'Transport', icon: Truck, to: `/transportation/new?project_id=${id}` },
+    { label: 'Expense', icon: Receipt, to: `/expenses/new?project_id=${id}` },
+  ]
 
   return (
-    <div className="pb-20 sm:pb-0">
-      <RecordHeader
-        back={{ to: '/projects', label: 'Projects' }}
-        title={project.project_name}
-        pills={<>
-          {stageLabel && <Pill tone="brand">{stageLabel}</Pill>}
-          {project.health && <Pill tone={project.health === 'On Track' ? 'green' : project.health === 'At Risk' ? 'amber' : 'red'}>{project.health}</Pill>}
-          {isLocked && <Pill icon={ShieldCheck}>Budget locked</Pill>}
-        </>}
-        meta={[
-          { icon: Building2, value: project.clients?.client_name ?? 'No client' },
-          { icon: User, value: project.staff?.employee_name ?? 'No PM' },
-          ...(project.target_handover_date ? [{
-            icon: CalendarClock,
-            value: `${formatDate(project.target_handover_date)}${daysLeft != null ? ` · ${daysLeft < 0 ? `${Math.abs(daysLeft)}d overdue` : `${daysLeft}d left`}` : ''}`,
-            tone: daysLeft != null && daysLeft < 0 ? 'red' as const : daysLeft != null && daysLeft <= 14 ? 'amber' as const : undefined,
-          }] : []),
-        ]}
-        actions={[
-          { label: 'New purchase request', icon: ShoppingCart, to: `/purchase-requests/new?project_id=${id}`, primary: true },
-          { label: 'New work order', icon: Hammer, to: `/work-orders/new?project_id=${id}`, hidden: !canManageWorkOrders },
-          { label: 'Edit details', icon: Pencil, onClick: openDetailsEditor, hidden: !canManageBudget },
-        ]}
-        tabs={<RecordTabs tabs={tabs} active={tab} onChange={setTab} />}
-      />
-
-      <div className="space-y-4">
-        <TrainerHintBanner entityType="project" entityId={project.id} hint={projectHint} />
-
-        {/* Project details editor */}
-        {editingDetails && (
-          <Panel title="Edit project details" icon={Pencil} action={
-            <button onClick={() => setEditingDetails(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
-          }>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Contract Value (ETB)</label>
-                <input type="number" step="0.01" className={inputCls} value={detailsForm.contract_value} onChange={e => setDetailsForm(f => ({ ...f, contract_value: e.target.value }))} />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Target Handover</label>
-                <input type="date" className={inputCls} value={detailsForm.target_handover_date} onChange={e => setDetailsForm(f => ({ ...f, target_handover_date: e.target.value }))} />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Physical Progress (%)</label>
-                <input type="number" min={0} max={100} className={inputCls} value={detailsForm.physical_progress} onChange={e => setDetailsForm(f => ({ ...f, physical_progress: e.target.value }))} />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Health</label>
-                <select className={inputCls} value={detailsForm.health} onChange={e => setDetailsForm(f => ({ ...f, health: e.target.value as ProjectHealth }))}>
-                  <option value="">— Select —</option>
-                  {HEALTH_OPTIONS.map(h => <option key={h} value={h}>{h}</option>)}
-                </select>
-              </div>
+    <div className="space-y-4 pb-20 sm:pb-0">
+      {/* Header: name, where it stands, and the four things people log */}
+      <div className="space-y-2">
+        <Link to="/projects" className="text-sm text-slate-500 hover:text-brand">← Projects</Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-2">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{project.project_name}</h1>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+              {status && <span title={status.hint} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.cls}`}>{status.label}</span>}
+              {handoverIn != null && !delivered && handoverIn <= 14 && (
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${handoverIn < 0 ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200' : 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'}`}>
+                  {handoverIn < 0 ? `Handover ${-handoverIn}d overdue` : handoverIn === 0 ? 'Handover today' : `Handover in ${handoverIn}d`}
+                </span>
+              )}
+              {delivered && <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">Handed over {formatDate(project.delivered_at).split(' · ')[0]}</span>}
+              {project.department && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">{deptLabel(deptKey(project.department))}</span>}
+              {project.budget_baseline_locked_at && <Pill icon={ShieldCheck}>Budget locked</Pill>}
+              <span>{project.clients?.client_name ?? (project.own_work ? 'Our own work' : 'No client')}</span>
+              <span aria-hidden="true" className="text-slate-300">•</span>
+              <span>{project.staff?.employee_name ? `PM ${project.staff.employee_name}` : 'No PM'}</span>
+              {project.locations?.location_name && <><span aria-hidden="true" className="text-slate-300">•</span><span>{project.locations.location_name}</span></>}
             </div>
-            <div className="mt-3 flex items-center gap-2">
-              <button onClick={saveDetails} disabled={savingDetails} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60">
-                {savingDetails ? 'Saving…' : 'Save Details'}
+          </div>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            {quick.map((q, i) => (
+              <Link key={q.label} to={q.to}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold ${i === 0
+                  ? 'bg-brand text-white hover:bg-brand/90'
+                  : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'}`}>
+                <q.icon className="h-4 w-4" /> {q.label}
+              </Link>
+            ))}
+            <div className="relative col-span-2 sm:col-span-1">
+              <button onClick={() => setMoreOpen(v => !v)} aria-expanded={moreOpen} aria-label="More actions"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                <MoreHorizontal className="h-4 w-4" /><span className="sm:hidden">More</span>
               </button>
-            </div>
-          </Panel>
-        )}
-
-        {/* ── Overview ─────────────────────────────────────────────────── */}
-        {tab === 'overview' && (
-          <RecordLayout
-            main={<>
-              {project.stage && (
-                <Panel title="Stage" icon={Flag} action={canManageBudget && (
-                  <select className="rounded-md border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" value="" disabled={savingStage}
-                    onChange={e => { if (e.target.value) handleStageSelect(e.target.value as ProjectStage) }}>
-                    <option value="">Move to…</option>
-                    {STAGE_STEPS.filter(s => s.stage !== project.stage).map(s => <option key={s.stage} value={s.stage}>{s.label}</option>)}
-                  </select>
-                )}>
-                  <StatusSteps current={project.stage}
-                    steps={STAGE_STEPS.map(s => ({ key: s.stage, label: s.label }))} />
-                </Panel>
-              )}
-              {statRow}
-              <Panel title="Needs attention" icon={AlertTriangle} count={attention.length}>
-                {attention.length === 0 ? (
-                  <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" /> Nothing on this project needs attention.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {attention.map(a => (
-                      <li key={a.key} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${a.tone === 'red' ? 'bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300'}`}>
-                        <AlertTriangle className="h-4 w-4 shrink-0" />
-                        <span className="flex-1">{a.text}</span>
-                        {a.tab && <button onClick={() => setTab(a.tab!)} className="shrink-0 text-xs font-semibold underline-offset-2 hover:underline">Open</button>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Panel>
-              <ProgressVsSpendCard physicalProgress={project.physical_progress} budgetUsedPct={budgetUsedPct} />
-              <RecentActivityFeed title="Latest" items={activityItems} emptyText="No activity recorded for this project yet" limit={5} />
-            </>}
-            rail={<>
-              <Panel title="Details" icon={ClipboardList}>
-                <FactList facts={[
-                  { label: 'Client', value: project.clients?.client_name ?? '—' },
-                  { label: 'Project manager', value: project.staff?.employee_name ?? '—' },
-                  { label: 'Location', value: project.locations?.location_name ?? '—' },
-                  { label: 'Handover', value: project.target_handover_date ? formatDate(project.target_handover_date) : '—',
-                    hint: daysLeft != null ? (daysLeft < 0 ? `${Math.abs(daysLeft)} days overdue` : `${daysLeft} days left`) : undefined,
-                    tone: daysLeft != null && daysLeft < 0 ? 'red' : undefined },
-                  { label: 'Progress', value: project.physical_progress != null ? `${Number(project.physical_progress).toFixed(0)}%` : '—' },
-                ]} />
-              </Panel>
-              <Panel title="Money" icon={Wallet}>
-                <FactList facts={[
-                  { label: 'Contract value', value: project.contract_value != null ? formatCurrency(project.contract_value) : '—' },
-                  { label: 'Cost budget', value: summary ? formatCurrency(summary.total_budget) : '—', hint: project.budget_version ? `version ${project.budget_version}` : undefined },
-                  { label: 'Cost booked', value: summary ? formatCurrency(summary.total_actual_core) : '—', hint: 'from the ledger' },
-                  { label: 'Coming', value: summary ? formatCurrency(summary.total_committed_core) : '—', hint: 'ordered or billed, not yet received' },
-                  { label: 'Remaining', value: remaining != null ? formatCurrency(remaining) : '—', tone: summary?.any_group_over_budget ? 'red' : undefined },
-                ]} />
-                <p className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-                  {isLocked && <Pill icon={ShieldCheck}>Baseline locked {formatDate(summary?.budget_baseline_locked_at ?? project.budget_baseline_locked_at)}</Pill>}
-                  {checkMode && <Pill tone={checkMode.enforcing ? 'green' : 'amber'}>Budget checks {checkMode.enforcing ? 'enforcing' : 'preview only'}</Pill>}
-                </p>
-              </Panel>
-            </>}
-          />
-        )}
-
-        {/* ── Budget ───────────────────────────────────────────────────── */}
-        {tab === 'budget' && (
-          <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-              <Stat label="Remaining" value={remaining != null ? formatCurrencyCompact(remaining) : '—'} title={remaining != null ? formatCurrency(remaining) : undefined} tone={summary?.any_group_over_budget ? 'red' : undefined} />
-              <Stat label="Coming" value={summary ? formatCurrencyCompact(summary.total_committed_core) : '—'} title={summary ? formatCurrency(summary.total_committed_core) : undefined} sub="ordered or billed, not received" />
-              <Stat label="Cost budget" value={summary ? formatCurrencyCompact(summary.total_budget) : '—'} title={summary ? formatCurrency(summary.total_budget) : undefined} />
-              <Stat label="Cost booked" value={summary ? formatCurrencyCompact(summary.total_actual_core) : '—'} title={summary ? formatCurrency(summary.total_actual_core) : undefined} sub="from the ledger" />
-              <Stat label="Contract" value={project.contract_value != null ? formatCurrencyCompact(project.contract_value) : '—'} title={project.contract_value != null ? formatCurrency(project.contract_value) : undefined} />
-              <Stat label="Margin" value={summary?.projected_margin_core != null ? `${(summary.projected_margin_core * 100).toFixed(1)}%` : '—'} tone={marginBelowBid ? 'amber' : undefined}
-                sub={summary?.bid_margin != null ? `bid ${(summary.bid_margin * 100).toFixed(1)}%` : undefined} />
-            </div>
-
-            <BudgetGroupBar title="Budget vs actual by cost group" groups={groups} />
-            <AwaitingDeliveryCard projectId={id!} />
-            <ProjectLedgerCard projectId={id!} projectName={project.project_name} />
-            {canManageBudget && (
-              <div className="flex flex-wrap items-center gap-2">
-                {!isLocked && (
-                  <button onClick={editingBudget ? saveBudget : openBudgetEditor} disabled={savingBudget}
-                    className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
-                    <Pencil className="h-3.5 w-3.5" /> {savingBudget ? 'Saving…' : editingBudget ? 'Save budget' : 'Set budget'}
-                  </button>
-                )}
-                {groups.filter(g => g.cost_group_id).map(g => (
-                  <button key={g.cost_group_id} onClick={() => { setVariationGroup(g); setVariationDelta(''); setVariationReason('') }}
-                    className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700">
-                    <Plus className="h-3 w-3" /> Vary {g.cost_group_name}
-                  </button>
-                ))}
-              </div>
-            )}
-            {editingBudget && !isLocked && (
-              <Panel title="Set budget by cost group" icon={Pencil}>
-                <div className="space-y-2">
-                  {costGroups.map(g => (
-                    <div key={g.id} className="flex items-center justify-between gap-3">
-                      <label className="w-32 shrink-0 text-xs font-medium text-slate-600 dark:text-slate-300">{g.name}</label>
-                      <input type="number" step="0.01" className={inputCls} value={budgetForm[g.id] ?? ''} onChange={e => setBudgetForm(f => ({ ...f, [g.id]: e.target.value }))} />
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-            )}
-
-            <Panel title="Variations" icon={History} count={variations.length} padded={variations.length === 0}>
-              {variations.length === 0 ? <p className="text-sm text-slate-400">No budget variations requested.</p> : (
-                <div className="divide-y dark:divide-slate-700">
-                  {variations.map(v => (
-                    <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-sm text-slate-700 dark:text-slate-200">
-                          <span className="font-medium">{v.cost_groups?.name ?? '—'}</span>
-                          {' '}{v.requested_amount_delta >= 0 ? '+' : ''}{formatCurrency(v.requested_amount_delta)}
-                          {v.resulting_version && <span className="text-xs text-slate-400"> · v{v.resulting_version}</span>}
-                        </p>
-                        <p className="max-w-md truncate text-xs text-slate-400">{v.reason} — {v.requester?.full_name ?? 'unknown'}, {formatDate(v.created_at)}</p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {v.status === 'pending' && canManageBudget ? (
-                          <>
-                            <button onClick={() => decideVariation(v.id, 'approved')} className="flex items-center gap-1 rounded-md bg-green-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-green-700">
-                              <Check className="h-3 w-3" /> Approve
-                            </button>
-                            <button onClick={() => decideVariation(v.id, 'rejected')} className="flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:border-red-800/40 dark:hover:bg-red-900/20">
-                              <X className="h-3 w-3" /> Reject
-                            </button>
-                          </>
-                        ) : (
-                          <Pill tone={v.status === 'approved' ? 'green' : v.status === 'rejected' ? 'red' : 'amber'}>{v.status}</Pill>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+              {moreOpen && (
+                <div className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border bg-white py-1 text-sm shadow-lg dark:border-slate-600 dark:bg-slate-800">
+                  {canManageWorkOrders && <Link to={`/work-orders/new?project_id=${id}`} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700"><Hammer className="h-4 w-4" /> New work order</Link>}
+                  {canManageBudget && <button onClick={openDetailsEditor} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-700"><Pencil className="h-4 w-4" /> Edit value, handover, health</button>}
+                  <Link to={`/projects/${id}/edit`} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700"><Pencil className="h-4 w-4" /> Edit project</Link>
+                  <button onClick={() => { setMoreOpen(false); setTab('scope') }} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-700"><Flag className="h-4 w-4" /> Stage &amp; close-out</button>
                 </div>
               )}
-            </Panel>
-          </>
-        )}
-
-        {/* ── BOQ & schedule ───────────────────────────────────────────── */}
-        {tab === 'boq' && (
-          <>
-            <BoqSection projectId={id!} projectName={project.project_name} />
-            <ScheduleSection projectId={id!} projectName={project.project_name} />
-          </>
-        )}
-
-        {/* ── Variations: the original agreement plus each agreed addendum ── */}
-        {tab === 'variations' && (
-          <ProjectVariationsPanel projectId={id!} projectName={project.project_name} clientId={project.client_id ?? null} />
-        )}
-
-        {/* ── Payments ─────────────────────────────────────────────────── */}
-        {tab === 'payments' && (
-          <>
-            <ProjectClientsPanel projectId={id!} projectName={project.project_name} mainClientId={project.client_id ?? null} />
-            <PaymentMilestonesSection projectId={id!} projectManagerId={project.project_manager_id ?? null} mainClientId={project.client_id ?? null} />
-          </>
-        )}
-
-        {/* ── The week, packed (480) ──────────────────────────────────── */}
-        {tab === 'summary' && <ProjectWeekSummary projectId={id!} />}
-
-        {/* ── Team & work ──────────────────────────────────────────────── */}
-        {tab === 'team' && (
-          <>
-            <ProjectWorkBoard projectId={id!} canManage={canManageWorkOrders} />
-            <details className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-600 dark:text-slate-300">Staff allocated to this project</summary>
-              <div className="p-4 pt-0"><LaborAllocationsSection projectId={id!} canManage={canManageLabor} /></div>
-            </details>
-          </>
-        )}
-
-        {/* ── Materials ────────────────────────────────────────────────── */}
-        {tab === 'materials' && (
-          <>
-            <MaterialsBalanceSection projectId={id!} />
-            <ReturnToStockSection projectId={id!} projectManagerId={project.project_manager_id ?? null} />
-          </>
-        )}
-
-        {/* ── Closing: delivered, fixtures back, costing closed ─────────── */}
-        {tab === 'closing' && <ProjectClosingPanel projectId={id!} />}
-
-        {/* ── Activity ─────────────────────────────────────────────────── */}
-        {tab === 'activity' && (
-          <RecentActivityFeed title="Recent activity" items={activityItems} emptyText="No activity recorded for this project yet" limit={40} />
-        )}
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Stage 3->4 lock confirmation */}
-      {confirmLockOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="w-full max-w-sm space-y-3 rounded-xl bg-white p-5 shadow-xl dark:bg-slate-800">
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100">
-              <ShieldCheck className="h-4 w-4 text-amber-500" /> Lock Budget?
-            </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              This locks the approved budget for {project.project_name}. Budgets can only change afterward through a variation order. Continue?
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button onClick={() => { setConfirmLockOpen(false); setPendingStage('') }} className="rounded-md px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">
-                Cancel
-              </button>
-              <button onClick={() => pendingStage && applyStageChange(pendingStage)} disabled={savingStage}
-                className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-60">
-                {savingStage ? 'Locking…' : 'Lock Budget & Continue'}
-              </button>
-            </div>
+      {overview && <ProjectMoneyStrip o={overview} moneyIn={moneyIn} onSetBudget={canManageBudget ? () => setTab('spending', 'budget') : undefined} />}
+
+      <div className="border-b dark:border-slate-700"><RecordTabs tabs={tabs} active={tab} onChange={t => setTab(t)} /></div>
+
+      <TrainerHintBanner entityType="project" entityId={project.id} hint={projectHint} />
+
+      {editingDetails && (
+        <Panel title="Edit project details" icon={Pencil} action={
+          <button onClick={() => setEditingDetails(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
+        }>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Contract value (ETB)
+              <input type="number" step="0.01" className={`${inputCls} mt-1`} value={detailsForm.contract_value} onChange={e => setDetailsForm(f => ({ ...f, contract_value: e.target.value }))} />
+            </label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Target handover
+              <input type="date" className={`${inputCls} mt-1`} value={detailsForm.target_handover_date} onChange={e => setDetailsForm(f => ({ ...f, target_handover_date: e.target.value }))} />
+            </label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Physical progress (%)
+              <input type="number" min={0} max={100} className={`${inputCls} mt-1`} value={detailsForm.physical_progress} onChange={e => setDetailsForm(f => ({ ...f, physical_progress: e.target.value }))} />
+            </label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Health
+              <select className={`${inputCls} mt-1`} value={detailsForm.health} onChange={e => setDetailsForm(f => ({ ...f, health: e.target.value as ProjectHealth }))}>
+                <option value="">— Select —</option>
+                {HEALTH_OPTIONS.map(h => <option key={h} value={h}>{h}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="mt-3">
+            <button onClick={saveDetails} disabled={savingDetails} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60">
+              {savingDetails ? 'Saving…' : 'Save details'}
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      {tab === 'today' && overview && <ProjectTodayTab o={overview} moneyIn={moneyIn} goTo={setTab} />}
+
+      {tab === 'spending' && overview && (
+        <ProjectSpendingTab o={overview} moneyIn={moneyIn} filter={spendFilter} onFilter={f => setTab('spending', f === 'all' ? undefined : f)}
+          budget={<ProjectBudgetSection project={project} canManageBudget={canManageBudget} />} />
+      )}
+
+      {tab === 'crew' && (
+        <ProjectCrewTab projectId={id!}>
+          <ProjectWorkBoard projectId={id!} canManage={canManageWorkOrders} />
+          <details className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-600 dark:text-slate-300">Staff allocated to this project</summary>
+            <div className="p-4 pt-0"><LaborAllocationsSection projectId={id!} canManage={canManageLabor} /></div>
+          </details>
+        </ProjectCrewTab>
+      )}
+
+      {tab === 'money' && overview && (
+        <ProjectMoneyTab o={overview} moneyIn={moneyIn}>
+          <ProjectClientsPanel projectId={id!} projectName={project.project_name} mainClientId={project.client_id ?? null} />
+          <PaymentMilestonesSection projectId={id!} projectManagerId={project.project_manager_id ?? null} mainClientId={project.client_id ?? null} />
+          <div id="project-variations"><ProjectVariationsPanel projectId={id!} projectName={project.project_name} clientId={project.client_id ?? null} /></div>
+        </ProjectMoneyTab>
+      )}
+
+      {tab === 'scope' && (
+        <div className="space-y-4">
+          <div id="section-closing"><ProjectClosingPanel projectId={id!} /></div>
+          <div id="section-boq"><BoqSection projectId={id!} projectName={project.project_name} /></div>
+          <div id="section-schedule"><ScheduleSection projectId={id!} projectName={project.project_name} /></div>
+          <div id="section-materials" className="space-y-4">
+            <MaterialsBalanceSection projectId={id!} />
+            <ReturnToStockSection projectId={id!} projectManagerId={project.project_manager_id ?? null} />
+          </div>
+          <div id="section-stage">
+            <Panel title="Stage (optional)" icon={Flag} action={canManageBudget && (
+              <select className="rounded-md border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" value="" disabled={savingStage}
+                onChange={e => { if (e.target.value) handleStageSelect(e.target.value as ProjectStage) }} aria-label="Move to stage">
+                <option value="">{project.stage ? 'Move to…' : 'Set a stage…'}</option>
+                {STAGE_STEPS.filter(s => s.stage !== project.stage).map(s => <option key={s.stage} value={s.stage}>{s.label}</option>)}
+              </select>
+            )}>
+              {project.stage
+                ? <StatusSteps current={project.stage} steps={STAGE_STEPS.map(s => ({ key: s.stage, label: s.label }))} />
+                : <p className="text-sm text-slate-500 dark:text-slate-400">The seven lifecycle stages and the budget lock are for long fit-outs. Most jobs skip them; the status at the top is worked out from what's recorded.</p>}
+            </Panel>
           </div>
         </div>
       )}
 
-      {/* Variation request modal */}
-      {variationGroup && (
+      {/* Stage 3 → 4 locks the budget */}
+      {confirmLockOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <div className="w-full max-w-sm space-y-3 rounded-xl bg-white p-5 shadow-xl dark:bg-slate-800">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Request Variation — {variationGroup.cost_group_name}</h3>
-              <button onClick={() => setVariationGroup(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Current Remaining: <span className="font-medium text-slate-700 dark:text-slate-200">{formatCurrency(variationGroup.remaining_amount)}</span>
-              {variationDelta && !isNaN(parseFloat(variationDelta)) && (
-                <> → Proposed: <span className="font-medium text-slate-700 dark:text-slate-200">{formatCurrency(variationGroup.remaining_amount + parseFloat(variationDelta))}</span></>
-              )}
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100">
+              <ShieldCheck className="h-4 w-4 text-amber-500" /> Lock budget?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              This locks the approved budget for {project.project_name}. Afterwards it changes only through a budget change request. Continue?
             </p>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Amount Change (ETB, negative to reduce)</label>
-              <input type="number" step="0.01" className={inputCls} value={variationDelta} onChange={e => setVariationDelta(e.target.value)} placeholder="e.g. 25000" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Reason *</label>
-              <textarea rows={2} className={inputCls} value={variationReason} onChange={e => setVariationReason(e.target.value)} placeholder="Why this change is needed…" />
-            </div>
             <div className="flex items-center justify-end gap-2 pt-1">
-              <button onClick={() => setVariationGroup(null)} className="rounded-md px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</button>
-              <button onClick={submitVariation} disabled={savingVariation} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60">
-                {savingVariation ? 'Submitting…' : 'Submit Request'}
+              <button onClick={() => { setConfirmLockOpen(false); setPendingStage('') }} className="rounded-md px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</button>
+              <button onClick={() => pendingStage && applyStageChange(pendingStage)} disabled={savingStage}
+                className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-60">
+                {savingStage ? 'Locking…' : 'Lock budget & continue'}
               </button>
             </div>
           </div>

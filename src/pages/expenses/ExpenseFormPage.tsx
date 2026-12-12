@@ -444,6 +444,8 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
     verify_wht: false,
     delivery_status: [],
     purchaser_user_id: user?.id,
+    // Opened from a project page's "+ Expense" (594).
+    project_id: new URLSearchParams(window.location.search).get('project_id') ?? undefined,
     approval_status: 'pending',
     date: new Date().toISOString().slice(0, 10),
     // pre-fill from linked PR line item (estimate only — no sourcing yet)
