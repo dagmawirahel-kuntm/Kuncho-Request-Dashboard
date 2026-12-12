@@ -822,6 +822,20 @@ export interface Vehicle {
 }
 export type VehicleInsert = Omit<Vehicle, 'id' | 'created_at' | 'updated_at'>
 
+export type VehiclePhotoKind = 'handover' | 'damage' | 'after_repair' | 'routine'
+/** Condition log: dated, tagged photos of a vehicle (migration 547). */
+export interface VehiclePhoto {
+  id: string
+  vehicle_id: string
+  photo_url: string
+  kind: VehiclePhotoKind
+  taken_on: string
+  note: string | null
+  maintenance_id: string | null
+  created_by: string | null
+  created_at: string
+}
+
 export interface VehicleEnergyLog {
   id: string
   vehicle_id: string

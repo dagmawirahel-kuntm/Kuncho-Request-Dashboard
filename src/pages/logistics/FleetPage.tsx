@@ -5,10 +5,11 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import { PAPER_LABEL, paperStateText, type FleetPaper } from '@/lib/fleet'
+import { PAPER_LABEL, paperStateText, worstPaper, type FleetPaper } from '@/lib/fleet'
 import { FileUpload } from '@/components/shared/FileUpload'
 import type { Vehicle, VehicleStatus, TransportationRequest } from '@/types/database'
 import { useStaff } from '@/hooks/useLookups'
+import { DriverBadge, PaperSticker } from '@/components/fleet/VehiclePhotoBits'
 import { Car, Truck, Bike, Plus, BookOpen, BookX, ArrowRight, MapPin, Camera, UserCircle2, ChevronRight, FileText, Route, Wrench, ShieldAlert } from 'lucide-react'
 
 const STATUS_META: Record<VehicleStatus, { label: string; cls: string; dot: string }> = {
@@ -17,12 +18,19 @@ const STATUS_META: Record<VehicleStatus, { label: string; cls: string; dot: stri
   maintenance: { label: 'Maintenance', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',         dot: '#F59E0B' },
   offline:     { label: 'Offline',     cls: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',                 dot: '#EF4444' },
 }
+// How the photo itself shows the status: greyed in the workshop, dimmed when out of service.
+const PHOTO_FILTER: Record<VehicleStatus, string | undefined> = {
+  available: undefined,
+  on_job: undefined,
+  maintenance: 'grayscale(1) contrast(.9)',
+  offline: 'grayscale(.7) brightness(.45)',
+}
 const STATUSES: VehicleStatus[] = ['available', 'on_job', 'maintenance', 'offline']
 
 const secondaryBtn = 'flex items-center gap-1.5 rounded-md border dark:border-slate-600 px-3 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100'
 
-type JobRow = Pick<TransportationRequest, 'id' | 'request_name' | 'job_status' | 'vehicle_id' | 'job_type' | 'dropoff_location_text' | 'created_at'>
+type JobRow = Pick<TransportationRequest, 'id' | 'request_name' | 'job_status' | 'vehicle_id' | 'job_type' | 'dropoff_location_text' | 'created_at' | 'started_at'>
 
 const etb = (n: number) => formatCurrency(n).replace(/\.00$/, '')
 
@@ -45,8 +53,10 @@ function StatCard({ label, value, sub, tone }: { label: string; value: string | 
 }
 
 function VehicleCard({
-  vehicle, jobs, canManage, onStatusChange, onImageSaved, driverOptions, driverName, onDriverChange, papers, month, lastMonthTotal,
+  vehicle, jobs, canManage, onStatusChange, onImageSaved, driverOptions, driverName, driverPhoto, workshopSince, onDriverChange, papers, month, lastMonthTotal,
 }: {
+  driverPhoto: string | null
+  workshopSince: string | null
   papers: FleetPaper[]
   month: { total_etb: number; trips: number } | null
   lastMonthTotal: number
@@ -68,19 +78,24 @@ function VehicleCard({
   const missing = papers.filter(p => p.state === 'missing')
   const cost = month ? Number(month.total_etb) : 0
   const plateText = vehicle.plate_number ? ` · ${vehicle.plate_number}` : ' · no plate recorded'
+  const roadJob = jobs.find(j => j.job_status === 'in_progress') ?? jobs[0] ?? null
+  const sticker = worstPaper(papers)
+  const stickerExtra = sticker ? expired.length + due.length - 1 : 0
 
   return (
     <div className="flex flex-col rounded-2xl border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
-      <div className="relative h-36 w-full bg-slate-100 dark:bg-slate-900/40">
+      <div className="relative h-52 w-full bg-slate-100 dark:bg-slate-900/40">
         <Link
           to={detail}
-          className="group absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+          className="group absolute inset-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
           aria-label={`Open ${vehicle.name} details`}
         >
           {vehicle.image_url ? (
             <>
-              <img src={vehicle.image_url} alt={vehicle.name} className="h-full w-full object-cover" />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-8">
+              <img src={vehicle.image_url} alt={vehicle.name}
+                className="h-full w-full object-cover transition-[filter,transform] duration-300 group-hover:scale-[1.02]"
+                style={{ filter: PHOTO_FILTER[vehicle.status] }} />
+              <div className={`absolute inset-x-0 ${roadJob ? 'bottom-8' : 'bottom-0'} bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-10 pr-20`}>
                 <p className="flex items-center gap-1 font-semibold text-white text-sm">
                   <span className="truncate">{vehicle.name}</span>
                   <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70 transition-transform group-hover:translate-x-0.5" />
@@ -89,11 +104,14 @@ function VehicleCard({
               </div>
             </>
           ) : (
-            <div className="flex h-full items-end gap-3 bg-gradient-to-br from-slate-50 to-slate-200 px-3 pb-3 dark:from-slate-800 dark:to-slate-900">
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white text-slate-400 shadow-sm dark:bg-slate-700 dark:text-slate-400">
-                {vehicleIcon(vehicle.vehicle_type, 'h-7 w-7')}
-              </span>
-              <div className="min-w-0 pb-0.5">
+            <div className="flex h-full flex-col bg-gradient-to-br from-slate-50 to-slate-200 dark:from-slate-800 dark:to-slate-900"
+              style={{ filter: vehicle.status === 'offline' ? 'brightness(.6)' : undefined }}>
+              <div className="flex flex-1 items-center justify-center text-slate-300 dark:text-slate-600">
+                <span className="rounded-2xl border-2 border-dashed border-current p-4">
+                  {vehicleIcon(vehicle.vehicle_type, 'h-10 w-10')}
+                </span>
+              </div>
+              <div className={`min-w-0 px-3 ${roadJob ? 'pb-10' : 'pb-3'} pr-20`}>
                 <p className="flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100 text-sm">
                   <span className="truncate">{vehicle.name}</span>
                   <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" />
@@ -102,21 +120,59 @@ function VehicleCard({
               </div>
             </div>
           )}
-          <span className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${meta.cls}`}>
+
+          {/* Status, drawn on the photo */}
+          {vehicle.status === 'maintenance' && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="fleet-hazard absolute -inset-x-8 top-1/2 h-7 -translate-y-1/2 -rotate-6 opacity-90 shadow-lg" />
+              <span className="relative rounded-md bg-slate-900/90 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-400 shadow-lg">
+                In workshop{workshopSince ? ` · since ${new Date(workshopSince).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}
+              </span>
+            </div>
+          )}
+          {vehicle.status === 'offline' && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="rounded-md bg-red-900/90 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg">Out of service</span>
+            </div>
+          )}
+          {roadJob && (
+            <div className="absolute inset-x-0 bottom-0 flex h-8 items-center gap-2 bg-blue-700 px-3 pr-20 text-[11px] font-medium text-white">
+              <span className={`h-2 w-2 shrink-0 rounded-full bg-white ${roadJob.job_status === 'in_progress' ? 'fleet-pulse' : 'opacity-60'}`} />
+              <span className="truncate">
+                {roadJob.job_status === 'in_progress' ? 'On the road' : 'Assigned'} → {roadJob.dropoff_location_text || roadJob.request_name || 'job'}
+              </span>
+              {roadJob.job_status === 'in_progress' && roadJob.started_at && (
+                <span className="shrink-0 text-white/75">· left {new Date(roadJob.started_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+              )}
+            </div>
+          )}
+
+          {sticker && <PaperSticker paper={sticker} extra={stickerExtra} className="absolute left-3 top-3" />}
+          <span className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-semibold text-slate-700 shadow-sm dark:bg-slate-900/90 dark:text-slate-200`}>
             <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dot }} />{meta.label}
           </span>
         </Link>
-        {canManage && (
+
+        {canManage && (vehicle.image_url ? (
           <button
             type="button"
             onClick={() => setEditingPhoto(v => !v)}
-            className={`absolute top-2 left-2 z-10 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium ${vehicle.image_url
-              ? 'bg-black/45 text-white hover:bg-black/65'
-              : 'bg-white/80 text-slate-600 shadow-sm hover:bg-white dark:bg-slate-700 dark:text-slate-200'}`}
+            aria-label="Change photo" title="Change photo"
+            className="absolute right-2 top-8 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/65"
           >
-            <Camera className="h-3 w-3" /> {vehicle.image_url ? 'Change' : 'Add photo'}
+            <Camera className="h-3.5 w-3.5" />
           </button>
-        )}
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditingPhoto(v => !v)}
+            className="absolute left-1/2 top-[6.5rem] z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-white shadow-md hover:opacity-90"
+          >
+            <Camera className="h-3.5 w-3.5" /> Snap a photo
+          </button>
+        ))}
+
+        <DriverBadge name={driverName} photoUrl={driverPhoto} className="absolute -bottom-[22px] right-4 z-20" />
       </div>
 
       {editingPhoto && (
@@ -134,7 +190,7 @@ function VehicleCard({
         </div>
       )}
 
-      <div className="flex-1 space-y-3 p-4">
+      <div className="flex-1 space-y-3 p-4 pt-7">
         {/* What it is doing right now */}
         {jobs.length > 0 ? (
           <div className="space-y-1.5">
@@ -279,6 +335,7 @@ export default function FleetPage() {
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const driverOptions = (allStaff as any[]).filter(s => s.role === 'Driver').map(s => ({ id: s.id, employee_name: s.employee_name }))
   const driverNameById = new Map((allStaff as any[]).map(s => [s.id, s.employee_name]))
+  const driverPhotoById = new Map<string, string | null>((allStaff as any[]).map(s => [s.id, s.photo_url ?? null]))
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   // Active jobs per vehicle (assigned or in progress)
@@ -319,11 +376,25 @@ export default function FleetPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('transportation_requests')
-        .select('id, request_name, job_status, vehicle_id, job_type, dropoff_location_text, created_at')
+        .select('id, request_name, job_status, vehicle_id, job_type, dropoff_location_text, created_at, started_at')
         .in('job_status', ['assigned', 'in_progress'])
       if (error) throw error
       return data as JobRow[]
     },
+  })
+  // Open workshop visits, for "in workshop since …" on the photo
+  const { data: openMaintenance = [] } = useQuery({
+    queryKey: ['fleet-open-maintenance'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('vehicle_maintenance_requests')
+        .select('vehicle_id, created_at')
+        .in('status', ['pending', 'approved'])
+        .order('created_at')
+      if (error) throw error
+      return (data ?? []) as { vehicle_id: string; created_at: string }[]
+    },
+    retry: false,
   })
   const offFleetJobs = activeJobs.filter(j => !vehicles.some(v => v.id === j.vehicle_id)).length
 
@@ -516,6 +587,8 @@ export default function FleetPage() {
               onImageSaved={setImage}
               driverOptions={driverOptions}
               driverName={v.assigned_driver_id ? (driverNameById.get(v.assigned_driver_id) ?? null) : null}
+              driverPhoto={v.assigned_driver_id ? (driverPhotoById.get(v.assigned_driver_id) ?? null) : null}
+              workshopSince={openMaintenance.find(m => m.vehicle_id === v.id)?.created_at ?? null}
               onDriverChange={setDriver}
             />
           ))}

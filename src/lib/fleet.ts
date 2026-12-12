@@ -34,3 +34,16 @@ export function paperStateText(p: Pick<FleetPaper, 'state' | 'days_left' | 'expi
   if (p.state === 'due') return `Expires in ${p.days_left} day${p.days_left === 1 ? '' : 's'}`
   return p.expires_on ? 'Valid' : 'On file'
 }
+
+export function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
+}
+
+/** The one paper problem worth shouting about: the longest-expired, else the soonest due. */
+export function worstPaper(papers: FleetPaper[]): FleetPaper | null {
+  const expired = papers.filter(p => p.state === 'expired').sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0))
+  if (expired.length) return expired[0]
+  const due = papers.filter(p => p.state === 'due').sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0))
+  return due[0] ?? null
+}
