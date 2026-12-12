@@ -15,14 +15,16 @@ import {
   type WorkOrderRatingRow,
 } from '@/hooks/useWorkOrderRatings'
 import { Pill } from '@/components/record/Record'
-import { WO_STATUS, useMyJobIds, type WorkOrderBoardRow } from '@/lib/workOrders'
+import { WO_STATUS, useMyJobIds, useWorkOrderPeople, type WorkOrderBoardRow } from '@/lib/workOrders'
+import { jobPrintHtml } from '@/lib/jobSheets'
+import { printHtml } from '@/lib/overtimeSheets'
 import { blockerEffect } from '@/lib/workOrderBlockers'
 import { BlockersCard } from './WorkOrderBlockers'
 import { ItemsCard, StatusActions, SubcontractedCard, UpdateProgressSheet, UpdatesTimeline } from './WorkOrderParts'
 import { WorkOrderPeopleCard } from './WorkOrderPeople'
 import { SUBCONTRACT_WRITE_ROLES, useWorkOrderSubcontracts } from '@/lib/subcontracts'
 import type { WorkOrder, WorkOrderCostRow, LaborAllocation, StockIssue, SiteMaterialReceipt } from '@/types/database'
-import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera } from 'lucide-react'
+import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera, Printer } from 'lucide-react'
 
 type WorkOrderDetail = WorkOrder & {
   projects: { project_name: string } | null
@@ -123,6 +125,7 @@ export default function WorkOrderDetailPage() {
             {canRecord && wo.status !== 'completed' && wo.status !== 'cancelled' && (
               <button onClick={() => setUpdating(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white"><TrendingUp className="h-4 w-4" /> Update progress</button>
             )}
+            <PrintJobPapers wo={wo as WorkOrder & { code?: string | null; projects?: { project_name: string } | null }} leadName={(wo.assigned_lead_staff_id && staffNameById.get(wo.assigned_lead_staff_id)) || ''} />
             {canWrite && (
               <Link to={`/work-orders/${wo.id}/edit`} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300"><Pencil className="h-3.5 w-3.5" /> Edit</Link>
             )}
@@ -854,5 +857,24 @@ function PhotosGrid({ workOrderId }: { workOrderId: string }) {
         ))}
       </div>
     </div>
+  )
+}
+
+/** The job card for the lead and the store sheet for the store, printed from the job. */
+function PrintJobPapers({ wo, leadName }: { wo: WorkOrder & { code?: string | null; projects?: { project_name: string } | null }; leadName: string }) {
+  const { toast } = useToast()
+  const { data } = useWorkOrderPeople(wo.id)
+  const job = () => ({
+    ref: wo.code ?? null, title: wo.title || wo.scope_of_work, project: wo.projects?.project_name ?? '', due: wo.target_completion_date ?? '',
+    lead: leadName, note: wo.scope_of_work && wo.scope_of_work !== wo.title ? wo.scope_of_work : '',
+    crew: (data?.people ?? []).filter(p => p.on_crew && !p.is_lead).map(p => p.name),
+  })
+  const go = (what: { card?: boolean; store?: boolean }) => { if (!printHtml(jobPrintHtml(job(), what))) toast('Allow pop-ups to print', 'error') }
+  const btn = 'inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300'
+  return (
+    <>
+      <button onClick={() => go({ card: true, store: false })} className={btn} title="For the lead: the job, the crew, and a row for each day's progress"><Printer className="h-3.5 w-3.5" /> Job card</button>
+      <button onClick={() => go({ card: false, store: true })} className={btn} title="For the store: materials and tools given out for this job, and items returned from projects"><Printer className="h-3.5 w-3.5" /> Store sheet</button>
+    </>
   )
 }
