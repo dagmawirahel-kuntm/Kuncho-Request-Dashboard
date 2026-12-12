@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Users, Info, Clock } from 'lucide-react'
 import { OvertimeHoursSheet } from '@/components/payroll/OvertimeHoursSheet'
 import { GroupOvertimeFill } from '@/components/payroll/GroupOvertimeFill'
+import type { SheetLineRef } from '@/components/payroll/OvertimeSheetsFill'
 import { mergeHours, type GroupFill } from '@/lib/overtimeFill'
 import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
@@ -224,6 +225,8 @@ function PayrollFormPageBody({ id, record, linkedRows, savedHours }: {
   )
   const [sheetFor, setSheetFor] = useState<string | null>(null)
   const [groupOpen, setGroupOpen] = useState(false)
+  // Overtime-sheet lines (593) this run was filled from: marked paid on save.
+  const [sheetLines, setSheetLines] = useState<SheetLineRef[]>([])
   const matched = useMemo(() => new Set(linkedRows.filter(r => r.bank_line_id).map(r => r.staff_id)), [linkedRows])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -293,6 +296,10 @@ function PayrollFormPageBody({ id, record, linkedRows, savedHours }: {
     const dates = Array.from(fill.values()).reduce((n, r) => n + r.length, 0)
     toast(`Filled ${dates} date${dates === 1 ? '' : 's'} for ${fill.size} ${fill.size === 1 ? 'person' : 'people'}`, 'success')
     setGroupOpen(false); setSheetFor(null)
+  }
+  function applySheets(fill: GroupFill, used: SheetLineRef[]) {
+    applyGroup(fill)
+    setSheetLines(prev => [...prev.filter(p => !used.some(u => u.id === p.id)), ...used])
   }
   function addEveryone() {
     setLines(prev => [...prev, ...toAdd.map(d => lineFor(d.staff_id))])
@@ -413,6 +420,13 @@ function PayrollFormPageBody({ id, record, linkedRows, savedHours }: {
     setError(''); setSaving(true)
     try {
       const runId = await saveRun(runInput, lineInputs)
+      // Lines from the overtime sheets still on the run, with their date, are now paid by it.
+      const kept = sheetLines.filter(r => lines.some(l => l.staff_id === r.staff_id && (l.hours ?? []).some(h => h.work_date === r.work_date)))
+      if (kept.length) {
+        const { error: markErr } = await supabase.rpc('mark_overtime_in_payroll', { p_lines: kept.map(r => r.id), p_payroll: runId })
+        if (markErr) toast(`Saved, but the overtime sheets weren't marked paid: ${markErr.message}`, 'error')
+        qc.invalidateQueries({ queryKey: ['overtime-lines'] }); qc.invalidateQueries({ queryKey: ['overtime-lines-unpaid'] })
+      }
       dropRecordCache(qc, 'payroll-entry', 'payroll-staff')
       for (const k of ['payroll', 'payroll-lookup', 'payroll-run', 'payroll-line-tax', 'account-balances', 'payroll-draft']) {
         qc.invalidateQueries({ queryKey: [k] })
@@ -550,7 +564,7 @@ function PayrollFormPageBody({ id, record, linkedRows, savedHours }: {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               staffForMatch={staff.filter((x: any) => x.status !== 'terminated').map((x: any) => ({ id: x.id, name: x.employee_name, salaried: Number(x.monthly_salary ?? 0) > 0 }))}
               minDate={form.start_date} maxDate={form.end_date ?? form.start_date}
-              onApply={applyGroup} onClose={() => setGroupOpen(false)} />
+              onApply={applyGroup} onApplySheets={applySheets} onClose={() => setGroupOpen(false)} />
           ) : (
             <button type="button" onClick={() => setGroupOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">

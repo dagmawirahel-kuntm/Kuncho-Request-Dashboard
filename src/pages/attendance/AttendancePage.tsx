@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, ClipboardList, History, Sun, Settings2, FileText, QrCode } from 'lucide-react'
+import { CalendarCheck, ClipboardList, History, Sun, Settings2, FileText, QrCode, PenLine } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
@@ -13,8 +13,9 @@ import { MonthSheet } from './MonthSheet'
 import { ChangesTab } from './ChangesTab'
 import { PaperTab } from './PaperTab'
 import { QrTab } from './QrTab'
+import { SignInSheetTab } from './SignInSheetTab'
 
-type Tab = 'me' | 'register' | 'paper' | 'month' | 'changes' | 'qr'
+type Tab = 'me' | 'signin' | 'register' | 'paper' | 'month' | 'changes' | 'qr'
 
 // Day-to-day attendance for staff (casual workers are recorded under
 // Labour, which pays them). Everyone sees their own day; whoever looks
@@ -29,12 +30,15 @@ export default function AttendancePage() {
   const isHr = role === 'hr_officer' || role === 'admin'
   // Kept in step with att_can_manage (migration 438).
   const canQr = hasRole('admin', 'hr_officer', 'operations_manager', 'executive')
+  // The daily paper sign-in sheet (593): HR and operations keep it.
+  const keepsSheet = recordsOthers && hasRole('admin', 'hr_officer', 'operations_manager')
   const [tab, setTab] = useState<Tab | null>(null)
-  const active: Tab = tab ?? (recordsOthers ? 'register' : seesOthers ? 'month' : me ? 'me' : canQr ? 'qr' : 'me')
+  const active: Tab = tab ?? (keepsSheet ? 'signin' : recordsOthers ? 'register' : seesOthers ? 'month' : me ? 'me' : canQr ? 'qr' : 'me')
   const [rulesOpen, setRulesOpen] = useState(false)
 
   const tabs = [
     ...(me ? [{ value: 'me' as Tab, label: 'My day', icon: Sun }] : []),
+    ...(keepsSheet ? [{ value: 'signin' as Tab, label: 'Sign-in sheet', icon: PenLine }] : []),
     ...(recordsOthers ? [{ value: 'register' as Tab, label: 'Roll-call', icon: ClipboardList }, { value: 'paper' as Tab, label: 'From paper', icon: FileText }] : []),
     ...(seesOthers ? [{ value: 'month' as Tab, label: 'Month', icon: CalendarCheck }, { value: 'changes' as Tab, label: 'Changes', icon: History }] : []),
     ...(canQr ? [{ value: 'qr' as Tab, label: 'QR codes', icon: QrCode }] : []),
@@ -60,6 +64,7 @@ export default function AttendancePage() {
           <>
             {tabs.length > 1 && <Segmented value={active} onChange={setTab} ariaLabel="View" options={tabs} />}
             {active === 'me' && me && <MyDay me={me} />}
+            {active === 'signin' && keepsSheet && <SignInSheetTab people={people} />}
             {active === 'register' && <RegisterTab people={people} />}
             {active === 'paper' && <PaperTab people={people} />}
             {active === 'month' && <MonthSheet people={people.filter(p => !p.is_me || p.can_record)} canLock={isHr} />}

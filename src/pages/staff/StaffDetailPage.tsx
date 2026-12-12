@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { WorkshopDaysPanel } from '@/components/workshop/WorkshopDaysPanel'
+import { StaffSheetRecord } from '@/components/attendance/StaffSheetRecord'
 import { useParams, Link } from 'react-router-dom'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -1122,7 +1123,7 @@ export default function StaffDetailPage() {
           )}
           {activeTab === 'tax'        && canSeeTaxCost && <StaffTaxCostSection staffId={staff.id} />}
           {activeTab === 'advances'   && <AdvancesTab advances={advances} staffId={staff.id} />}
-          {activeTab === 'timesheets' && <><WorkshopDaysPanel staffId={id!} /><TimesheetsTab timesheets={timesheets} /></>}
+          {activeTab === 'timesheets' && <><StaffSheetRecord staffId={id!} /><WorkshopDaysPanel staffId={id!} /><TimesheetsTab timesheets={timesheets} /></>}
         </div>
       </div>
       {reqOpen && (
