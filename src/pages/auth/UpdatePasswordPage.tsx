@@ -36,7 +36,7 @@ export default function UpdatePasswordPage() {
     const { error: err } = await supabase.auth.updateUser({ password })
     setLoading(false)
     if (err) { setError(err.message); return }
-    navigate('/home', { replace: true })
+    navigate('/', { replace: true })
   }
 
   return (

@@ -44,7 +44,7 @@ export default function SignupPage() {
       }
       return
     }
-    navigate('/home', { replace: true })
+    navigate('/', { replace: true })
   }
 
   return (

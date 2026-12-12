@@ -27,6 +27,14 @@ export function useMyStaffId() {
   })
 }
 
+// A driver is anyone whose staff record is a Driver (the role a vehicle's
+// dedicated driver must have). They land on My Trips, whatever their login
+// role. isLoading lets the landing redirect wait instead of guessing.
+export function useIsDriver(): { isDriver: boolean; isLoading: boolean } {
+  const { data: staff, isLoading } = useMyStaffId()
+  return { isDriver: (staff?.role ?? '').trim().toLowerCase() === 'driver', isLoading }
+}
+
 // Resolves the logged-in user's department NAME via their staff row's
 // department_id — used for department-primary landing-page routing
 // (LandingRedirect) since role alone doesn't identify a department for
