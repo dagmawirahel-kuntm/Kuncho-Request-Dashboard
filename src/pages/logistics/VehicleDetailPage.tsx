@@ -24,6 +24,15 @@ type JobRow = Pick<TransportationRequest,
 import { VehicleEnergyGauge } from '@/components/fleet/VehicleEnergyGauge'
 import { VehiclePapers } from '@/components/fleet/VehiclePapers'
 import { VehicleRunningCosts } from '@/components/fleet/VehicleRunningCosts'
+import { VehicleConditionLog } from '@/components/fleet/VehicleConditionLog'
+import { VehicleHomeLog } from '@/components/fleet/VehicleHomeLog'
+import { DriverFuelCard } from '@/components/fleet/FuelEstimate'
+import { useMyStaffId } from '@/hooks/useMyStaff'
+import { Panel } from '@/components/record/Record'
+import { useOdometerPoints } from '@/hooks/useOdometerPoints'
+import { estimateFuel } from '@/lib/fuelEstimate'
+import { DriverBadge, PaperSticker } from '@/components/fleet/VehiclePhotoBits'
+import { worstPaper, type FleetPaper } from '@/lib/fleet'
 
 function vehicleIcon(type: Vehicle['vehicle_type']) {
   if (type === 'motorbike') return <Bike className="h-16 w-16" />
@@ -99,8 +108,24 @@ export default function VehicleDetailPage() {
 
   const { data: allStaff = [] } = useStaff()
   /* eslint-disable @typescript-eslint/no-explicit-any */
-  const driverOptions = (allStaff as any[]).filter(s => s.role === 'Driver').map(s => ({ id: s.id, employee_name: s.employee_name }))
+  const driverOptions = (allStaff as any[]).filter(s => s.role === 'Driver').map(s => ({ id: s.id, employee_name: s.employee_name, photo_url: (s.photo_url ?? null) as string | null }))
   /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  // Same cache as the fleet board; this vehicle's papers and its driver's licence
+  const { data: allPapers = [] } = useQuery({
+    queryKey: ['fleet-papers'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_fleet_papers').select('*')
+      if (error) throw error
+      return (data ?? []) as FleetPaper[]
+    },
+    retry: false,
+  })
+
+  const { data: allOdoPoints = [] } = useOdometerPoints(id ? [id] : [])
+  const odoPoints = allOdoPoints.filter(p => p.vehicle_id === id)
+  const { data: myStaff } = useMyStaffId()
+  const staffNameById = new Map((allStaff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name]))
 
   async function setDriver(driverId: string | null) {
     const { error } = await supabase.from('vehicles').update({ assigned_driver_id: driverId }).eq('id', id!)
@@ -138,6 +163,15 @@ export default function VehicleDetailPage() {
   if (!vehicle) return <div className="py-16 text-center text-sm text-slate-400">Vehicle not found.</div>
 
   const meta = STATUS_META[vehicle.status]
+  const fuelGuess = estimateFuel(odoPoints, vehicle)
+  const ownDriverView = !!myStaff?.id && myStaff.id === vehicle.assigned_driver_id && role !== 'admin' && role !== 'executive'
+  const seesFleetDetail = canManage || role === 'finance' || role === 'operations_manager'
+  const driver = driverOptions.find(d => d.id === vehicle.assigned_driver_id) ?? null
+  const driverName = driver?.employee_name ?? null
+  const driverPhoto = driver?.photo_url ?? null
+  const myPapers = allPapers.filter(p => p.vehicle_id === vehicle.id || (!!vehicle.assigned_driver_id && p.staff_id === vehicle.assigned_driver_id))
+  const sticker = worstPaper(myPapers)
+  const stickerExtra = sticker ? myPapers.filter(p => p.state === 'expired' || p.state === 'due').length - 1 : 0
 
   return (
     <div className="space-y-5">
@@ -150,18 +184,31 @@ export default function VehicleDetailPage() {
         <div className="lg:col-span-3 relative overflow-hidden rounded-2xl border dark:border-slate-700 bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-900/70 dark:to-slate-900"
           style={{ minHeight: 300 }}>
           {vehicle.image_url ? (
-            <img src={vehicle.image_url} alt={vehicle.name} className="absolute inset-0 h-full w-full object-cover" />
+            <>
+              {/* Blurred copy fills the frame, so the whole vehicle shows whatever the photo's shape */}
+              <img src={vehicle.image_url} alt="" aria-hidden="true"
+                className="absolute -inset-10 h-[calc(100%+5rem)] w-[calc(100%+5rem)] max-w-none object-cover opacity-80 blur-2xl" />
+              <div className="absolute inset-0 bg-black/10" />
+              <img src={vehicle.image_url} alt={vehicle.name} className="absolute inset-0 h-full w-full object-contain drop-shadow-xl" />
+            </>
           ) : (
             <div className="absolute inset-0 flex items-center justify-center text-slate-400 dark:text-slate-600">{vehicleIcon(vehicle.vehicle_type)}</div>
           )}
+          {sticker && <PaperSticker paper={sticker} extra={stickerExtra} className="absolute left-4 top-4 text-xs" />}
           {canManage && (
             <button
               type="button"
               onClick={() => setEditingPhoto(v => !v)}
-              className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 text-xs font-medium text-white hover:bg-black/60"
+              className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 text-xs font-medium text-white hover:bg-black/60"
             >
-              <Camera className="h-3.5 w-3.5" /> Change photo
+              <Camera className="h-3.5 w-3.5" /> {vehicle.image_url ? 'Change photo' : 'Add photo'}
             </button>
+          )}
+          {!editingPhoto && (
+            <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-black/55 py-1 pl-1 pr-3 text-xs font-medium text-white backdrop-blur">
+              <DriverBadge name={driverName} photoUrl={driverPhoto} size={32} className="!border-2" />
+              {driverName ? <span>{driverName} · dedicated driver</span> : <span className="text-white/80">No dedicated driver</span>}
+            </div>
           )}
           {editingPhoto && (
             <div className="absolute inset-x-3 bottom-3 rounded-lg bg-black/60 backdrop-blur px-3 py-3">
@@ -376,12 +423,25 @@ export default function VehicleDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <VehiclePapers vehicleId={vehicle.id} driverStaffId={vehicle.assigned_driver_id} canManage={canManage}
-          driverName={driverOptions.find(d => d.id === vehicle.assigned_driver_id)?.employee_name ?? null} />
+        <div className="space-y-5">
+          {/* The vehicle's own driver gets the friendly version (as on My
+              Trips), not the fleet manager's detail about their nights —
+              unless they run the company. */}
+          {ownDriverView ? (
+            fuelGuess && <Panel title="Fuel" icon={Fuel}><DriverFuelCard estimate={fuelGuess} vehicleId={vehicle.id} /></Panel>
+          ) : seesFleetDetail && (
+            <VehicleHomeLog points={odoPoints} estimate={fuelGuess} isFuel={vehicle.energy_type === 'fuel'} tankLiters={vehicle.fuel_tank_liters}
+              staffName={sid => (sid ? staffNameById.get(sid) ?? null : null)} />
+          )}
+          <VehiclePapers vehicleId={vehicle.id} driverStaffId={vehicle.assigned_driver_id} canManage={canManage}
+            driverName={driverOptions.find(d => d.id === vehicle.assigned_driver_id)?.employee_name ?? null} />
+        </div>
         <div className="space-y-5">
           <VehicleRunningCosts vehicleId={vehicle.id} isFuel={vehicle.energy_type === 'fuel'} />
         </div>
       </div>
+
+      <VehicleConditionLog vehicleId={vehicle.id} canManage={canManage} coverUrl={vehicle.image_url} onMakeCover={setImage} />
 
       {/* Recent engagements feed */}
       <div className="rounded-2xl border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">

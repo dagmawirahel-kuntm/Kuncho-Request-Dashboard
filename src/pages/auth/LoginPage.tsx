@@ -50,7 +50,7 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const redirectedFrom = (location.state as { from?: Location })?.from?.pathname
-  const from = redirectedFrom ?? '/home'
+  const from = redirectedFrom ?? '/'
 
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')

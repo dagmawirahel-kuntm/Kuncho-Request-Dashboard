@@ -8,7 +8,7 @@ import { useLocations, useProjects } from '@/hooks/useLookups'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { NEXT_STEP, OPEN_JOB_STATUSES, setJobStatus } from '@/lib/transport'
 import { PAPER_LABEL } from '@/lib/fleet'
-import type { TransportJobStatus, TransportJobType } from '@/types/database'
+import type { TransportJobStatus, TransportJobType, Vehicle } from '@/types/database'
 import { Car, Play, Check, Fuel, MapPin, ArrowRight, AlertTriangle, Phone, Truck, ShieldCheck, Users, Navigation, Undo2 } from 'lucide-react'
 import { buzz, chime, confetti, firstTimeToday } from '@/lib/celebrate'
 import { TripCrewPanel } from '@/components/transport/TripCrew'
@@ -16,6 +16,10 @@ import { TripSheet } from '@/components/transport/TripSheet'
 import { PURPOSE_LABEL, discardTrip, useTripStarts } from '@/lib/fleetTrips'
 import { PURPOSE_AM, tp, tw, useTripLang, type TripLang } from '@/lib/tripWords'
 import { HowTripsWork, TP, TripLangToggle, TT } from '@/components/transport/TripLang'
+import { HomeCheckIn } from '@/components/fleet/HomeCheckIn'
+import { DriverFuelCard } from '@/components/fleet/FuelEstimate'
+import { useOdometerPoints } from '@/hooks/useOdometerPoints'
+import { estimateFuel } from '@/lib/fuelEstimate'
 
 // Trips in a month worth a cheer when the driver reaches them.
 const TRIP_LANDMARKS = [10, 25, 50, 100]
@@ -66,9 +70,9 @@ export default function MyTripsPage() {
     queryFn: async () => {
       const { data: staff } = await supabase.from('staff').select('id, employee_name').eq('user_id', user!.id).maybeSingle()
       const { data: vehicle } = staff
-        ? await supabase.from('vehicles').select('id, name, plate_number, status, energy_type, vehicle_type').eq('assigned_driver_id', staff.id).eq('active', true).maybeSingle()
+        ? await supabase.from('vehicles').select('id, name, plate_number, status, energy_type, vehicle_type, fuel_tank_liters').eq('assigned_driver_id', staff.id).eq('active', true).maybeSingle()
         : { data: null }
-      return { staff: staff as { id: string; employee_name: string } | null, vehicle: vehicle as { id: string; name: string; plate_number: string | null; status: string; energy_type: string; vehicle_type: string | null } | null }
+      return { staff: staff as { id: string; employee_name: string } | null, vehicle: vehicle as { id: string; name: string; plate_number: string | null; status: string; energy_type: 'fuel' | 'electric'; vehicle_type: Vehicle['vehicle_type'] | null; fuel_tank_liters: number | null } | null }
     },
     enabled: !!user?.id,
   })
@@ -76,6 +80,11 @@ export default function MyTripsPage() {
   const vehicle = me?.vehicle ?? null
   // A truck's trips nearly always hire a crew to load and unload (migration 415).
   const truckId = vehicle?.vehicle_type === 'truck' ? vehicle.id : null
+
+  // Home check-ins and fill-ups, for where the vehicle is and the fuel guess.
+  const { data: allOdoPoints = [] } = useOdometerPoints(vehicle ? [vehicle.id] : [])
+  const odoPoints = allOdoPoints.filter(p => p.vehicle_id === vehicle?.id)
+  const fuel = vehicle ? estimateFuel(odoPoints, { fuel_tank_liters: vehicle.fuel_tank_liters, vehicle_type: vehicle.vehicle_type ?? 'other', energy_type: vehicle.energy_type }) : null
 
   const { data: jobs = [] } = useQuery({
     queryKey: ['my-trips', staffId, vehicle?.id],
@@ -233,6 +242,20 @@ export default function MyTripsPage() {
         </div>
       )}
 
+      {vehicle && (
+        <HomeCheckIn vehicleId={vehicle.id} staffId={staffId} points={odoPoints} isElectric={vehicle.energy_type === 'electric'}
+          guessKm={fuel?.projected ? fuel.odometerNow : null} />
+      )}
+
+      {fuel && vehicle && (
+        <section className="rounded-2xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <h2 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <Fuel className="h-3.5 w-3.5" /> Fuel
+          </h2>
+          <DriverFuelCard estimate={fuel} vehicleId={vehicle.id} />
+        </section>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         <button onClick={() => myOpen ? setSheet({ mode: 'end', job: myOpen }) : setSheet({ mode: 'start' })}
           className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-4 text-base font-semibold text-white shadow-sm active:scale-[.98] ${myOpen ? 'bg-emerald-600' : 'bg-brand'}`}>
@@ -240,8 +263,10 @@ export default function MyTripsPage() {
             : <><Navigation className="h-5 w-5 shrink-0" /><span className="text-left leading-tight"><TT lang={lang} k="startTrip" /></span></>}
         </button>
         {vehicle?.energy_type === 'fuel' ? (
-          <Link to={`/expenses/fuel/new?vehicle_id=${vehicle.id}`} className="flex items-center justify-center gap-2 rounded-2xl border bg-white px-4 py-4 text-base font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-            <Fuel className="h-5 w-5 shrink-0 text-amber-500" /><span className="text-left leading-tight"><TT lang={lang} k="fuel" /></span>
+          <Link to={`/expenses/fuel/new?vehicle_id=${vehicle.id}`} className={`flex items-center justify-center gap-2 rounded-2xl border px-4 py-4 text-base font-semibold shadow-sm ${fuel?.low
+            ? 'border-amber-400 bg-amber-500 text-white'
+            : 'bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}>
+            <Fuel className={`h-5 w-5 shrink-0 ${fuel?.low ? 'text-white' : 'text-amber-500'}`} /><span className="text-left leading-tight"><TT lang={lang} k="fuel" /></span>
           </Link>
         ) : (
           <Link to="/transportation" className="flex items-center justify-center gap-2 rounded-2xl border bg-white px-4 py-4 text-base font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">

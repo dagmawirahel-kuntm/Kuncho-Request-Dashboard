@@ -42,6 +42,7 @@ export const DEPARTMENT_LANDING: Record<string, string> = {
 export const LANDING_PATHS: ReadonlySet<string> = new Set([
   '/home',
   '/dashboard',
+  '/my-trips',
   ...Object.values(ROLE_LANDING).filter((p): p is string => !!p),
   ...Object.values(DEPARTMENT_LANDING),
 ])
