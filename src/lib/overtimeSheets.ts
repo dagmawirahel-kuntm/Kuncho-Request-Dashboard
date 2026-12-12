@@ -9,9 +9,9 @@ import { COMPANY_NAME } from '@/lib/documentTheme'
 import { toEthiopian, ETHIOPIAN_MONTHS } from '@/lib/ethiopianCalendar'
 
 export type OtStatus = 'draft' | 'submitted' | 'decided'
-export type OtKind = 'morning' | 'night' | 'sunday' | 'holiday'
+export type OtKind = 'morning' | 'evening' | 'night' | 'sunday' | 'holiday'
 export const OT_KINDS: { value: OtKind; label: string }[] = [
-  { value: 'morning', label: 'Morning' }, { value: 'night', label: 'Night' }, { value: 'sunday', label: 'Sunday' }, { value: 'holiday', label: 'Holiday' },
+  { value: 'morning', label: 'Morning' }, { value: 'evening', label: 'Evening' }, { value: 'night', label: 'Night' }, { value: 'sunday', label: 'Sunday' }, { value: 'holiday', label: 'Holiday' },
 ]
 export const kindsLabel = (k: OtKind[] | null | undefined) => (k ?? []).map(x => OT_KINDS.find(o => o.value === x)?.label ?? x).join(' · ')
 export type OtDecision = 'pending' | 'approved' | 'rejected'
@@ -131,7 +131,8 @@ export function useOtRates() {
 /** What each kind of time means, in the words used on screen and on the paper. */
 export function otKindInfo(k: OtKind, r: OtRates = DEFAULT_RATES): string {
   switch (k) {
-    case 'morning': return `Extra hours on a working day between 06:00 and 22:00: before work starts (${r.starts}) or after it ends (${r.ends}). Paid ×${r.day}.`
+    case 'morning': return `Extra hours on a working day before work starts: from 06:00 until ${r.starts}. Paid ×${r.day}.`
+    case 'evening': return `Extra hours on a working day after work ends: from ${r.ends} until 22:00. Paid ×${r.day}.`
     case 'night': return `Extra hours between 22:00 and 06:00. All the hours in this group count as night hours. Paid ×${r.night}.`
     case 'sunday': return `Work on Sunday, the weekly rest day: every hour counts. Ticks itself when the date is a Sunday. Paid ×${r.rest}.`
     case 'holiday': return `Work on a public holiday in the company calendar: every hour counts. Ticks itself when the date is a holiday. Paid ×${r.holiday}.`
@@ -188,7 +189,7 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
       </div>
       <div class="kinds"><label>Time</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${k.label}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
       <div class="info"><b>Which box to tick</b>${OT_KINDS.map(k => `<div><b>${k.label}:</b> ${esc(otKindInfo(k.value, rates))}</div>`).join('')}
-        <div>Tick Night together with Sunday or Holiday when the work ran into the night on those days. Different hours or projects: use another group.</div></div>
+        <div>Evening that runs past 22:00: put the hours after 22:00 in another group with Night. Tick Night together with Sunday or Holiday when the work ran into the night on those days. Different hours or projects: use another group.</div></div>
       <div class="task"><label>Work done</label><div class="field">${esc(g.task)}</div></div>
       <p class="hint">${g.blank ? 'Tick everyone who worked this overtime; each signs their own line.' : `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`}</p>
       <div class="two">${table(cols[0], 0)}${cols[1].length ? table(cols[1], half) : '<div></div>'}</div>

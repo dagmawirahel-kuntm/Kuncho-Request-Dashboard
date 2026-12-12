@@ -113,7 +113,7 @@ export default function OvertimeSheetPage() {
     const out: string[] = []
     if (!g.work_date || g.work_date > addisToday()) out.push(`Group ${i + 1}: the date`)
     if (!g.project_id) out.push(`Group ${i + 1}: which project?`)
-    if (!g.kinds.length) out.push(`Group ${i + 1}: tick morning, night, Sunday or holiday`)
+    if (!g.kinds.length) out.push(`Group ${i + 1}: tick morning, evening, night, Sunday or holiday`)
     if (!(h > 0 && h <= 16)) out.push(`Group ${i + 1}: how many hours?`)
     if (!g.staff.length) out.push(`Group ${i + 1}: tick who worked`)
     return out
