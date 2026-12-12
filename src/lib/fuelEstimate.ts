@@ -2,7 +2,8 @@
 // driver's home check-ins, migration 548) and the litres put in.
 //
 // Each fill-up is taken to fill the tank (capped at the tank's size, so a
-// partial fill still lands right if the tank was low). Between readings the
+// partial fill still lands right if the tank was low). A gauge reading from
+// the driver resets the level to what the gauge says. Between readings the
 // level drops by km driven ÷ km per litre. Km per litre is the vehicle's own
 // fill-to-fill figure when the fill-ups have odometer readings, otherwise a
 // typical figure for its type. If nothing has been read for a while, the
@@ -13,11 +14,17 @@ import type { Vehicle } from '@/types/database'
 export type OdometerPoint = {
   vehicle_id: string
   at: string
-  source: 'fill' | 'left_home' | 'parked_home'
+  /** fill: a fuel fill-up; left_home / parked_home: the driver's check-ins; gauge: a fuel-gauge reading */
+  source: 'fill' | 'left_home' | 'parked_home' | 'gauge'
   odometer_km: number | null
   fuel_liters: number | null
   staff_id: string | null
+  note?: string | null
+  /** On a left_home check-in: the driver said the km since parking were a work run */
+  overnight_work?: boolean | null
 }
+
+export const isCheckIn = (p: Pick<OdometerPoint, 'source'>) => p.source === 'left_home' || p.source === 'parked_home'
 
 export type FuelEstimate = {
   tankLiters: number
@@ -115,11 +122,12 @@ export function estimateFuel(
   const tank = Number(vehicle.fuel_tank_liters ?? 0)
   if (vehicle.energy_type !== 'fuel' || !(tank > 0)) return null
   const sorted = [...points].sort((a, b) => a.at.localeCompare(b.at))
-  const firstFill = sorted.findIndex(p => p.source === 'fill' && Number(p.fuel_liters ?? 0) > 0)
+  const isAnchor = (p: OdometerPoint) => (p.source === 'fill' || p.source === 'gauge') && Number(p.fuel_liters ?? 0) > 0
+  const firstFill = sorted.findIndex(isAnchor)
   if (firstFill < 0) return null
 
   const { kmpl, source, samples } = kmPerLitre(points, vehicle.vehicle_type)
-  let level = tank
+  let level = sorted[firstFill].source === 'gauge' ? Math.min(tank, Number(sorted[firstFill].fuel_liters)) : tank
   let lastOdo: number | null = null
   let top = -Infinity
   let lastReadingAt = sorted[firstFill].at
@@ -141,6 +149,8 @@ export function estimateFuel(
       if (i !== firstFill && litres > 0) level = Math.min(tank, level + litres)
       lastFillAt = p.at
       odoAtFill = km ?? lastOdo
+    } else if (p.source === 'gauge' && p.fuel_liters != null) {
+      level = Math.min(tank, Math.max(0, Number(p.fuel_liters)))
     }
   }
 
@@ -194,19 +204,19 @@ export function dueText(e: Pick<FuelEstimate, 'fillDueAt' | 'fillDueDays'>, now 
 
 /** Where the vehicle is now, from the latest home check-in. */
 export function homeState(points: OdometerPoint[]) {
-  const last = [...points].filter(p => p.source !== 'fill').sort((a, b) => b.at.localeCompare(a.at))[0]
+  const last = points.filter(isCheckIn).sort((a, b) => b.at.localeCompare(a.at))[0]
   return last ? { kind: last.source as 'left_home' | 'parked_home', at: last.at, odometer_km: last.odometer_km, staff_id: last.staff_id } : null
 }
 
 /** Kilometres between parking at home and leaving next time, where it moved. */
 export function overnightMoves(points: OdometerPoint[], minKm = 3) {
-  const homes = [...points].filter(p => p.source !== 'fill').sort((a, b) => a.at.localeCompare(b.at))
-  const out: { parkedAt: string; leftAt: string; km: number }[] = []
+  const homes = points.filter(isCheckIn).sort((a, b) => a.at.localeCompare(b.at))
+  const out: { parkedAt: string; leftAt: string; km: number; work: boolean; note: string | null }[] = []
   for (let i = 1; i < homes.length; i++) {
     const a = homes[i - 1], b = homes[i]
     if (a.source === 'parked_home' && b.source === 'left_home' && a.odometer_km != null && b.odometer_km != null) {
       const km = Number(b.odometer_km) - Number(a.odometer_km)
-      if (km >= minKm) out.push({ parkedAt: a.at, leftAt: b.at, km })
+      if (km >= minKm) out.push({ parkedAt: a.at, leftAt: b.at, km, work: !!b.overnight_work, note: b.note ?? null })
     }
   }
   return out
@@ -216,3 +226,21 @@ export function overnightMoves(points: OdometerPoint[], minKm = 3) {
 export function recentOvernightMoves(points: OdometerPoint[], days = 30, now = new Date()) {
   return overnightMoves(points).filter(m => now.getTime() - new Date(m.leftAt).getTime() < days * DAY)
 }
+
+/** A tank level in words, for drivers: no litres to argue over. */
+export function roughLevel(percent: number) {
+  if (percent >= 88) return { label: 'Full', tank: 'Full tank', quarters: 4 }
+  if (percent >= 63) return { label: 'About ¾', tank: 'About ¾ of a tank', quarters: 3 }
+  if (percent >= 38) return { label: 'About half', tank: 'About half a tank', quarters: 2 }
+  if (percent >= 18) return { label: 'About ¼', tank: 'About ¼ of a tank', quarters: 1 }
+  return { label: 'Low', tank: 'Running low', quarters: 0 }
+}
+
+/** The gauge positions a driver can pick, as a share of the tank. */
+export const GAUGE_CHOICES = [
+  { label: 'Full', share: 1 },
+  { label: '¾', share: 0.75 },
+  { label: '½', share: 0.5 },
+  { label: '¼', share: 0.25 },
+  { label: 'Nearly empty', share: 0.08 },
+] as const

@@ -29,13 +29,16 @@ export function HomeCheckIn({ vehicleId, staffId, points, isElectric, guessKm }:
   const [open, setOpen] = useState<Kind | null>(null)
   const [km, setKm] = useState('')
   const [saving, setSaving] = useState(false)
+  // Km since parking, when leaving home: was it a work run?
+  const [overnight, setOvernight] = useState<{ value: number; km: number } | null>(null)
+  const [workNote, setWorkNote] = useState('')
 
   const state = homeState(points)
   const last = lastOdometer(points)
   const next: Kind = state?.kind === 'left_home' ? 'parked_home' : 'left_home'
   const other: Kind = next === 'left_home' ? 'parked_home' : 'left_home'
 
-  async function save(kind: Kind) {
+  async function save(kind: Kind, work?: { overnight_work: boolean | null; note: string | null }) {
     const value = km.trim() === '' ? null : Number(km)
     if (!isElectric && value == null) { toast('Enter the odometer reading', 'error'); return }
     if (value != null && (Number.isNaN(value) || value < 0)) { toast('That odometer reading doesn’t look right', 'error'); return }
@@ -43,13 +46,22 @@ export function HomeCheckIn({ vehicleId, staffId, points, isElectric, guessKm }:
       && !window.confirm(`The last reading was ${last.odometer_km.toLocaleString()} km. Save ${value.toLocaleString()} km anyway?`)) return
     if (value != null && last && value - last.odometer_km > 1500
       && !window.confirm(`That is ${(value - last.odometer_km).toLocaleString()} km more than the last reading (${last.odometer_km.toLocaleString()} km). Is it right?`)) return
+    // Driven since parking? Ask once whether it was for work — a note, not a charge.
+    if (!work && kind === 'left_home' && value != null && state?.kind === 'parked_home' && state.odometer_km != null
+      && value - Number(state.odometer_km) >= 3) {
+      setOvernight({ value, km: Math.round(value - Number(state.odometer_km)) })
+      return
+    }
     setSaving(true)
-    const { error } = await supabase.from('vehicle_check_ins').insert([{ vehicle_id: vehicleId, staff_id: staffId, kind, odometer_km: value }])
+    const { error } = await supabase.from('vehicle_check_ins').insert([{
+      vehicle_id: vehicleId, staff_id: staffId, kind, odometer_km: value,
+      overnight_work: work?.overnight_work ?? null, note: work?.note ?? null,
+    }])
     setSaving(false)
     if (error) { toast(error.message, 'error'); return }
     buzz(30)
     toast(kind === 'left_home' ? 'Have a good day — drive safe' : 'Parked at home — good night', 'success')
-    setOpen(null); setKm('')
+    setOpen(null); setKm(''); setOvernight(null); setWorkNote('')
     qc.invalidateQueries({ queryKey: ['odometer-points'] })
   }
 
@@ -67,13 +79,27 @@ export function HomeCheckIn({ vehicleId, staffId, points, isElectric, guessKm }:
             {!state ? 'Do you take the vehicle home?' : state.kind === 'parked_home' ? 'Parked at home' : 'Out since you left home'}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {!state ? 'Tell us when you leave home and when you park there, with the odometer.'
+            {!state ? 'The vehicle stays with you at night. Log leaving and parking with the odometer, and we’ll tell you when it needs fuel.'
               : `${state.kind === 'parked_home' ? 'Since' : 'Left at'} ${time(state.at)}${state.odometer_km != null ? ` · ${Number(state.odometer_km).toLocaleString()} km` : ''}`}
           </p>
         </div>
       </div>
 
-      {open ? (
+      {overnight ? (
+        <div className="mt-3 space-y-2">
+          <p className="text-sm text-slate-700 dark:text-slate-200">
+            {overnight.km.toLocaleString()} km since you parked. Was that a work run?
+          </p>
+          <input value={workNote} onChange={e => setWorkNote(e.target.value)} placeholder="What for? (optional) e.g. late delivery to site"
+            className="w-full rounded-xl border bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100" />
+          <div className="flex gap-2">
+            <button disabled={saving} onClick={() => save('left_home', { overnight_work: true, note: workNote.trim() || null })}
+              className="flex-1 rounded-xl bg-brand py-3 text-sm font-semibold text-white disabled:opacity-50">Yes, for work</button>
+            <button disabled={saving} onClick={() => save('left_home', { overnight_work: null, note: null })}
+              className="flex-1 rounded-xl border py-3 text-sm font-medium text-slate-600 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300">Skip</button>
+          </div>
+        </div>
+      ) : open ? (
         <div className="mt-3 space-y-2">
           <div className="flex items-center justify-between">
             <p className="text-sm font-medium text-slate-700 dark:text-slate-200">{label(open)} — odometer{isElectric ? ' (if it has one)' : ''}</p>
