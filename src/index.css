@@ -124,37 +124,59 @@
 @keyframes glass-float { 0% { transform: translateY(0) rotate(0deg); } 100% { transform: translateY(-18px) rotate(4deg); } }
 @media (prefers-reduced-motion: reduce) { .glass-bd-orb, .glass-bd-piece, .glass-bd-spin { animation: none; } }
 
-/* Tiji, the apprentice who walks along the bottom of Glass (GlassDoll.tsx). */
-.glass-doll svg { width: 64px; height: 96px; display: block; filter: drop-shadow(0 4px 10px rgba(0,0,0,.35)); }
-.glass-doll .doll-leg, .glass-doll .doll-arm { transform-box: fill-box; transform-origin: 50% 6%; transition: transform .45s ease; }
-.glass-doll .doll-body { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .45s ease; }
-.glass-doll .doll-eyes { transform-box: fill-box; transform-origin: center; animation: doll-blink 4.6s infinite; }
-.doll-walk .doll-leg-f, .doll-walk .doll-arm-b { animation: doll-step .55s ease-in-out infinite alternate; }
-.doll-walk .doll-leg-b, .doll-walk .doll-arm-f { animation: doll-step .55s ease-in-out infinite alternate-reverse; }
-.doll-walk .doll-body { animation: doll-bob .275s ease-in-out infinite alternate; }
-.doll-idle .doll-body { animation: doll-breathe 2.4s ease-in-out infinite alternate; }
-.doll-wave .doll-arm-f { animation: doll-wave .32s ease-in-out infinite alternate; }
-.doll-sit .doll-body { transform: translateY(9px); }
-.doll-sit .doll-leg { transform: rotate(-82deg); }
-.doll-work .doll-arm-f { animation: doll-hammer .38s ease-in infinite alternate; }
-.doll-yawn .doll-arm-f { transform: rotate(-165deg); }
-.doll-yawn .doll-arm-b { transform: rotate(165deg); }
-.doll-yawn .doll-body { animation: doll-stretch 1.6s ease-in-out infinite alternate; }
-.doll-jump { animation: doll-jump .9s ease-out; }
-.doll-jump .doll-arm-f { transform: rotate(-140deg); }
-.doll-jump .doll-arm-b { transform: rotate(140deg); }
-.glass-doll-say { animation: doll-say .25s ease-out; }
-.glass-doll-say::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg); background: inherit; border-right: 1px solid rgba(255,255,255,.15); border-bottom: 1px solid rgba(255,255,255,.15); }
-@keyframes doll-step { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
-@keyframes doll-bob { from { transform: translateY(0); } to { transform: translateY(-1.8px); } }
-@keyframes doll-breathe { from { transform: scaleY(1); } to { transform: scaleY(1.015); } }
-@keyframes doll-wave { from { transform: rotate(-160deg); } to { transform: rotate(-115deg); } }
-@keyframes doll-hammer { from { transform: rotate(-95deg); } to { transform: rotate(-20deg); } }
-@keyframes doll-stretch { from { transform: scaleY(1); } to { transform: scaleY(1.04); } }
-@keyframes doll-jump { 0% { transform: translateY(0); } 35% { transform: translateY(-28px) rotate(-4deg); } 60% { transform: translateY(0); } 75% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
-@keyframes doll-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
-@keyframes doll-say { from { opacity: 0; transform: translate(-50%, 6px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
-@media (prefers-reduced-motion: reduce) { .glass-doll * { animation: none !important; transition: none !important; } }
+/* Dimmi, the bored cat along the bottom of Glass (GlassCat.tsx). */
+.glass-cat svg { width: 96px; height: 67px; display: block; filter: drop-shadow(0 4px 10px rgba(0,0,0,.35)); }
+.glass-cat .cat-leg { transform-box: fill-box; transform-origin: 50% 8%; transition: transform .6s ease; }
+.glass-cat .cat-body, .glass-cat .cat-head, .glass-cat .cat-all { transform-box: fill-box; transition: transform .7s ease; }
+.glass-cat .cat-all { transform-origin: 50% 100%; }
+.glass-cat .cat-body { transform-origin: 20% 100%; }
+.glass-cat .cat-head { transform-origin: 30% 80%; }
+.glass-cat .cat-tail, .glass-cat .cat-tail-tip { transform-box: view-box; transform-origin: 27px 44px; animation: cat-swish 3.2s ease-in-out infinite alternate; }
+.glass-cat .cat-ear { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .3s ease; }
+.glass-cat .cat-ear-f { animation: cat-twitch 7s infinite; }
+/* walking: an unhurried saunter */
+.cat-walk .cat-leg-f1, .cat-walk .cat-leg-b2 { animation: cat-step .8s ease-in-out infinite alternate; }
+.cat-walk .cat-leg-b1, .cat-walk .cat-leg-f2 { animation: cat-step .8s ease-in-out infinite alternate-reverse; }
+.cat-walk .cat-all { animation: cat-bob .4s ease-in-out infinite alternate; }
+.cat-walk .cat-tail, .cat-walk .cat-tail-tip { animation-duration: 1.6s; }
+/* sitting: back end down, front up */
+.cat-sit .cat-body { transform: rotate(-16deg) translateY(2px); }
+.cat-sit .cat-head { transform: translate(-3px, -6px); }
+.cat-sit .cat-leg-b1, .cat-sit .cat-leg-b2 { transform: rotate(-80deg) translateX(-4px); }
+/* loafing and dozing: flat, legs tucked, slow breathing */
+.cat-loaf .cat-all { transform: translateY(9px); }
+.cat-loaf .cat-leg { transform: scaleY(.15); }
+.cat-loaf .cat-head { transform: translate(-3px, 4px) rotate(6deg); }
+.cat-loaf .cat-body { animation: cat-breathe 3s ease-in-out infinite alternate; }
+.cat-loaf .cat-tail, .cat-loaf .cat-tail-tip { animation-duration: 6s; }
+/* grooming a paw */
+.cat-groom .cat-body { transform: rotate(-16deg) translateY(2px); }
+.cat-groom .cat-leg-b1, .cat-groom .cat-leg-b2 { transform: rotate(-80deg) translateX(-4px); }
+.cat-groom .cat-leg-f1 { transform: rotate(-120deg); }
+.cat-groom .cat-head { animation: cat-lick .5s ease-in-out infinite alternate; }
+/* the long stretch */
+.cat-stretch .cat-body { transform: rotate(9deg); }
+.cat-stretch .cat-leg-f1, .cat-stretch .cat-leg-f2 { transform: rotate(-58deg); }
+.cat-stretch .cat-head { transform: translate(3px, 7px); }
+/* the yawn */
+.cat-yawn .cat-head { transform: rotate(-12deg) translateY(-2px); }
+/* poked: ears back, a little hop, tail up */
+.cat-poke .cat-all { animation: cat-hop .7s ease-out; }
+.cat-poke .cat-ear { animation: none; transform: rotate(-28deg) scaleY(.75); }
+.cat-poke .cat-tail, .cat-poke .cat-tail-tip { animation: none; transform: rotate(18deg); }
+.cat-z { animation: cat-z 2.4s ease-in-out infinite; }
+.glass-cat-say { animation: cat-say .25s ease-out; }
+.glass-cat-say::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg); background: inherit; border-right: 1px solid rgba(255,255,255,.15); border-bottom: 1px solid rgba(255,255,255,.15); }
+@keyframes cat-swish { 0% { transform: rotate(-8deg); } 50% { transform: rotate(6deg); } 100% { transform: rotate(-3deg); } }
+@keyframes cat-twitch { 0%, 88%, 100% { transform: rotate(0); } 90% { transform: rotate(-14deg); } 92% { transform: rotate(4deg); } }
+@keyframes cat-step { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
+@keyframes cat-bob { from { transform: translateY(0); } to { transform: translateY(-1.2px); } }
+@keyframes cat-breathe { from { transform: scaleY(1); } to { transform: scaleY(1.04); } }
+@keyframes cat-lick { from { transform: rotate(14deg) translate(2px, 3px); } to { transform: rotate(22deg) translate(3px, 5px); } }
+@keyframes cat-hop { 0% { transform: translateY(0); } 30% { transform: translateY(-12px); } 60% { transform: translateY(0); } 100% { transform: translateY(0); } }
+@keyframes cat-z { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
+@keyframes cat-say { from { opacity: 0; transform: translate(-50%, 6px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .glass-cat * { animation: none !important; transition: none !important; } }
 
 /* ── Seasonal moments (src/lib/seasons.ts) ─────────────────────────────
    Colours for the Meskel artwork, and the accent layer AppShell puts on
