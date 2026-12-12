@@ -116,11 +116,45 @@
   radial-gradient(100% 70% at 100% 100%, #2a160b 0%, transparent 60%),
   linear-gradient(160deg, #0a0d1d 0%, #070912 55%, #0d0a10 100%); }
 .glass-bd-orb { position: absolute; border-radius: 9999px; filter: blur(60px); animation: glass-orb 40s ease-in-out infinite alternate; }
-.glass-bd-piece { position: absolute; opacity: .22; animation: glass-float 20s ease-in-out infinite alternate; }
-.glass-bd-piece svg { width: 100%; height: auto; display: block; }
+.glass-bd-piece { position: absolute; opacity: .9; animation: glass-float 20s ease-in-out infinite alternate; }
+.glass-bd-spin { animation: glass-spin 90s linear infinite; }
+.glass-bd-piece svg { width: 100%; height: auto; display: block; overflow: visible; }
+@keyframes glass-spin { to { transform: rotate(360deg); } }
 @keyframes glass-orb { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(6vw, 4vh) scale(1.12); } 100% { transform: translate(-4vw, 7vh) scale(.94); } }
 @keyframes glass-float { 0% { transform: translateY(0) rotate(0deg); } 100% { transform: translateY(-18px) rotate(4deg); } }
-@media (prefers-reduced-motion: reduce) { .glass-bd-orb, .glass-bd-piece { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .glass-bd-orb, .glass-bd-piece, .glass-bd-spin { animation: none; } }
+
+/* Tiji, the apprentice who walks along the bottom of Glass (GlassDoll.tsx). */
+.glass-doll svg { width: 64px; height: 96px; display: block; filter: drop-shadow(0 4px 10px rgba(0,0,0,.35)); }
+.glass-doll .doll-leg, .glass-doll .doll-arm { transform-box: fill-box; transform-origin: 50% 6%; transition: transform .45s ease; }
+.glass-doll .doll-body { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .45s ease; }
+.glass-doll .doll-eyes { transform-box: fill-box; transform-origin: center; animation: doll-blink 4.6s infinite; }
+.doll-walk .doll-leg-f, .doll-walk .doll-arm-b { animation: doll-step .55s ease-in-out infinite alternate; }
+.doll-walk .doll-leg-b, .doll-walk .doll-arm-f { animation: doll-step .55s ease-in-out infinite alternate-reverse; }
+.doll-walk .doll-body { animation: doll-bob .275s ease-in-out infinite alternate; }
+.doll-idle .doll-body { animation: doll-breathe 2.4s ease-in-out infinite alternate; }
+.doll-wave .doll-arm-f { animation: doll-wave .32s ease-in-out infinite alternate; }
+.doll-sit .doll-body { transform: translateY(9px); }
+.doll-sit .doll-leg { transform: rotate(-82deg); }
+.doll-work .doll-arm-f { animation: doll-hammer .38s ease-in infinite alternate; }
+.doll-yawn .doll-arm-f { transform: rotate(-165deg); }
+.doll-yawn .doll-arm-b { transform: rotate(165deg); }
+.doll-yawn .doll-body { animation: doll-stretch 1.6s ease-in-out infinite alternate; }
+.doll-jump { animation: doll-jump .9s ease-out; }
+.doll-jump .doll-arm-f { transform: rotate(-140deg); }
+.doll-jump .doll-arm-b { transform: rotate(140deg); }
+.glass-doll-say { animation: doll-say .25s ease-out; }
+.glass-doll-say::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg); background: inherit; border-right: 1px solid rgba(255,255,255,.15); border-bottom: 1px solid rgba(255,255,255,.15); }
+@keyframes doll-step { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@keyframes doll-bob { from { transform: translateY(0); } to { transform: translateY(-1.8px); } }
+@keyframes doll-breathe { from { transform: scaleY(1); } to { transform: scaleY(1.015); } }
+@keyframes doll-wave { from { transform: rotate(-160deg); } to { transform: rotate(-115deg); } }
+@keyframes doll-hammer { from { transform: rotate(-95deg); } to { transform: rotate(-20deg); } }
+@keyframes doll-stretch { from { transform: scaleY(1); } to { transform: scaleY(1.04); } }
+@keyframes doll-jump { 0% { transform: translateY(0); } 35% { transform: translateY(-28px) rotate(-4deg); } 60% { transform: translateY(0); } 75% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
+@keyframes doll-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes doll-say { from { opacity: 0; transform: translate(-50%, 6px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .glass-doll * { animation: none !important; transition: none !important; } }
 
 /* ── Seasonal moments (src/lib/seasons.ts) ─────────────────────────────
    Colours for the Meskel artwork, and the accent layer AppShell puts on
