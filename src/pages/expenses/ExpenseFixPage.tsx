@@ -141,8 +141,24 @@ function FixRow({ row: r, issue, canFix }: { row: ExpenseIssueRow; issue: Expens
         fixer = <ProjectOrOverheadSelect value={projectChoice(r.project_id, r.is_overhead)} onChange={v => v && update([r.id], fromProjectChoice(v), 'Project set')} />
         break
       case 'no_ledger':
-      case 'vague_ledger':
         fixer = <SearchableSelect value={r.category_id} onChange={id => id && update([r.id], { category_id: id }, 'Ledger set')} options={categoryOptions} placeholder="Pick the general ledger…" />
+        break
+      case 'vague_ledger':
+        // One ledger if it was one thing; a split if it really was several (598).
+        fixer = (
+          <div className="space-y-1">
+            <SearchableSelect value={r.category_id} onChange={id => id && update([r.id], { category_id: id }, 'Ledger set')} options={categoryOptions} placeholder="It was one thing: pick the ledger…" />
+            <Link to={`/expenses/${r.id}#inside`} className="text-[11px] font-medium text-brand hover:underline">It was several things: break it down →</Link>
+          </div>
+        )
+        break
+      case 'mixed_unsorted':
+        fixer = (
+          <div className="space-y-1 text-xs">
+            <Link to={`/expenses/${r.id}#inside`} className="font-medium text-brand hover:underline">See what's inside and split it →</Link>
+            <p className="text-slate-500">or set the items' ledgers on <Link to="/finance/item-ledgers" className="text-brand hover:underline">Item ledgers</Link></p>
+          </div>
+        )
         break
       case 'no_payee':
         fixer = <SearchableSelect value={null} onChange={id => id && update([r.id], { vendor_id: id }, 'Payee set')} options={vendorOptions} placeholder="Who was paid?" />

@@ -11,6 +11,7 @@ import {
   SPEND_KINDS, exportProjectCost, loadProjectCost, projectCostReportHtml, spendKind, spendState, useProjectSpending, type SpendRow,
 } from '@/lib/projectCost'
 import { ProjectLedgerCard } from '@/components/projects/ProjectLedgerCard'
+import { totalsByCategory, useCategorySplit } from '@/lib/expenseSplit'
 import { AwaitingDeliveryCard } from '@/components/projects/AwaitingDeliveryCard'
 
 export type SpendFilter = 'all' | 'to_approve' | 'to_pay' | 'paid'
@@ -41,6 +42,11 @@ export function ProjectSpendingTab({ o, moneyIn, filter, onFilter, budget }: {
   const { data: rows = [], isLoading } = useProjectSpending(id)
   const [all, setAll] = useState(false)
   const [busy, setBusy] = useState<null | 'xlsx' | 'print'>(null)
+  const [allCats, setAllCats] = useState(false)
+  const { data: split = [] } = useCategorySplit({ projectId: id })
+  const byCategory = useMemo(() => totalsByCategory(split), [split])
+  const catTotal = byCategory.reduce((t, c) => t + c.amount, 0)
+  const mixedCount = new Set(split.filter(r => r.was_mixed && r.source !== 'mixed').map(r => r.expense_id)).size
 
   // The same query (and cache) as the ledger card below.
   const { data: ledger = [] } = useQuery({
@@ -79,7 +85,7 @@ export function ProjectSpendingTab({ o, moneyIn, filter, onFilter, budget }: {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Export cost</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">One Excel workbook: P&amp;L from the ledger · every expense and where it stands · purchases · items · by month</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">One Excel workbook: P&amp;L from the ledger · every expense and where it stands · by category · purchases · items · by month</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={doExport} disabled={!!busy} className={`${btn} bg-brand text-brand-foreground hover:bg-brand/90`}>
@@ -101,6 +107,35 @@ export function ProjectSpendingTab({ o, moneyIn, filter, onFilter, budget }: {
             </div>
           ))}
         </div>
+      )}
+
+      {byCategory.length > 0 && (
+        <section className="rounded-xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">By category</h2>
+            {mixedCount > 0 && <span className="text-xs text-slate-500 dark:text-slate-400">{mixedCount} mixed purchase{mixedCount === 1 ? '' : 's'} shared out to their own categories</span>}
+          </header>
+          <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">
+            {(allCats ? byCategory : byCategory.slice(0, 8)).map(c => {
+              const pct = catTotal ? (c.amount / catTotal) * 100 : 0
+              const odd = c.name === 'Not sorted yet' || c.name === 'Multiple' || c.name === 'Uncategorized'
+              return (
+                <li key={c.name} className="text-sm">
+                  <div className="flex justify-between gap-3">
+                    <span className={odd ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-slate-700 dark:text-slate-200'}>{c.name}</span>
+                    <span className="tabular-nums text-slate-800 dark:text-slate-100">{birr(c.amount)} <span className="text-xs text-slate-400">{pct.toFixed(0)}%</span></span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                    <div className={`h-full rounded-full ${odd ? 'bg-amber-400' : 'bg-brand'}`} style={{ width: `${Math.max(pct, 1)}%` }} />
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {byCategory.length > 8 && (
+            <button onClick={() => setAllCats(v => !v)} className="mt-2 text-xs font-medium text-brand hover:underline">{allCats ? 'Fewer' : `All ${byCategory.length} categories`}</button>
+          )}
+        </section>
       )}
 
       <section className="overflow-hidden rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">

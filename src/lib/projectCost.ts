@@ -5,6 +5,7 @@ import { documentBaseCss, renderLetterhead, renderHeading, renderFooter, esc, do
 import type { LedgerRow } from '@/components/reports/LedgerTree'
 import type { LedgerDocRow } from '@/components/projects/LedgerAccountDetailModal'
 import { STATUS_META, type ProjectOverview } from '@/lib/projectOverview'
+import { totalsByCategory, type SplitRow } from '@/lib/expenseSplit'
 
 // A project's cost, two ways (594): every expense as recorded, with where it
 // stands, and the P&L as booked in the ledger (526). The Spending tab shows
@@ -71,12 +72,14 @@ type PlRow = LedgerRow & { nature: string }
 interface MonthRow { month: string; invoiced: number; cost: number }
 
 export async function loadProjectCost(projectId: string) {
-  const [pl, months, detail, spending] = await Promise.all([
+  const [pl, months, detail, spending, split] = await Promise.all([
     supabase.rpc('project_pl_ledger', { p_project: projectId }),
     supabase.rpc('project_pl_by_month', { p_project: projectId }),
     supabase.rpc('project_pl_account_detail', { p_project: projectId }),
     loadSpending(projectId),
+    supabase.from('v_expense_category_split').select('*').eq('project_id', projectId),
   ])
+  if (split.error) throw split.error
   if (pl.error) throw pl.error
   if (months.error) throw months.error
   if (detail.error) throw detail.error
@@ -86,6 +89,8 @@ export async function loadProjectCost(projectId: string) {
     months: ((months.data ?? []) as MonthRow[]).map(m => ({ ...m, invoiced: Number(m.invoiced), cost: Number(m.cost) })),
     docs: (detail.data ?? []) as LedgerDocRow[],
     spending,
+    // Mixed expenses shared out to their own categories (598).
+    byCategory: totalsByCategory(((split.data ?? []) as SplitRow[]).map(r => ({ ...r, amount: Number(r.amount) }))),
   }
 }
 export type ProjectCost = Awaited<ReturnType<typeof loadProjectCost>>
@@ -135,6 +140,15 @@ export async function exportProjectCost(projectId: string, projectName: string) 
         { header: 'Where it stands', value: (r: SpendRow) => spendState(r).label, width: 18 },
         { header: 'Amount (ETB)', value: (r: SpendRow) => r.amount_etb, kind: 'money', width: 16 },
         { header: 'Paid so far (ETB)', value: (r: SpendRow) => (r.payment_state === 'paid' ? r.amount_etb : r.paid_to_date_etb ?? 0), kind: 'money', width: 16 },
+      ],
+    },
+    {
+      name: 'By category',
+      rows: c.byCategory,
+      columns: [
+        { header: 'Category', value: (r: { name: string; amount: number }) => r.name, width: 32 },
+        { header: 'Amount (ETB)', value: (r: { name: string; amount: number }) => r.amount, kind: 'money', width: 16 },
+        { header: '% of spent', value: (r: { name: string; amount: number }) => (c.spending.length ? Math.round((r.amount / c.spending.reduce((t, x) => t + x.amount_etb, 0)) * 1000) / 10 : null), kind: 'number', width: 11 },
       ],
     },
     {
@@ -235,6 +249,8 @@ ${moneyIn ? box('Billed', m(p.billed)) + box('Received', m(p.received)) : ''}
 ${box('Cost booked', m(booked), 'in the ledger')}
 </tr></table>
 ${kinds.length ? `${renderHeading('Spending by kind')}<table class="t"><tbody>${kinds.map(x => `<tr><td>${esc(x.k)}</td><td class="r">${m(x.v)}</td></tr>`).join('')}</tbody></table>` : ''}
+${c.byCategory.length ? `${renderHeading('Spending by category')}<table class="t"><tbody>${c.byCategory.map(x => `<tr><td>${esc(x.name)}</td><td class="r">${m(x.amount)}</td></tr>`).join('')}</tbody></table>
+<p style="font-size:8pt;color:#6b6656">Mixed purchases are shared out to their own categories by their lines.</p>` : ''}
 ${renderHeading('In the books (ledger)')}
 <table class="t"><thead><tr><th>Account</th><th>Group</th><th class="r">Amount (ETB)</th></tr></thead><tbody>
 ${moneyIn ? `<tr><td><b>Invoiced</b></td><td>Revenue</td><td class="r">${m(rev)}</td></tr>` : ''}

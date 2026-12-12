@@ -32,6 +32,7 @@ import { ExpenseAdminActions, ExpenseAdminHistory } from '@/components/expenses/
 import { ExpenseQuestions } from '@/components/expenses/ExpenseQuestions'
 import { useMarkEntityRead } from '@/lib/notifications'
 import { OpenAdvancesWarning } from '@/components/purchasing/OpenAdvancesWarning'
+import { ExpenseBreakdownPanel } from '@/components/expenses/ExpenseBreakdownPanel'
 
 // ── Theme by expense type ─────────────────────────────────────────────────────
 
@@ -1145,6 +1146,9 @@ export default function ExpenseDetailPage() {
             )}
           </div>
         </div>
+
+        {/* A mixed expense, broken down into its own categories (598). */}
+        {id && <ExpenseBreakdownPanel expenseId={id} amount={Number(expense.amount_etb ?? 0)} categoryName={expense.categories?.category_name ?? null} canSplit={role === 'admin' || role === 'finance'} />}
 
         {id && (role === 'admin' || role === 'finance' || role === 'executive') && <ExpenseBankLocks expenseId={id} />}
 

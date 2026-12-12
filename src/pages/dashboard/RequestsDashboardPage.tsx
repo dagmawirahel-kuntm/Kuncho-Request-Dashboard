@@ -8,12 +8,14 @@ import { BreakdownBarList } from '@/components/shared/BreakdownBarList'
 import { DonutChart } from '@/components/shared/DonutChart'
 import { TrendLineChart } from '@/components/shared/TrendLineChart'
 import { RecentActivityFeed, type ActivityItem } from '@/components/shared/RecentActivityFeed'
+import { totalsByCategory, useCategorySplit } from '@/lib/expenseSplit'
 
 interface ExpenseRow { id: string; amount_etb: number | null; payment_status: boolean; date: string | null; item_service_description: string | null; created_at: string; categories: { category_name: string } | null }
 interface OrderRow { id: string; status: string | null; order_name: string | null; created_at: string }
 interface TransportRow { id: string; amount: number | null; payment_status: boolean; requested_date: string | null; request_name: string | null; created_at: string }
 
 export default function RequestsDashboardPage() {
+  const { data: split = [] } = useCategorySplit()
   const { data } = useQuery({
     queryKey: ['dashboard-requests'],
     queryFn: async () => {
@@ -47,11 +49,8 @@ export default function RequestsDashboardPage() {
     orderStatusCounts[key] = (orderStatusCounts[key] ?? 0) + 1
   }
 
-  const categoryTotals = new Map<string, number>()
-  for (const e of expenses) {
-    const name = e.categories?.category_name ?? 'Uncategorized'
-    categoryTotals.set(name, (categoryTotals.get(name) ?? 0) + (e.amount_etb ?? 0))
-  }
+  // Mixed ("Multiple") expenses are shared out to their own categories (598).
+  const categoryTotals = new Map<string, number>(totalsByCategory(split).map(c => [c.name, c.amount]))
 
   const trend = buildMonthlyTrend(expenses.map(e => ({ date: e.date, value: e.amount_etb ?? 0 })))
 
