@@ -36,7 +36,7 @@ interface Line {
   progress: Progress; held_up_kind: string | null; held_up_reason: string
 }
 interface Person { id: string; name: string; role: string | null }
-interface WorkOrder { id: string; project_id: string; title: string | null; scope_of_work: string; status: string; work_type: string }
+interface WorkOrder { id: string; project_id: string; title: string | null; scope_of_work: string; status: string; work_type: string; code: string | null }
 
 const today = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10) // Addis time
 const addDays = (d: string, n: number) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
@@ -75,7 +75,7 @@ export default function WorkshopDaySheetPage() {
   const { data: workOrders = [] } = useQuery({
     queryKey: ['open-work-orders'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('work_orders').select('id, project_id, title, scope_of_work, status, work_type')
+      const { data, error } = await supabase.from('work_orders').select('id, project_id, title, scope_of_work, status, work_type, code')
         .in('status', ['requested', 'in_progress']).order('created_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as WorkOrder[]
@@ -322,13 +322,13 @@ export default function WorkshopDaySheetPage() {
                             <div className="flex gap-1">
                               <select className={input} value={l.work_order_id ?? ''} onChange={e => update(p.id, l.key, { work_order_id: e.target.value || null })} disabled={!l.project_id || l.project_id === workshopId}>
                                 <option value="">{l.project_id && l.project_id !== workshopId ? (wos.length ? 'Which job (work order)?' : 'No open work order') : '—'}</option>
-                                {wos.map(w => <option key={w.id} value={w.id}>{w.title || w.scope_of_work}{w.work_type === 'site' ? ' (site)' : ''}</option>)}
+                                {wos.map(w => <option key={w.id} value={w.id}>{w.code ? `${w.code} · ` : ''}{w.title || w.scope_of_work}{w.work_type === 'site' ? ' (site)' : ''}</option>)}
                               </select>
                               {l.project_id && l.project_id !== workshopId && (
                                 <button onClick={() => newJob(p.id, l)} title="New work order" className="shrink-0 rounded-md border px-2 text-slate-500 hover:text-brand dark:border-slate-600"><Plus className="h-4 w-4" /></button>
                               )}
                             </div>
-                          ) : <p className="text-sm text-slate-500">{workOrders.find(w => w.id === l.work_order_id)?.title ?? ''}</p>}
+                          ) : <p className="text-sm text-slate-500">{(() => { const w = workOrders.find(x => x.id === l.work_order_id); return w ? `${w.code ? w.code + ' · ' : ''}${w.title ?? ''}` : '' })()}</p>}
                           <select className={input} value={l.share} disabled={!editable} onChange={e => update(p.id, l.key, { share: Number(e.target.value) })}>
                             {SHARES.map(s => <option key={s.v} value={s.v}>{s.l}</option>)}
                           </select>
