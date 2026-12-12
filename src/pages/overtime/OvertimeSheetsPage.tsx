@@ -9,7 +9,7 @@ import { Segmented } from '@/components/shared/Segmented'
 import { Pill } from '@/components/record/Record'
 import { addisToday } from '@/lib/attendance'
 import { formatDate } from '@/lib/utils'
-import { OT_STATUS, overtimeFormHtml, printHtml, useOvertimeLines, type OtSheet } from '@/lib/overtimeSheets'
+import { OT_STATUS, kindsLabel, overtimeFormHtml, printHtml, useOtCrew, useOvertimeLines, type OtSheet } from '@/lib/overtimeSheets'
 
 type View = 'todo' | 'all' | 'mine' | 'me'
 type SheetRow = OtSheet & { overtime_lines: { hours: number; decision: string; approved_hours: number | null }[] }
@@ -32,6 +32,8 @@ export default function OvertimeSheetsPage() {
     queryKey: ['my-staff-id'],
     queryFn: async () => (await supabase.rpc('current_staff_id')).data as string | null,
   })
+  const { data: crew = [] } = useOtCrew()
+  const [blankFor, setBlankFor] = useState('Work Shop')
   const [view, setView] = useState<View | null>(null)
   const active: View = view ?? (isHr ? 'todo' : canFile ? 'mine' : seesAll ? 'all' : 'me')
 
@@ -73,10 +75,19 @@ export default function OvertimeSheetsPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">The paper overtime sheet, kept with a photo of the paper. HR approves each line; it goes on each person's record and can fill the overtime payroll.</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => { if (!printHtml(overtimeFormHtml(null))) toast('Allow pop-ups to print', 'error') }}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
-            <Printer className="h-3.5 w-3.5" /> Print a blank form
-          </button>
+          <div className="inline-flex items-center overflow-hidden rounded-md border text-xs dark:border-slate-600">
+            <button onClick={() => {
+              const names = crew.filter(c => blankFor === 'all' || c.staff_type === blankFor).map(c => c.employee_name)
+              if (!printHtml(overtimeFormHtml(null, null, names))) toast('Allow pop-ups to print', 'error')
+            }} className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
+              <Printer className="h-3.5 w-3.5" /> Print a blank form for
+            </button>
+            <select value={blankFor} onChange={e => setBlankFor(e.target.value)} aria-label="Whose names to list on the form"
+              className="border-l bg-transparent px-2 py-1.5 text-slate-700 outline-none dark:border-slate-600 dark:text-slate-200">
+              <option value="Work Shop">Workshop crew</option><option value="Leather Workshop">Leather workshop</option>
+              <option value="Site">Site crew</option><option value="Office">Office</option><option value="all">Everyone</option>
+            </select>
+          </div>
           {canFile && (
             <button onClick={newSheet} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white">
               <FilePlus2 className="h-3.5 w-3.5" /> Type in a sheet
@@ -100,7 +111,7 @@ export default function OvertimeSheetsPage() {
               {mine.map(l => (
                 <tr key={l.id}>
                   <td className="px-4 py-2 whitespace-nowrap">{formatDate(l.work_date)}</td>
-                  <td className="px-4 py-2">{[l.project_name, l.place].filter(Boolean).join(' · ')}</td>
+                  <td className="px-4 py-2">{[l.project_name, l.place].filter(Boolean).join(' · ')}{l.kinds?.length ? <span className="ml-1.5 text-xs text-slate-400">{kindsLabel(l.kinds)}</span> : ''}</td>
                   <td className="px-4 py-2 text-slate-500">{l.task}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{l.decision === 'approved' && l.approved_hours != null && Number(l.approved_hours) !== Number(l.hours) ? <><s className="text-slate-400">{Number(l.hours)}</s> {Number(l.approved_hours)}</> : Number(l.hours)}</td>
                   <td className="px-4 py-2"><Pill tone={l.decision === 'approved' ? 'green' : l.decision === 'rejected' ? 'red' : 'amber'}>{l.decision === 'pending' ? 'Waiting' : l.decision === 'approved' ? (l.payroll_id ? 'Paid' : 'Approved') : 'Not approved'}</Pill></td>

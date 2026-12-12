@@ -4,7 +4,7 @@ import { CalendarCheck, Clock4 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
 import { ecMonthLabel } from '@/lib/attendance'
-import { useOvertimeLines } from '@/lib/overtimeSheets'
+import { kindsLabel, useOvertimeLines } from '@/lib/overtimeSheets'
 
 type Month = {
   ec_year: number; ec_month: number; days_in: number; half_days: number; absent_days: number; excused_days: number
@@ -75,7 +75,7 @@ export function StaffSheetRecord({ staffId }: { staffId: string }) {
             {ot.slice(0, 40).map(l => (
               <li key={l.id} className="flex items-center gap-3 px-4 py-1.5">
                 <span className="w-40 shrink-0 text-xs text-slate-500">{formatDate(l.work_date)}</span>
-                <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">{[l.project_name, l.place].filter(Boolean).join(' · ')}{l.task ? <span className="text-slate-400"> · {l.task}</span> : ''}</span>
+                <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">{[l.project_name, l.place, kindsLabel(l.kinds)].filter(Boolean).join(' · ')}{l.task ? <span className="text-slate-400"> · {l.task}</span> : ''}</span>
                 <span className="tabular-nums">{Number(l.decision === 'approved' ? l.approved_hours ?? l.hours : l.hours)} h</span>
                 <Link to={`/overtime-sheets/${l.sheet_id}`} className={`w-20 text-right text-xs ${l.decision === 'approved' ? 'text-emerald-600' : l.decision === 'rejected' ? 'text-red-600 line-through' : 'text-amber-600'}`}>{l.ref}</Link>
               </li>

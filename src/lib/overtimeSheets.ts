@@ -9,6 +9,11 @@ import { COMPANY_NAME } from '@/lib/documentTheme'
 import { toEthiopian, ETHIOPIAN_MONTHS } from '@/lib/ethiopianCalendar'
 
 export type OtStatus = 'draft' | 'submitted' | 'decided'
+export type OtKind = 'morning' | 'night' | 'sunday' | 'holiday'
+export const OT_KINDS: { value: OtKind; label: string }[] = [
+  { value: 'morning', label: 'Morning' }, { value: 'night', label: 'Night' }, { value: 'sunday', label: 'Sunday' }, { value: 'holiday', label: 'Holiday' },
+]
+export const kindsLabel = (k: OtKind[] | null | undefined) => (k ?? []).map(x => OT_KINDS.find(o => o.value === x)?.label ?? x).join(' · ')
 export type OtDecision = 'pending' | 'approved' | 'rejected'
 
 export interface OtSheet {
@@ -42,6 +47,9 @@ export interface OtLine {
   decision_note: string | null
   payroll_id: string | null
   sort_order: number
+  /** 593d: the kind of time ticked on the paper, and the group of workers the line belongs to. */
+  kinds: OtKind[]
+  group_no: number
   // from v_overtime_lines
   ref?: string
   sheet_status?: OtStatus
@@ -96,66 +104,87 @@ function esc(s: string) {
 }
 const ec = (d: string) => { const e = toEthiopian(d); return `${e.day} ${ETHIOPIAN_MONTHS[e.month - 1]} ${e.year}` }
 
+export type CrewMember = { id: string; employee_name: string; role: string | null; staff_type: string | null }
+
+/** Staff who can be put on an overtime sheet (not terminated), for the tick lists. */
+export function useOtCrew() {
+  return useQuery({
+    queryKey: ['overtime-crew'],
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('staff').select('id, employee_name, role, staff_type, status')
+        .is('termination_date', null).order('employee_name')
+      if (error) throw error
+      return ((data ?? []) as (CrewMember & { status: string | null })[]).filter(s => !s.status || /active/i.test(s.status))
+    },
+  })
+}
+
+export type PrintGroup = { work_date: string; project: string; kinds: OtKind[]; hours: number; task: string; names: string[] }
+
 /**
- * The paper form: blank for PMs and the workshop lead to fill by hand, or
- * filled from a saved sheet for signatures. A4 landscape, 16 lines a page.
+ * The paper form, laid out as PMs fill it: per group, the date, the project,
+ * tick boxes for the kind of time, a box for the hours, what was done, and
+ * the names to tick, each with a signature box. Blank: one group listing the
+ * whole crew to tick. Filled: each saved group with the names ticked.
  */
-export function overtimeFormHtml(sheet: { ref: string; sheet_date: string; written_by: string } | null, lines: OtLine[] = []) {
-  const per = 16
-  const rows = lines.length ? lines : []
-  const pages = Math.max(1, Math.ceil((rows.length || per) / per))
-  const fmtDate = (d: string) => `${new Date(d + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(d)}`
-  const page = (n: number) => {
-    const list = rows.slice((n - 1) * per, n * per)
-    const blanks = Math.max(0, per - list.length)
+export function overtimeFormHtml(sheet: { ref: string; written_by: string } | null, groups: PrintGroup[] | null, crew: string[] = []) {
+  const box = (on: boolean) => `<span class="cb">${on ? '✓' : ''}</span>`
+  const fmt = (d: string) => `${new Date(d + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(d)}`
+  const blocks: (PrintGroup & { blank: boolean })[] = groups?.length
+    ? groups.map(g => ({ ...g, blank: false }))
+    : [{ work_date: '', project: '', kinds: [], hours: 0, task: '', names: crew, blank: true }]
+  const block = (g: PrintGroup & { blank: boolean }, i: number) => {
+    const names = g.blank ? [...g.names, '', '', ''] : g.names
+    const half = Math.ceil(names.length / 2)
+    const cols = [names.slice(0, half), names.slice(half)]
+    const table = (list: string[], start: number) => `
+      <table><thead><tr><th class="num">#</th>${g.blank ? '<th class="tick">✓</th>' : ''}<th>Worker</th><th class="sig">Signature</th>${g.blank ? '' : '<th class="hr">HR</th>'}</tr></thead>
+      <tbody>${list.map((n, j) => `<tr><td class="num">${start + j + 1}</td>${g.blank ? `<td class="tick">${box(false)}</td>` : ''}<td>${n ? esc(n) : '<span class="faint">Name</span>'}</td><td></td>${g.blank ? '' : '<td></td>'}</tr>`).join('')}</tbody></table>`
     return `
     <section>
       <header>
         <div><b>${COMPANY_NAME}</b><br><span class="t">Overtime sheet</span></div>
-        <div class="right">
-          ${sheet ? `<b>${esc(sheet.ref)}</b><br>${fmtDate(sheet.sheet_date)}` : 'Sheet no. (office): ____________<br>Date: ________________'}
-          <br>Page ${n} of ${pages}
-        </div>
+        <div class="right">${sheet ? `<b>${esc(sheet.ref)}</b>` : 'Sheet no. (office): ____________'}<br>Group ${i + 1} of ${blocks.length}</div>
       </header>
-      <div class="meta">
-        <span>Written by (PM / workshop lead): <b>${sheet ? esc(sheet.written_by) : '______________________'}</b></span>
-        <span>Signature: ________________</span>
+      <div class="grid">
+        <div><label>Date</label><div class="field">${g.work_date ? fmt(g.work_date) : ''}</div></div>
+        <div class="wide"><label>Project</label><div class="field">${esc(g.project)}</div></div>
+        <div><label>Hours</label><div class="field hours">${g.hours || ''}</div></div>
       </div>
-      <table>
-        <thead><tr>
-          <th class="num">#</th><th class="d">Date</th><th class="name">Worker</th><th class="p">Project</th><th class="w">Where</th>
-          <th class="t2">From</th><th class="t2">To</th><th class="h">Hours</th><th class="task">Work done</th><th class="sig">Worker signature</th>
-        </tr></thead>
-        <tbody>
-          ${list.map((l, i) => `<tr>
-            <td class="num">${(n - 1) * per + i + 1}</td><td>${new Date(l.work_date + 'T00:00:00').toLocaleDateString('en-GB')}</td>
-            <td>${esc(l.employee_name ?? '')}</td><td>${esc(l.project_name ?? '')}</td><td>${esc(l.place ?? '')}</td>
-            <td>${shortTime(l.start_time)}</td><td>${shortTime(l.end_time)}</td><td class="h">${Number(l.hours)}</td>
-            <td>${esc(l.task ?? '')}</td><td></td></tr>`).join('')}
-          ${Array.from({ length: blanks }).map((_, i) => `<tr><td class="num">${(n - 1) * per + list.length + i + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join('')}
-        </tbody>
-      </table>
+      <div class="kinds"><label>Time</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${k.label}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+      <div class="task"><label>Work done</label><div class="field">${esc(g.task)}</div></div>
+      <p class="hint">${g.blank ? 'Tick everyone who worked this overtime; each signs their own line.' : `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`}</p>
+      <div class="two">${table(cols[0], 0)}${cols[1].length ? table(cols[1], half) : '<div></div>'}</div>
       <footer>
-        <span>Write the clock time (e.g. 17:30). Each worker signs their own line.</span>
-        <span>HR: approved ☐ &nbsp; cut ☐ &nbsp; by ________________ date ________ signature ________</span>
+        <span>Written by (PM / workshop lead): <b>${sheet ? esc(sheet.written_by) : '______________________'}</b> &nbsp; Signature: ______________</span>
+        <span>HR: approved by ______________ date ________ signature ________</span>
       </footer>
     </section>`
   }
   return `<!doctype html><html><head><meta charset="utf-8"><title>${sheet ? esc(sheet.ref) : 'Overtime sheet'}</title>
   <style>
-    @page { size: A4 landscape; margin: 10mm; }
+    @page { size: A4 portrait; margin: 10mm; }
     body { font-family: Arial, "Noto Sans Ethiopic", sans-serif; color: #111; margin: 0; }
     section { page-break-after: always; }
-    header { display: flex; justify-content: space-between; font-size: 11px; }
-    header .t { font-size: 15px; font-weight: bold; } .right { text-align: right; }
-    .meta { display: flex; justify-content: space-between; font-size: 11px; margin: 8px 0 6px; }
+    header { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 10px; }
+    header .t { font-size: 16px; font-weight: bold; } .right { text-align: right; }
+    label { display: block; font-size: 9px; color: #555; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+    .field { border: 1px solid #555; min-height: 24px; padding: 4px 6px; font-size: 12px; box-sizing: border-box; }
+    .grid { display: grid; grid-template-columns: 200px 1fr 80px; gap: 8px; }
+    .hours { text-align: center; font-weight: bold; font-size: 14px; }
+    .kinds { margin-top: 8px; font-size: 12px; } .kinds label { display: inline-block; margin-right: 10px; }
+    .cb { display: inline-block; width: 13px; height: 13px; border: 1.3px solid #333; text-align: center; line-height: 13px; font-size: 11px; vertical-align: -2px; }
+    .task { margin-top: 8px; } .task .field { min-height: 34px; }
+    .hint { font-size: 9px; color: #555; margin: 8px 0 4px; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     th, td { border: 1px solid #555; font-size: 10px; height: 24px; padding: 1px 4px; }
-    th { height: auto; padding: 4px; background: #f3f3f3; }
-    .num { width: 20px; text-align: center; } .d { width: 62px; } .name { width: 130px; } .p { width: 120px; } .w { width: 80px; }
-    .t2 { width: 42px; } .h { width: 38px; text-align: center; } .sig { width: 95px; }
-    footer { display: flex; justify-content: space-between; font-size: 9px; margin-top: 8px; }
-  </style></head><body>${Array.from({ length: pages }).map((_, i) => page(i + 1)).join('')}</body></html>`
+    th { height: auto; padding: 3px; background: #f3f3f3; }
+    .num { width: 20px; text-align: center; } .tick { width: 22px; text-align: center; } .sig { width: 80px; } .hr { width: 30px; }
+    .faint { color: #aaa; font-size: 9px; }
+    footer { display: flex; justify-content: space-between; font-size: 9px; margin-top: 10px; }
+  </style></head><body>${blocks.map(block).join('')}</body></html>`
 }
 
 export function printHtml(html: string) {
