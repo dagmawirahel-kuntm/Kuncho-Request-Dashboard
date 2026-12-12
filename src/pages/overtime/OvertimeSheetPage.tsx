@@ -101,7 +101,7 @@ export default function OvertimeSheetPage() {
   const edit = (key: string, patch: Partial<Group>) => { setGroups(gs => gs.map(g => g.key === key ? { ...g, ...patch } : g)); setDirty(true) }
   function setDate(g: Group, d: string) {
     // Sunday and Holiday follow the date (payroll prices them from the date).
-    let kinds = g.kinds.filter(k => k !== 'sunday' && k !== 'holiday')
+    let kinds: OtKind[] = g.kinds.filter(k => k !== 'sunday' && k !== 'holiday')
     if (d && isSunday(d)) kinds = [...kinds, 'sunday']
     if (d && holidayOn(d)) kinds = [...kinds, 'holiday']
     edit(g.key, { work_date: d, kinds })
