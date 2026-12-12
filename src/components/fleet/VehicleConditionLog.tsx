@@ -1,4 +1,4 @@
-// Condition log: dated, tagged photos of one vehicle (migration 547), with a
+// Condition log: dated, tagged photos of one vehicle (migration 595), with a
 // before/after slider for the latest damage and its repair.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'

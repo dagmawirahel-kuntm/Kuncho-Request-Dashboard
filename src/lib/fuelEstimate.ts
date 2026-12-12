@@ -1,5 +1,5 @@
 // What is in the tank, guessed from odometer readings (fill-ups and the
-// driver's home check-ins, migration 548) and the litres put in.
+// driver's home check-ins, migration 596) and the litres put in.
 //
 // Each fill-up is taken to fill the tank (capped at the tank's size, so a
 // partial fill still lands right if the tank was low). A gauge reading from

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { OdometerPoint } from '@/lib/fuelEstimate'
 
-/** Fill-ups and home check-ins with their odometer readings (migration 548), oldest first. */
+/** Fill-ups and home check-ins with their odometer readings (migration 596), oldest first. */
 export function useOdometerPoints(vehicleIds: string[]) {
   const ids = [...new Set(vehicleIds)].sort()
   return useQuery({

@@ -1,5 +1,5 @@
 // "Leaving home" / "Parked at home" with the odometer, for drivers who
-// take the vehicle home (migration 548).
+// take the vehicle home (migration 596).
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'

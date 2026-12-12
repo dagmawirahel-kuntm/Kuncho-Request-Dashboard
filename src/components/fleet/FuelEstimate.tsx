@@ -82,7 +82,7 @@ export function FuelEstimateCard({ estimate: e, action }: { estimate: FuelEstima
 /**
  * The driver's version: a reminder, not an audit. The level in quarters, the
  * next fill-up, and "Gauge says different?" so the driver can put it right —
- * their reading restarts the guess (migration 549).
+ * their reading restarts the guess (migration 597).
  */
 export function DriverFuelCard({ estimate: e, vehicleId }: { estimate: FuelEstimate; vehicleId: string }) {
   const { user } = useAuth()
