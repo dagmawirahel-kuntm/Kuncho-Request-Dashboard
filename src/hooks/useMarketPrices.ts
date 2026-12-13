@@ -293,6 +293,7 @@ export function useLogVerifiedPrice() {
     },
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['market-latest-prices'] })
+      qc.invalidateQueries({ queryKey: ['market-vendor-items'] })
       qc.invalidateQueries({ queryKey: ['market-free-text-prices'] })
       qc.invalidateQueries({ queryKey: ['market-search'] })
       if (vars.stock_item_id) {
@@ -696,6 +697,34 @@ export function usePriceJumps() {
         .eq('reason', 'jump').order('sourced_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as JumpRow[]
+    },
+  })
+}
+
+export interface VendorItemRow { stock_item_id: string; unit_price: number; unit: string | null; sourced_at: string; source: string; variant_id: string | null; times: number }
+
+/** Items a vendor has priced before (bought or quoted), newest price first per item — for logging a vendor's quotes in one go. */
+export function useVendorItems(vendorId: string | null) {
+  return useQuery({
+    enabled: !!vendorId,
+    queryKey: ['market-vendor-items', vendorId],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('market_prices')
+        .select('stock_item_id, unit_price, unit, sourced_at, source, variant_id')
+        .eq('source_vendor_id', vendorId!)
+        .not('stock_item_id', 'is', null)
+        .eq('excluded_from_trends', false)
+        .order('sourced_at', { ascending: false })
+        .limit(1000)
+      if (error) throw error
+      const m = new Map<string, VendorItemRow>()
+      for (const r of (data ?? []) as Omit<VendorItemRow, 'times'>[]) {
+        const had = m.get(r.stock_item_id)
+        if (had) had.times++
+        else m.set(r.stock_item_id, { ...r, unit_price: Number(r.unit_price), times: 1 })
+      }
+      return [...m.values()]
     },
   })
 }

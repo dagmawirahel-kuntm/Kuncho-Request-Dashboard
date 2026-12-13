@@ -506,7 +506,9 @@ function ReviewTab({ queue, needing, canEdit, openItem }: { queue: ReviewQueueRo
                       <span className="min-w-[12rem] flex-1 text-xs text-slate-500">
                         {r.reason === 'outlier'
                           ? <span className="font-semibold text-red-600">Far from the usual {formatCurrency(r.variant_median)}{r.variant_label ? ` for ${r.variant_label}` : ''}. </span>
-                          : null}
+                          : r.reason === 'jump'
+                            ? <span className="font-semibold text-red-600">{Number(r.jump_pct) > 0 ? 'Up' : 'Down'} {Math.abs(Number(r.jump_pct ?? 0)).toFixed(0)}% from the price before ({formatCurrency(r.previous_price)}) — same unit? </span>
+                            : null}
                         {[r.bought_as, r.bought_spec?.trim()].filter(Boolean).join(' — ') || '—'}
                         <span className="text-slate-400"> · {sourceLabel(r.source)}{r.vendor_name ? ` · ${r.vendor_name}` : ''} · {formatDateGC(r.sourced_at)}{r.source_reference ? ` · ${r.source_reference}` : ''}</span>
                       </span>
@@ -517,9 +519,9 @@ function ReviewTab({ queue, needing, canEdit, openItem }: { queue: ReviewQueueRo
                           {variants.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
                         </select>
                       )}
-                      <button disabled={busy || (variants.length > 0 && !choice)} onClick={() => review([r.price_id], choice || null, false)} title={r.reason === 'outlier' ? 'The price is right — keep counting it' : 'Set variant'}
+                      <button disabled={busy || (variants.length > 0 && !choice)} onClick={() => review([r.price_id], choice || null, false)} title={r.reason === 'outlier' || r.reason === 'jump' ? 'The price is right — keep counting it' : 'Set variant'}
                         className="inline-flex items-center gap-1 rounded-md bg-brand px-2 py-1 text-xs font-semibold text-white hover:bg-brand/90 disabled:opacity-40">
-                        <Check className="h-3 w-3" /> {r.reason === 'outlier' ? 'Keep' : 'Set'}
+                        <Check className="h-3 w-3" /> {r.reason === 'outlier' || r.reason === 'jump' ? 'Keep' : 'Set'}
                       </button>
                       <button disabled={busy} onClick={() => review([r.price_id], null, true)} title="Not comparable — leave it out of trends"
                         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">

@@ -21,7 +21,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useMyManagedProjects, useMyWorkProjects } from '@/hooks/useMyStaff'
 import { formatDate } from '@/lib/utils'
 import { checkProjectBudget, logBudgetCheck, type BudgetCheckResult } from '@/lib/budgetCheck'
-import { useLatestPrice, FRESHNESS_CLASS, FRESHNESS_LABEL } from '@/hooks/useMarketPrices'
+import { useLatestPrice, useTypicalQty, FRESHNESS_CLASS, FRESHNESS_LABEL } from '@/hooks/useMarketPrices'
+import { quantityWarning, type TypicalQty } from '@/lib/quantityCheck'
 import { RequestPriceCheckModal } from '@/components/shared/RequestPriceCheckModal'
 import { formatCurrency as fmtCurrency } from '@/lib/utils'
 import { FactList, Panel, RecordHeader, RecordLayout } from '@/components/record/Record'
@@ -278,9 +279,32 @@ function MarketPriceHint({ item, onChange }: { item: LineItem; onChange: (patch:
   )
 }
 
+// ── Quantity check: a size typed as the quantity, or far more than usual ──────
+function QuantityCheck({ item, typical }: { item: LineItem; typical?: TypicalQty }) {
+  const qty = parseFloat(item.quantity)
+  const [okFor, setOkFor] = useState<string | null>(null)
+  const w = quantityWarning(item.item_name, qty, typical, item.unit)
+  if (!w || okFor === item.quantity) return null
+  const n = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })
+  const unit = item.unit || ''
+  const text = w.kind === 'size'
+    ? `${n(qty)} is ${w.size} multiplied out — the size, not how many. Enter how many ${unit || 'pieces'} you need.`
+    : w.kind === 'typical'
+      ? `${n(qty)} ${unit} is about ${Math.round(w.times)}× what this item is usually ordered in (usually ${n(w.median)} ${unit}).`
+      : `${n(qty)} ${unit} is a very large quantity — check it is how many, not a size or a price.`
+  return (
+    <div className="flex items-start gap-2 flex-wrap rounded-md bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 px-2.5 py-1.5">
+      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <span className="flex-1 min-w-0 text-[11px] text-amber-900 dark:text-amber-200">{text}</span>
+      <button type="button" onClick={() => setOkFor(item.quantity)}
+        className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline">It's right</button>
+    </div>
+  )
+}
+
 // ── Line item row ──────────────────────────────────────────────────────────────
 function LineItemRow({
-  item, index, isEdit, subCategories, recentItems, dupOf, canCombine,
+  item, index, isEdit, subCategories, recentItems, dupOf, canCombine, typical,
   onChange, onRemove, onCombine,
 }: {
   item: LineItem; index: number; isEdit: boolean
@@ -288,6 +312,7 @@ function LineItemRow({
   recentItems: ReturnType<typeof useRecentOrderItems>['data']
   dupOf: number | null      // an earlier line of this request that is the same item
   canCombine: boolean
+  typical?: TypicalQty
   onChange: (patch: Partial<LineItem>) => void
   onRemove: () => void
   onCombine: () => void
@@ -478,6 +503,7 @@ function LineItemRow({
               )}
             </div>
           )}
+          <QuantityCheck item={item} typical={typical} />
           {!item.stock_item_id && !item.not_in_stock && !nameFocused && item.item_name.trim().length >= 3 && (
             <DidYouMean matches={matches} unit={item.unit} onPick={pickStock}
               onDifferent={() => onChange({ not_in_stock: true })} />
@@ -673,6 +699,9 @@ function PurchaseRequestFormBody({
   const setGroupOwner = useCallback((key: string, owner: string | null) => {
     setGroups(gs => gs.map(g => g.key === key ? { ...g, owner } : g))
   }, [])
+
+  // How much of each linked stock item is usually ordered — for the quantity check.
+  const { data: typicalQty } = useTypicalQty(lines.map(l => l.stock_item_id))
 
   // Two lines of one request that are the same item (same stock item, or
   // names that reduce to the same words) — offered as one line instead.
@@ -986,6 +1015,7 @@ function PurchaseRequestFormBody({
                   subCategories={subCategories}
                   recentItems={recentItems}
                   dupOf={dupOf[idx]}
+                  typical={line.stock_item_id ? typicalQty?.get(line.stock_item_id) : undefined}
                   canCombine={dupOf[idx] != null && line.status === 'pending' && lines[dupOf[idx]!].status === 'pending' && lines[dupOf[idx]!].unit === line.unit}
                   onChange={patch => updateLine(idx, patch)}
                   onRemove={() => removeLine(idx)}

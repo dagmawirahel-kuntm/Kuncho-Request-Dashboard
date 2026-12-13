@@ -60,7 +60,7 @@ export interface ReviewQueueRow {
   stock_item_id: string
   item_name: string
   item_unit: string | null
-  reason: 'untagged' | 'outlier' | 'unit'   // unit: bought in another unit, no conversion yet (528)
+  reason: 'untagged' | 'outlier' | 'unit' | 'jump'   // unit: bought in another unit, no conversion yet (528); jump: >50% off the price before (598)
   unit_price: number
   unit: string | null
   sourced_at: string
@@ -73,6 +73,9 @@ export interface ReviewQueueRow {
   bought_as: string | null
   bought_spec: string | null
   variant_count: number
+  /** 598: for a jump, the price before (per base unit) and the change. */
+  previous_price: number | null
+  jump_pct: number | null
 }
 
 export interface ItemNeedingVariants {
