@@ -115,6 +115,7 @@ export default function MyPriceCheckRequestsPage() {
                             <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">{formatCurrency(p.unit_price)}</span>
                             <span className="block text-[10px] text-slate-400">
                               {p.vendors?.vendor_name ?? 'no vendor'} · {formatDate(p.sourced_at)}
+                              {r.fulfilled_via === 'purchase' ? ' · from a purchase' : r.fulfilled_via === 'quote' ? ' · from a quote' : ''}
                             </span>
                           </div>
                         ) : <span className="text-slate-300">…</span>}

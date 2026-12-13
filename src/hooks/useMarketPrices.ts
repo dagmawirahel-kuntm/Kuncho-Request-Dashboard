@@ -48,7 +48,14 @@ export interface LatestPriceRow {
   latest_is_outlier: boolean
   variant_count: number
   untagged_prices_180d: number
+  // Migration 598
+  /** Where the volatility came from: set on the item or category, read from price history, or the default. */
+  volatility_source: VolatilitySource
+  /** The latest price is >50% off the one before and nobody has checked it yet. */
+  latest_is_jump: boolean
 }
+
+export type VolatilitySource = 'item' | 'category' | 'history' | 'category_history' | 'default'
 
 export type PriceSource = 'purchase' | 'po_entry' | 'verified_quote' | 'check_request_response'
 
@@ -286,6 +293,7 @@ export function useLogVerifiedPrice() {
     },
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['market-latest-prices'] })
+      qc.invalidateQueries({ queryKey: ['market-vendor-items'] })
       qc.invalidateQueries({ queryKey: ['market-free-text-prices'] })
       qc.invalidateQueries({ queryKey: ['market-search'] })
       if (vars.stock_item_id) {
@@ -294,6 +302,9 @@ export function useLogVerifiedPrice() {
         qc.invalidateQueries({ queryKey: ['market-vendor-history', vars.stock_item_id] })
       }
       qc.invalidateQueries({ queryKey: ['sub-category-latest-price'] })
+      // A new quote closes any open price check on the item (598).
+      qc.invalidateQueries({ queryKey: ['market-check-requests'] })
+      qc.invalidateQueries({ queryKey: ['market-check-requests-open-item-ids'] })
     },
   })
 }
@@ -388,6 +399,10 @@ export interface CheckRequestRow {
   cancelled_reason: string | null
   cancelled_at: string | null
   created_at: string
+  /** 598: who in procurement is answering it. */
+  assigned_to_staff_id: string | null
+  /** 598: answered by hand, or closed by a newer purchase or quote. */
+  fulfilled_via: 'answer' | 'purchase' | 'quote' | null
 }
 
 export function useCheckRequests(scope: 'all_open' | 'mine' | 'all') {
@@ -480,4 +495,236 @@ export const FRESHNESS_CLASS: Record<Freshness, string> = {
 
 export const FRESHNESS_LABEL: Record<Freshness, string> = {
   fresh: 'Fresh', aging: 'Aging', stale: 'Stale', outdated: 'Outdated',
+}
+
+// ── Migration 598 ────────────────────────────────────────────────────────────
+
+export interface VendorCompareRow {
+  stock_item_id: string
+  item_name: string
+  item_code: string | null
+  main_category: string | null
+  sub_category_name: string | null
+  variant_id: string | null
+  variant_label: string | null
+  unit: string | null
+  vendors: number
+  buys: number
+  spend_180d: number
+  /** What each buy cost over the cheapest other vendor's price within 45 days of it. */
+  overpaid_180d: number
+  buys_over: number
+  last_price: number
+  last_vendor_id: string | null
+  last_vendor_name: string | null
+  last_at: string
+  best_price: number
+  best_vendor_id: string | null
+  best_vendor_name: string | null
+  best_at: string
+  gap_pct: number | null
+}
+
+/** Items bought from two or more vendors in 6 months, side by side. */
+export function useVendorCompare() {
+  return useQuery({
+    queryKey: ['market-vendor-compare'],
+    staleTime: 300_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_vendor_price_compare').select('*').order('overpaid_180d', { ascending: false })
+      if (error) throw error
+      return (data ?? []).map(r => ({ ...r, spend_180d: Number(r.spend_180d), overpaid_180d: Number(r.overpaid_180d), last_price: Number(r.last_price), best_price: Number(r.best_price), gap_pct: r.gap_pct == null ? null : Number(r.gap_pct) })) as VendorCompareRow[]
+    },
+  })
+}
+
+export interface ItemSpendRow {
+  stock_item_id: string
+  spend_180d: number
+  qty_180d: number
+  lines_180d: number
+  spend_rank: number
+  share_pct: number
+  /** Among the items that make up 80% of spend, or bought 3+ times in 6 months. */
+  is_key: boolean
+}
+
+/** What was really spent per item in 6 months: bought quantity × price. */
+export function useItemSpend() {
+  return useQuery({
+    queryKey: ['market-item-spend'],
+    staleTime: 300_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_stock_item_spend').select('*')
+      if (error) throw error
+      return (data ?? []).map(r => ({ ...r, spend_180d: Number(r.spend_180d), qty_180d: Number(r.qty_180d), share_pct: Number(r.share_pct) })) as ItemSpendRow[]
+    },
+  })
+}
+
+export interface OrderLineCheckRow {
+  order_item_id: string
+  order_id: string
+  request_code: string | null
+  order_name: string | null
+  item_name: string | null
+  unit: string | null
+  requested_qty: number | null
+  bought_qty: number
+  unit_price: number
+  bought_amount: number
+  requested_amount: number | null
+  bundle_code: string | null
+  bought_at: string
+  /** more: asked for 5× or more than was bought; less: bought 5× or more; missing: no quantity asked. */
+  reason: 'more' | 'less' | 'missing'
+}
+
+/** Bought lines whose requested quantity is far from what was bought. */
+export function useOrderLineChecks(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ['market-order-line-checks'],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_order_line_checks').select('*').order('bought_at', { ascending: false })
+      if (error) throw error
+      return (data ?? []).map(r => ({ ...r, requested_qty: r.requested_qty == null ? null : Number(r.requested_qty), bought_qty: Number(r.bought_qty), unit_price: Number(r.unit_price), bought_amount: Number(r.bought_amount), requested_amount: r.requested_amount == null ? null : Number(r.requested_amount) })) as OrderLineCheckRow[]
+    },
+  })
+}
+
+/** Set an order line's requested quantity (or keep it, with null) and take it off the check list. */
+export function useCheckOrderLine() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (p: { order_item_id: string; quantity: number | null }) => {
+      const { error } = await supabase.rpc('check_order_line_quantity', { p_order_item_id: p.order_item_id, p_quantity: p.quantity })
+      if (error) throw error
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['market-order-line-checks'] }) },
+  })
+}
+
+export interface CategoryIndexRow {
+  /** main_category, 'not_categorised', or 'all'. */
+  category: string
+  month: string
+  /** What was paid against each item's usual price: 100 = usual. */
+  index_value: number
+  items: number
+}
+
+export function useCategoryIndex(months = 12) {
+  return useQuery({
+    queryKey: ['market-category-index', months],
+    staleTime: 600_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('market_category_index', { p_months: months })
+      if (error) throw error
+      return ((data ?? []) as CategoryIndexRow[]).map(r => ({ ...r, index_value: Number(r.index_value) }))
+    },
+  })
+}
+
+export interface TypicalQtyRow { stock_item_id: string; median_qty: number; max_qty: number; lines: number }
+
+/** What each item is usually requested in (needs three past lines). */
+export function useTypicalQty(stockItemIds: (string | null | undefined)[]) {
+  const ids = [...new Set(stockItemIds.filter(Boolean) as string[])].sort()
+  return useQuery({
+    enabled: ids.length > 0,
+    queryKey: ['stock-item-typical-qty', ids],
+    staleTime: 600_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('stock_item_typical_qty', { p_ids: ids })
+      if (error) throw error
+      return new Map(((data ?? []) as TypicalQtyRow[]).map(r => [r.stock_item_id, { ...r, median_qty: Number(r.median_qty), max_qty: Number(r.max_qty) }]))
+    },
+  })
+}
+
+export interface ItemVolatilityRow { stock_item_id: string; sub_category_id: string | null; cv: number; prices: number; volatility: Volatility }
+
+/** Volatility read from each item's price history (items with enough prices). */
+export function useHistoryVolatility() {
+  return useQuery({
+    queryKey: ['market-history-volatility'],
+    staleTime: 600_000,
+    queryFn: async () => {
+      const [items, subs] = await Promise.all([
+        supabase.from('v_item_price_volatility').select('*'),
+        supabase.from('v_sub_category_price_volatility').select('*'),
+      ])
+      if (items.error) throw items.error
+      if (subs.error) throw subs.error
+      return {
+        items: new Map(((items.data ?? []) as ItemVolatilityRow[]).map(r => [r.stock_item_id, { ...r, cv: Number(r.cv) }])),
+        subs: new Map(((subs.data ?? []) as { sub_category_id: string; cv: number; items: number; volatility: Volatility }[]).map(r => [r.sub_category_id, { ...r, cv: Number(r.cv) }])),
+      }
+    },
+  })
+}
+
+export const VOLATILITY_SOURCE_LABEL: Record<VolatilitySource, string> = {
+  item: 'set for this item',
+  category: 'set for its category',
+  history: 'from its price history',
+  category_history: "from its category's price history",
+  default: 'default — not enough prices yet',
+}
+
+export interface JumpRow {
+  price_id: string
+  stock_item_id: string
+  item_name: string
+  unit: string
+  unit_price: number
+  previous_price: number | null
+  jump_pct: number | null
+  vendor_name: string | null
+  sourced_at: string
+}
+
+/** The prices that are probably slips, gathered from the review queue. */
+export function usePriceJumps() {
+  return useQuery({
+    queryKey: ['price-review-queue', 'jump'],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_price_review_queue')
+        .select('price_id, stock_item_id, item_name, unit, unit_price, previous_price, jump_pct, vendor_name, sourced_at')
+        .eq('reason', 'jump').order('sourced_at', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as JumpRow[]
+    },
+  })
+}
+
+export interface VendorItemRow { stock_item_id: string; unit_price: number; unit: string | null; sourced_at: string; source: string; variant_id: string | null; times: number }
+
+/** Items a vendor has priced before (bought or quoted), newest price first per item — for logging a vendor's quotes in one go. */
+export function useVendorItems(vendorId: string | null) {
+  return useQuery({
+    enabled: !!vendorId,
+    queryKey: ['market-vendor-items', vendorId],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('market_prices')
+        .select('stock_item_id, unit_price, unit, sourced_at, source, variant_id')
+        .eq('source_vendor_id', vendorId!)
+        .not('stock_item_id', 'is', null)
+        .eq('excluded_from_trends', false)
+        .order('sourced_at', { ascending: false })
+        .limit(1000)
+      if (error) throw error
+      const m = new Map<string, VendorItemRow>()
+      for (const r of (data ?? []) as Omit<VendorItemRow, 'times'>[]) {
+        const had = m.get(r.stock_item_id)
+        if (had) had.times++
+        else m.set(r.stock_item_id, { ...r, unit_price: Number(r.unit_price), times: 1 })
+      }
+      return [...m.values()]
+    },
+  })
 }

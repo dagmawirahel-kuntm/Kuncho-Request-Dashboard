@@ -3,23 +3,26 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { useLatestPrices, useFreeTextPrices, sourceLabel, FRESHNESS_CLASS, FRESHNESS_LABEL, type LatestPriceRow, type FreeTextPriceRow, type Freshness, type Volatility } from '@/hooks/useMarketPrices'
-import { formatCurrency } from '@/lib/utils'
+import { useLatestPrices, useFreeTextPrices, useItemSpend, useFreshnessConfig, useOrderLineChecks, usePriceJumps, sourceLabel, FRESHNESS_CLASS, FRESHNESS_LABEL, VOLATILITY_SOURCE_LABEL, type LatestPriceRow, type FreeTextPriceRow, type Freshness, type Volatility, type VendorCompareRow } from '@/hooks/useMarketPrices'
+import { formatCurrency, formatCurrencyCompact } from '@/lib/utils'
 import { LogVerifiedPriceModal } from '@/components/shared/LogVerifiedPriceModal'
 import { RequestPriceCheckModal } from '@/components/shared/RequestPriceCheckModal'
 import { RecordTabs, Stat } from '@/components/record/Record'
 import { ChangeBadge, FreshnessPill, PriceRange } from '@/components/market/MarketBits'
 import { PriceDetailDrawer, type PriceTarget } from '@/components/market/PriceDetailDrawer'
 import { useAllFamilyPrices, type FamilyPriceRow } from '@/lib/stockFamilies'
-import { TrendingUp, TrendingDown, Search, Download, Copy, ArrowRight, Info, Boxes } from 'lucide-react'
+import { VendorCompareTab } from '@/components/market/VendorCompareTab'
+import { PriceIndexTab } from '@/components/market/PriceIndexTab'
+import { DataChecksTab } from '@/components/market/DataChecksTab'
+import { TrendingUp, TrendingDown, Search, Download, Copy, ArrowRight, Info, Boxes, Star, ClipboardPen } from 'lucide-react'
 
 const PROCUREMENT_ROLES = ['admin', 'executive', 'procurement_officer']
 /** Who can open stock pages (the stock route guard). */
 const STOCK_ROLES = ['admin', 'executive', 'stock_manager', 'procurement_officer']
 
-type Tab = 'stock' | 'free'
+type Tab = 'stock' | 'vendors' | 'index' | 'checks' | 'free'
 type Coverage = 'priced' | 'unpriced' | 'all'
-type Sort = 'days_desc' | 'recent' | 'name' | 'price_desc' | 'rise' | 'drop' | 'bought'
+type Sort = 'days_desc' | 'recent' | 'name' | 'price_desc' | 'rise' | 'drop' | 'bought' | 'spent'
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -36,6 +39,16 @@ export default function MarketTrendsPage() {
   const { data: freeRows = [], isLoading: freeLoading } = useFreeTextPrices()
   const { data: familyRows = [] } = useAllFamilyPrices()
   const familyOf = useMemo(() => new Map(familyRows.map(r => [r.stock_item_id, r])), [familyRows])
+  const { data: spendRows = [] } = useItemSpend()
+  const spendOf = useMemo(() => new Map(spendRows.map(r => [r.stock_item_id, r])), [spendRows])
+  const { data: lineChecks = [] } = useOrderLineChecks()
+  const { data: jumps = [] } = usePriceJumps()
+  const checksCount = lineChecks.length + jumps.length
+  const { data: freshCfg = [] } = useFreshnessConfig()
+  const volHelp = (v: Volatility) => {
+    const c = freshCfg.find(x => x.volatility === v)
+    return `${VOL_HELP[v]}${c ? ` Fresh for ${c.fresh_days_max} days, outdated after ${c.stale_days_max}.` : ''}`
+  }
 
   const [tab, setTab] = useState<Tab>('stock')
   const [q, setQ] = useState('')
@@ -44,6 +57,7 @@ export default function MarketTrendsPage() {
   const [freshFilter, setFreshFilter] = useState<Set<Freshness>>(new Set())
   const [volFilter, setVolFilter] = useState<Set<Volatility>>(new Set())
   const [openReqOnly, setOpenReqOnly] = useState(false)
+  const [keyOnly, setKeyOnly] = useState(false)
   const [sort, setSort] = useState<Sort>('recent')
   const [target, setTarget] = useState<PriceTarget | null>(null)
   const [logFor, setLogFor] = useState<null | { id: string; item_name: string; unit: string } | 'any'>(null)
@@ -72,7 +86,11 @@ export default function MarketTrendsPage() {
     for (const p of prices) { const k = norm(p.item_name); if (k) groups.set(k, (groups.get(k) ?? 0) + 1) }
     const dupItems = [...groups.values()].filter(n => n > 1).reduce((s, n) => s + n, 0)
     const movers = priced.filter(p => moveOf(p) != null)
+    const key = prices.filter(p => spendOf.get(p.stock_item_id)?.is_key)
     return {
+      keyTotal: key.length,
+      keyFresh: key.filter(p => p.display_price != null && p.freshness === 'fresh').length,
+      keyOld: key.filter(p => p.display_price != null && (p.freshness === 'stale' || p.freshness === 'outdated')).length,
       total: prices.length, priced: priced.length,
       fresh: count('fresh'), aging: count('aging') + count('stale'), outdated: count('outdated'),
       unpriced: prices.length - priced.length,
@@ -82,7 +100,7 @@ export default function MarketTrendsPage() {
       rises: movers.filter(p => moveOf(p)! > 0).sort((a, b) => moveOf(b)! - moveOf(a)!).slice(0, 5),
       drops: movers.filter(p => moveOf(p)! < 0).sort((a, b) => moveOf(a)! - moveOf(b)!).slice(0, 5),
     }
-  }, [prices, now])
+  }, [prices, now, spendOf])
 
   const filtered = useMemo(() => {
     const ql = q.trim().toLowerCase()
@@ -93,6 +111,7 @@ export default function MarketTrendsPage() {
       if (freshFilter.size > 0 && !(p.display_price != null && freshFilter.has(p.freshness))) return false
       if (volFilter.size > 0 && !volFilter.has(p.volatility)) return false
       if (openReqOnly && !openItemIds.has(p.stock_item_id)) return false
+      if (keyOnly && !spendOf.get(p.stock_item_id)?.is_key) return false
       if (ql && !`${familyOf.get(p.stock_item_id)?.family_name ?? ''} ${p.item_name} ${p.amharic_name ?? ''} ${p.item_code} ${p.sub_category_name ?? ''} ${p.display_vendor_name ?? ''}`.toLowerCase().includes(ql)) return false
       return true
     })
@@ -105,11 +124,12 @@ export default function MarketTrendsPage() {
         case 'rise': return (moveOf(b) ?? -Infinity) - (moveOf(a) ?? -Infinity)
         case 'drop': return (moveOf(a) ?? Infinity) - (moveOf(b) ?? Infinity)
         case 'bought': return b.buys_180d - a.buys_180d
+        case 'spent': return (spendOf.get(b.stock_item_id)?.spend_180d ?? 0) - (spendOf.get(a.stock_item_id)?.spend_180d ?? 0)
         default: return (b.days_since_display_price ?? -1) - (a.days_since_display_price ?? -1)
       }
     })
     return arr
-  }, [prices, coverage, category, freshFilter, volFilter, openReqOnly, q, sort, openItemIds, familyOf])
+  }, [prices, coverage, category, freshFilter, volFilter, openReqOnly, keyOnly, q, sort, openItemIds, familyOf, spendOf])
 
   const freeFiltered = useMemo(() => {
     const ql = q.trim().toLowerCase()
@@ -119,11 +139,12 @@ export default function MarketTrendsPage() {
   }, [freeRows, q, freshFilter])
 
   function exportCsv() {
-    const rows: string[][] = tab === 'stock'
-      ? [['Item', 'Code', 'Category', 'Unit', 'Latest price', 'Date', 'Days old', 'Freshness', 'Source', 'Vendor', 'Previous price', 'Change %', 'Low 6mo', 'High 6mo', 'Times bought 6mo'],
+    const rows: string[][] = tab !== 'free'
+      ? [['Item', 'Code', 'Category', 'Unit', 'Latest price', 'Date', 'Days old', 'Freshness', 'Source', 'Vendor', 'Previous price', 'Change %', 'Low 6mo', 'High 6mo', 'Times bought 6mo', 'Spent 6mo', 'Key item', 'Volatility', 'Volatility from'],
         ...filtered.map(p => [p.item_name, p.item_code, p.main_category ?? '', p.unit, String(p.display_price ?? ''), p.display_price_sourced_at?.slice(0, 10) ?? '',
           String(p.days_since_display_price ?? ''), p.display_price != null ? p.freshness : 'no price', sourceLabel(p.display_price_source), p.display_vendor_name ?? '',
-          String(p.previous_price ?? ''), String(p.change_vs_previous_pct ?? ''), String(p.min_180d ?? ''), String(p.max_180d ?? ''), String(p.buys_180d)])]
+          String(p.previous_price ?? ''), String(p.change_vs_previous_pct ?? ''), String(p.min_180d ?? ''), String(p.max_180d ?? ''), String(p.buys_180d),
+          String(spendOf.get(p.stock_item_id)?.spend_180d ?? ''), spendOf.get(p.stock_item_id)?.is_key ? 'yes' : '', p.volatility, VOLATILITY_SOURCE_LABEL[p.volatility_source] ?? ''])]
       : [['Name', 'Kind', 'Unit', 'Latest price', 'Date', 'Days old', 'Vendor', 'Low', 'High', 'Times bought'],
         ...freeFiltered.map(r => [r.name, r.is_sub_category_survey ? 'Category survey' : 'Not in stock list', r.unit, String(r.latest_price), r.sourced_at.slice(0, 10),
           String(r.days_old), r.vendor_name ?? '', String(r.min_price), String(r.max_price), String(r.buys)])]
@@ -138,6 +159,7 @@ export default function MarketTrendsPage() {
     kind: 'stock', stockItemId: p.stock_item_id, name: p.item_name, unit: p.unit,
     sub: [p.item_code, p.sub_category_name].filter(Boolean).join(' · '),
     freshness: p.display_price != null ? p.freshness : undefined, volatility: p.volatility,
+    volatilityFrom: VOLATILITY_SOURCE_LABEL[p.volatility_source] ?? null,
   })
   const openFree = (r: FreeTextPriceRow) => setTarget({
     kind: 'free', anchorKey: r.anchor_key, name: r.name, unit: r.unit,
@@ -147,6 +169,11 @@ export default function MarketTrendsPage() {
     const p = prices.find(x => x.stock_item_id === r.stock_item_id)
     if (p) openStock(p)
     else setTarget({ kind: 'stock', stockItemId: r.stock_item_id, name: r.item_name, unit: r.unit, sub: r.item_code })
+  }
+  const openCompare = (r: VendorCompareRow) => {
+    const p = prices.find(x => x.stock_item_id === r.stock_item_id)
+    if (p) openStock(p)
+    else setTarget({ kind: 'stock', stockItemId: r.stock_item_id, name: r.item_name, unit: r.unit ?? '', sub: r.item_code ?? '' })
   }
   const selectedStock = target?.kind === 'stock' ? prices.find(p => p.stock_item_id === target.stockItemId) : undefined
 
@@ -169,29 +196,54 @@ export default function MarketTrendsPage() {
             </Link>
           )}
           {isProcurement && (
-            <button onClick={() => setLogFor('any')} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand/90">Log a price</button>
+            <Link to="/procurement/quick-quotes" className="inline-flex items-center gap-1 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand/90">
+              <ClipboardPen className="h-3.5 w-3.5" /> Log quotes
+            </Link>
+          )}
+          {isProcurement && (
+            <button onClick={() => setLogFor('any')} className="rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Log one price</button>
           )}
           <button onClick={() => setReqFor('any')} className="rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Ask for a price check</button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set()) }}>
-          <Stat label="Stock items priced" value={`${stats.priced} of ${stats.total}`} sub={`${Math.round((stats.priced / Math.max(stats.total, 1)) * 100)}% have a price`} />
-        </StatButton>
-        <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['fresh'])) }}>
-          <Stat label="Fresh" value={stats.fresh} tone="green" sub="safe to quote from" />
-        </StatButton>
-        <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['aging', 'stale', 'outdated'])) }}>
-          <Stat label="Getting old" value={stats.aging + stats.outdated} tone={stats.aging + stats.outdated ? 'amber' : undefined}
-            sub={stats.outdated ? `${stats.outdated} outdated · check first` : 'check before quoting'} />
-        </StatButton>
-        <StatButton onClick={() => { setTab('stock'); setCoverage('unpriced'); setFreshFilter(new Set()) }}>
-          <Stat label="No price yet" value={stats.unpriced} tone={stats.unpriced ? 'red' : undefined} sub="never bought or quoted" />
-        </StatButton>
-        <StatButton onClick={() => { setTab('free'); setFreshFilter(new Set()) }}>
-          <Stat label="Not in the stock list" value={freeRows.length} sub="bought under a typed name" />
-        </StatButton>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {isLoading ? (
+          <>
+            <StatPlaceholder label="Key items fresh" />
+            <StatPlaceholder label="Stock items priced" />
+            <StatPlaceholder label="Fresh" />
+            <StatPlaceholder label="Getting old" />
+            <StatPlaceholder label="No price yet" />
+          </>
+        ) : (
+          <>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('all'); setKeyOnly(true); setFreshFilter(new Set()); setSort('spent') }}>
+              <Stat label="Key items fresh" value={stats.keyTotal ? `${stats.keyFresh} of ${stats.keyTotal}` : '—'}
+                tone={stats.keyTotal && stats.keyOld > stats.keyTotal / 3 ? 'amber' : stats.keyTotal ? 'green' : undefined}
+                title="Key items: the ones that make up 80% of what we spent in 6 months, or that we bought 3 or more times"
+                sub={stats.keyTotal ? `${stats.keyOld} stale or outdated` : 'no purchases in 6 months'} />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setKeyOnly(false); setFreshFilter(new Set()) }}>
+              <Stat label="Stock items priced" value={`${stats.priced} of ${stats.total}`} sub={`${Math.round((stats.priced / Math.max(stats.total, 1)) * 100)}% have a price`} />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['fresh'])) }}>
+              <Stat label="Fresh" value={stats.fresh} tone="green" sub="safe to quote from" />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('priced'); setFreshFilter(new Set(['aging', 'stale', 'outdated'])) }}>
+              <Stat label="Getting old" value={stats.aging + stats.outdated} tone={stats.aging + stats.outdated ? 'amber' : undefined}
+                sub={stats.outdated ? `${stats.outdated} outdated · check first` : 'check before quoting'} />
+            </StatButton>
+            <StatButton onClick={() => { setTab('stock'); setCoverage('unpriced'); setFreshFilter(new Set()) }}>
+              <Stat label="No price yet" value={stats.unpriced} tone={stats.unpriced ? 'red' : undefined} sub="never bought or quoted" />
+            </StatButton>
+          </>
+        )}
+        {freeLoading ? <StatPlaceholder label="Not in the stock list" /> : (
+          <StatButton onClick={() => { setTab('free'); setFreshFilter(new Set()) }}>
+            <Stat label="Not in the stock list" value={freeRows.length} sub="bought under a typed name" />
+          </StatButton>
+        )}
       </div>
 
       {stats.dupItems > 0 && (
@@ -208,7 +260,12 @@ export default function MarketTrendsPage() {
         </div>
       )}
 
-      {(stats.rises.length > 0 || stats.drops.length > 0) ? (
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" role="status" aria-label="Loading price changes">
+          <MoversPlaceholder title="Went up" icon={<TrendingUp className="h-4 w-4 text-red-500" />} />
+          <MoversPlaceholder title="Came down" icon={<TrendingDown className="h-4 w-4 text-emerald-500" />} />
+        </div>
+      ) : (stats.rises.length > 0 || stats.drops.length > 0) ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           <MoversCard title="Went up" icon={<TrendingUp className="h-4 w-4 text-red-500" />} rows={stats.rises} onOpen={openStock} />
           <MoversCard title="Came down" icon={<TrendingDown className="h-4 w-4 text-emerald-500" />} rows={stats.drops} onOpen={openStock} />
@@ -222,11 +279,15 @@ export default function MarketTrendsPage() {
       <div className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
         <div className="border-b px-4 dark:border-slate-700">
           <RecordTabs<Tab> active={tab} onChange={setTab} tabs={[
-            { id: 'stock', label: 'Stock items', count: filtered.length },
-            { id: 'free', label: 'Not in the stock list', count: freeFiltered.length },
+            { id: 'stock', label: 'Stock items', count: isLoading ? undefined : filtered.length },
+            { id: 'vendors', label: 'Vendors' },
+            { id: 'index', label: 'Price index' },
+            { id: 'checks', label: 'To check', count: checksCount },
+            { id: 'free', label: 'Not in the stock list', count: freeLoading ? undefined : freeFiltered.length },
           ]} />
         </div>
 
+        {(tab === 'stock' || tab === 'free' || tab === 'vendors') && (
         <div className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[12rem] max-w-md flex-1">
@@ -253,6 +314,7 @@ export default function MarketTrendsPage() {
                   className="rounded-md border px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
                   <option value="recent">Newest price first</option>
                   <option value="days_desc">Oldest price first</option>
+                  <option value="spent">Most spent</option>
                   <option value="bought">Bought most often</option>
                   <option value="rise">Biggest rise</option>
                   <option value="drop">Biggest drop</option>
@@ -261,29 +323,34 @@ export default function MarketTrendsPage() {
                 </select>
               </>
             )}
-            <button onClick={exportCsv} className="ml-auto flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+            {tab !== 'vendors' && <button onClick={exportCsv} className="ml-auto flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
               <Download className="h-3.5 w-3.5" /> Export
-            </button>
+            </button>}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          {tab !== 'vendors' && <div className="flex flex-wrap gap-1.5">
             {(['fresh', 'aging', 'stale', 'outdated'] as Freshness[]).map(f => (
               <Chip key={f} label={FRESHNESS_LABEL[f]} active={freshFilter.has(f)} onClick={() => setFreshFilter(toggleSet(freshFilter, f))} tone={f} />
             ))}
             {tab === 'stock' && (
               <>
                 <span className="mx-1 h-6 w-px bg-slate-200 dark:bg-slate-700" />
+                <Chip label={`Key items${stats.keyTotal ? ` (${stats.keyTotal})` : ''}`} active={keyOnly} onClick={() => setKeyOnly(v => !v)}
+                  title="The items that make up 80% of what we spent in 6 months, or that we bought 3 or more times" />
+                <span className="mx-1 h-6 w-px bg-slate-200 dark:bg-slate-700" />
                 {(['volatile', 'moderate', 'stable'] as Volatility[]).map(v => (
-                  <Chip key={v} label={v} active={volFilter.has(v)} onClick={() => setVolFilter(toggleSet(volFilter, v))} />
+                  <Chip key={v} label={v} active={volFilter.has(v)} onClick={() => setVolFilter(toggleSet(volFilter, v))}
+                    title={volHelp(v)} />
                 ))}
                 <span className="mx-1 h-6 w-px bg-slate-200 dark:bg-slate-700" />
                 <Chip label={`Check requested${openItemIds.size ? ` (${openItemIds.size})` : ''}`} active={openReqOnly} onClick={() => setOpenReqOnly(v => !v)} />
               </>
             )}
-          </div>
+          </div>}
         </div>
+        )}
 
         {tab === 'stock' ? (
-          isLoading ? <p className="py-12 text-center text-sm text-slate-400">Loading…</p>
+          isLoading ? <TablePlaceholder cols={7} />
             : filtered.length === 0 ? <p className="py-12 text-center text-sm text-slate-400">No items match.</p>
             : (
               <div className="overflow-x-auto border-t dark:border-slate-700">
@@ -294,7 +361,7 @@ export default function MarketTrendsPage() {
                       <th className="px-2 py-2 text-right font-medium">Latest price</th>
                       <th className="px-2 py-2 text-left font-medium">Change</th>
                       <th className="px-2 py-2 text-left font-medium">6-month range</th>
-                      <th className="px-2 py-2 text-right font-medium" title="Purchase orders in the last 6 months">Bought</th>
+                      <th className="px-2 py-2 text-right font-medium" title="Purchase orders in the last 6 months, and what they cost">Bought · spent</th>
                       <th className="px-2 py-2 text-left font-medium">From</th>
                       <th className="px-2 py-2 text-left font-medium">Age</th>
                     </tr>
@@ -304,6 +371,7 @@ export default function MarketTrendsPage() {
                       <tr key={p.stock_item_id} onClick={() => openStock(p)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/40">
                         <td className="px-4 py-2">
                           <div className="max-w-[280px] truncate font-medium text-slate-700 dark:text-slate-200">
+                            {spendOf.get(p.stock_item_id)?.is_key && <Star className="mr-1 inline h-3 w-3 fill-amber-400 align-[-1px] text-amber-400" aria-label="Key item" />}
                             {p.item_name}
                             {openItemIds.has(p.stock_item_id) && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" title="Price check requested" />}
                           </div>
@@ -336,12 +404,15 @@ export default function MarketTrendsPage() {
                           ) : <span className="text-xs text-slate-300 dark:text-slate-600">no price</span>}
                         </td>
                         <td className="px-2 py-2">
-                          {p.latest_is_outlier
-                            ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600 dark:bg-red-900/20 dark:text-red-400" title="Far from this item's usual price — check it in Item Variants before trusting it">check price</span>
+                          {p.latest_is_outlier || p.latest_is_jump
+                            ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600 dark:bg-red-900/20 dark:text-red-400" title={p.latest_is_jump ? `More than 50% off the price before (${formatCurrency(p.previous_price)}) — check it under To check before trusting it` : "Far from this item's usual price — check it in Item Variants before trusting it"}>check price</span>
                             : <ChangeBadge pct={moveOf(p)} title={p.previous_price != null ? `Previous ${formatCurrency(p.previous_price)}${p.latest_variant_label ? ` (${p.latest_variant_label})` : ''}` : undefined} />}
                         </td>
                         <td className="px-2 py-2"><PriceRange min={p.min_180d} max={p.max_180d} latest={p.display_price} /></td>
-                        <td className="px-2 py-2 text-right text-xs tabular-nums text-slate-600 dark:text-slate-300">{p.buys_180d || '—'}</td>
+                        <td className="px-2 py-2 text-right text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                          {p.buys_180d || '—'}
+                          {spendOf.get(p.stock_item_id) && <span className="block text-[10px] text-slate-400">{formatCurrencyCompact(spendOf.get(p.stock_item_id)!.spend_180d)}</span>}
+                        </td>
                         <td className="px-2 py-2">
                           <div className="max-w-[180px] truncate text-xs text-slate-600 dark:text-slate-300">{p.display_vendor_name ?? '—'}</div>
                           <div className="text-[10px] text-slate-400">{p.display_price != null ? sourceLabel(p.display_price_source) : ''}</div>
@@ -353,8 +424,14 @@ export default function MarketTrendsPage() {
                 </table>
               </div>
             )
+        ) : tab === 'vendors' ? (
+          <VendorCompareTab q={q} onOpen={openCompare} />
+        ) : tab === 'index' ? (
+          <PriceIndexTab />
+        ) : tab === 'checks' ? (
+          <DataChecksTab canEdit={isProcurement} />
         ) : (
-          freeLoading ? <p className="py-12 text-center text-sm text-slate-400">Loading…</p>
+          freeLoading ? <TablePlaceholder cols={7} />
             : freeFiltered.length === 0 ? <p className="py-12 text-center text-sm text-slate-400">Nothing here.</p>
             : (
               <>
@@ -436,12 +513,63 @@ export default function MarketTrendsPage() {
 
 /** Change since the previous price; the 90-day change when that's all there is. */
 function moveOf(p: LatestPriceRow): number | null {
+  if (p.latest_is_jump) return null
   const v = p.change_vs_previous_pct ?? p.price_trend_90d_pct
   return v == null ? null : Number(v)
 }
 
 function StatButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return <button onClick={onClick} className="rounded-xl text-left transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand">{children}</button>
+}
+
+/** A number card's shape while the prices load, instead of a 0 that jumps. */
+function StatPlaceholder({ label }: { label: string }) {
+  return (
+    <div className="min-w-0 rounded-xl border bg-white px-3 py-2.5 shadow-sm dark:border-slate-700 dark:bg-slate-800" role="status" aria-label={`${label}: loading`}>
+      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+      <div className="shimmer mt-1.5 h-5 w-16 rounded" />
+      <div className="shimmer mt-1.5 h-2.5 w-24 rounded" />
+    </div>
+  )
+}
+
+function MoversPlaceholder({ title, icon }: { title: string; icon: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{icon}{title}</h3>
+      <ul className="divide-y dark:divide-slate-700">
+        {[0, 1, 2, 3, 4].map(i => (
+          <li key={i} className="flex items-center justify-between gap-3 py-2">
+            <div className="shimmer h-3 rounded" style={{ width: `${55 - (i % 3) * 10}%` }} />
+            <div className="shimmer h-3 w-28 shrink-0 rounded" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The table's rows in grey while it loads. */
+function TablePlaceholder({ cols, rows = 8 }: { cols: number; rows?: number }) {
+  return (
+    <div className="overflow-hidden border-t dark:border-slate-700" role="status" aria-label="Loading prices">
+      <div className="divide-y dark:divide-slate-700">
+        {Array.from({ length: rows }, (_, r) => (
+          <div key={r} className="flex items-center gap-4 px-4 py-3">
+            <div className="min-w-0 flex-[2] space-y-1.5">
+              <div className="shimmer h-3 rounded" style={{ width: `${75 - (r % 3) * 15}%` }} />
+              <div className="shimmer h-2.5 w-1/3 rounded" />
+            </div>
+            {Array.from({ length: cols - 1 }, (_, c) => (
+              <div key={c} className={`flex-1 ${c > 2 ? 'hidden sm:block' : ''}`}>
+                <div className="shimmer h-3 rounded" style={{ width: `${60 - ((r + c) % 3) * 12}%` }} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function MoversCard({ title, icon, rows, onOpen }: { title: string; icon: React.ReactNode; rows: LatestPriceRow[]; onOpen: (r: LatestPriceRow) => void }) {
@@ -467,10 +595,16 @@ function MoversCard({ title, icon, rows, onOpen }: { title: string; icon: React.
   )
 }
 
-function Chip({ label, active, onClick, tone }: { label: string; active: boolean; onClick: () => void; tone?: Freshness }) {
+const VOL_HELP: Record<Volatility, string> = {
+  volatile: 'Price moves a lot (read from price history unless procurement set it).',
+  moderate: 'Price moves a little. Also the default for items without enough prices.',
+  stable: 'Price barely moves.',
+}
+
+function Chip({ label, active, onClick, tone, title }: { label: string; active: boolean; onClick: () => void; tone?: Freshness; title?: string }) {
   const activeCls = tone ? FRESHNESS_CLASS[tone] : 'bg-brand text-white border-brand'
   return (
-    <button onClick={onClick} aria-pressed={active} className={`rounded-full border px-2.5 py-1 text-xs capitalize transition-colors ${
+    <button onClick={onClick} aria-pressed={active} title={title} className={`rounded-full border px-2.5 py-1 text-xs capitalize transition-colors ${
       active ? activeCls : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-300'
     }`}>{label}</button>
   )

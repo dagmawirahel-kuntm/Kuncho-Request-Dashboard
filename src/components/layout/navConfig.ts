@@ -183,6 +183,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Buying', label: 'Purchase Orders', to: '/sourcing', icon: ClipboardList, roles: ['admin', 'executive', 'finance', 'procurement_officer', 'operations_manager'] },
       { subgroup: 'Buying', label: 'Price Check Queue', to: '/procurement/price-check-requests', icon: Clock, roles: ['admin', 'executive', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Market Trends', to: '/procurement/market-trends', icon: TrendingUp, roles: ['admin', 'executive', 'finance', 'procurement_officer'] },
+      { subgroup: 'Buying', label: 'Log Quotes', to: '/procurement/quick-quotes', icon: ClipboardList, roles: ['admin', 'executive', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Volatility Settings', to: '/procurement/volatility', icon: Settings, roles: ['admin', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Item Variants', to: '/procurement/item-variants', icon: Layers, roles: ['admin', 'executive', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Item Brands', to: '/procurement/item-brands', icon: Layers, roles: ['admin', 'executive', 'procurement_officer'] },

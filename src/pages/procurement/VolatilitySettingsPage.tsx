@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
-import { useFreshnessConfig, type Volatility } from '@/hooks/useMarketPrices'
+import { useFreshnessConfig, useHistoryVolatility, type Volatility } from '@/hooks/useMarketPrices'
 import { Settings, Search } from 'lucide-react'
 
 // Procurement + admin edit sub_category volatility (the default) and can
@@ -15,6 +15,8 @@ export default function VolatilitySettingsPage() {
   const qc = useQueryClient()
   const [tab, setTab] = useState<'sub_categories' | 'stock_items' | 'thresholds'>('sub_categories')
   const [q, setQ] = useState('')
+  const [historyOnly, setHistoryOnly] = useState(false)
+  const { data: history } = useHistoryVolatility()
 
   const { data: subs = [] } = useQuery({
     queryKey: ['sub-categories-volatility'],
@@ -67,13 +69,14 @@ export default function VolatilitySettingsPage() {
   const ql = q.trim().toLowerCase()
   const filteredSubs = useMemo(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    () => (subs as any[]).filter(s => !ql || s.item_name.toLowerCase().includes(ql)),
-    [subs, ql]
+    () => (subs as any[]).filter(s => (!ql || s.item_name.toLowerCase().includes(ql)) && (!historyOnly || history?.subs.has(s.id))),
+    [subs, ql, historyOnly, history]
   )
   const filteredItems = useMemo(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    () => items.filter((it: any) => !ql || it.item_name.toLowerCase().includes(ql) || (it.item_code ?? '').toLowerCase().includes(ql)),
-    [items, ql]
+    () => items.filter((it: any) => (!ql || it.item_name.toLowerCase().includes(ql) || (it.item_code ?? '').toLowerCase().includes(ql))
+      && (!historyOnly || history?.items.has(it.id))),
+    [items, ql, historyOnly, history]
   )
 
   return (
@@ -102,13 +105,26 @@ export default function VolatilitySettingsPage() {
             className="w-full pl-8 pr-3 py-1.5 text-sm rounded-md border dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 focus:ring-2 focus:ring-brand outline-none" />
         </div>
       )}
+      {tab !== 'thresholds' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" className="accent-brand" checked={historyOnly} onChange={e => setHistoryOnly(e.target.checked)} />
+            Only {tab === 'sub_categories' ? 'categories' : 'items'} with enough prices to read
+          </label>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            “From prices” is how much the price moved over the last year (3+ prices across 2+ weeks): over 20% is volatile, under 5% stable.
+            When nothing is set, this reading is used before the moderate default.
+          </p>
+        </div>
+      )}
 
       {tab === 'sub_categories' && (
-        <div className="rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 overflow-x-auto">
+          <table className="w-full text-sm min-w-[560px]">
             <thead className="bg-slate-50 dark:bg-slate-900/40 border-b dark:border-slate-700">
               <tr>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Category</th>
+                <th className="text-left px-2 py-2 font-medium text-slate-500">From prices</th>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Volatility</th>
               </tr>
             </thead>
@@ -117,8 +133,10 @@ export default function VolatilitySettingsPage() {
               {filteredSubs.map((s: any) => (
                 <tr key={s.id}>
                   <td className="px-4 py-2 text-slate-700 dark:text-slate-200">{s.item_name}</td>
+                  <td className="px-2 py-2"><HistoryCell h={history?.subs.get(s.id)} note={h => `${h.items} items`} /></td>
                   <td className="px-4 py-2">
-                    <VolSelect value={s.volatility} onChange={v => setSubVol(s.id, v)} placeholder="moderate (default)" />
+                    <VolSelect value={s.volatility} onChange={v => setSubVol(s.id, v)}
+                      placeholder={history?.subs.get(s.id) ? `not set → ${history.subs.get(s.id)!.volatility} (from prices)` : 'moderate (default)'} />
                   </td>
                 </tr>
               ))}
@@ -128,12 +146,13 @@ export default function VolatilitySettingsPage() {
       )}
 
       {tab === 'stock_items' && (
-        <div className="rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 overflow-x-auto">
+          <table className="w-full text-sm min-w-[560px]">
             <thead className="bg-slate-50 dark:bg-slate-900/40 border-b dark:border-slate-700">
               <tr>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Item</th>
                 <th className="text-left px-2 py-2 font-medium text-slate-500">Category</th>
+                <th className="text-left px-2 py-2 font-medium text-slate-500">From prices</th>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Override</th>
               </tr>
             </thead>
@@ -148,8 +167,9 @@ export default function VolatilitySettingsPage() {
                     {it.sub_categories?.item_name ?? '—'}
                     {it.sub_categories?.volatility && <span className="ml-1 text-[10px] text-slate-400">({it.sub_categories.volatility})</span>}
                   </td>
+                  <td className="px-2 py-2"><HistoryCell h={history?.items.get(it.id)} note={h => `${h.prices} prices`} /></td>
                   <td className="px-4 py-2">
-                    <VolSelect value={it.volatility} onChange={v => setItemVol(it.id, v)} placeholder="inherit from category" />
+                    <VolSelect value={it.volatility} onChange={v => setItemVol(it.id, v)} placeholder={inheritLabel(it, history)} />
                   </td>
                 </tr>
               ))}
@@ -186,6 +206,35 @@ export default function VolatilitySettingsPage() {
         </div>
       )}
     </div>
+  )
+}
+
+type History = ReturnType<typeof useHistoryVolatility>['data']
+
+/** What an item with no override ends up as — the same order the database uses. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function inheritLabel(it: any, history: History): string {
+  if (it.sub_categories?.volatility) return `inherit → ${it.sub_categories.volatility} (category)`
+  const own = history?.items.get(it.id)
+  if (own) return `inherit → ${own.volatility} (its prices)`
+  const sub = it.sub_category_id ? history?.subs.get(it.sub_category_id) : undefined
+  if (sub) return `inherit → ${sub.volatility} (category prices)`
+  return 'inherit → moderate (default)'
+}
+
+const VOL_TONE: Record<Volatility, string> = {
+  volatile: 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-900/30',
+  moderate: 'text-slate-700 bg-slate-100 dark:text-slate-200 dark:bg-slate-700',
+  stable: 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-900/30',
+}
+
+function HistoryCell<T extends { cv: number; volatility: Volatility }>({ h, note }: { h?: T; note: (h: T) => string }) {
+  if (!h) return <span className="text-[11px] text-slate-400">not enough prices</span>
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={`Prices move about ${Math.round(h.cv * 100)}% around their average`}>
+      <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${VOL_TONE[h.volatility]}`}>{h.volatility}</span>
+      <span className="text-[10px] text-slate-400 tabular-nums">±{Math.round(h.cv * 100)}% · {note(h)}</span>
+    </span>
   )
 }
 

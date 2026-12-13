@@ -10,7 +10,7 @@ import { useFamilyPrices, useItemFamilyId, type FamilyPriceRow } from '@/lib/sto
 import { MovePriceDialog } from '@/components/stock/VariantDialogs'
 
 export type PriceTarget =
-  | { kind: 'stock'; stockItemId: string; name: string; unit: string; sub?: string | null; freshness?: Freshness; volatility?: string | null }
+  | { kind: 'stock'; stockItemId: string; name: string; unit: string; sub?: string | null; freshness?: Freshness; volatility?: string | null; volatilityFrom?: string | null }
   | { kind: 'free'; anchorKey: string; name: string; unit: string; sub?: string | null; freshness?: Freshness }
 
 const DAY = 86_400_000
@@ -61,7 +61,7 @@ export function PriceDetailDrawer({ target, onClose, actions, canOpenStock = fal
             <h3 className="truncate text-base font-bold text-slate-800 dark:text-slate-100">{target.name}</h3>
             <p className="mt-0.5 text-xs text-slate-500">
               per {target.unit}{target.sub ? ` · ${target.sub}` : ''}
-              {target.kind === 'stock' && target.volatility ? ` · ${target.volatility} prices` : ''}
+              {target.kind === 'stock' && target.volatility ? ` · ${target.volatility} prices${target.volatilityFrom ? ` (${target.volatilityFrom})` : ''}` : ''}
               {target.kind === 'free' ? ' · not in the stock list' : ''}
             </p>
           </div>

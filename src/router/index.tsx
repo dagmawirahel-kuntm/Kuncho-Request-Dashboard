@@ -71,6 +71,7 @@ const MarketTrendsPage = lazyPage(() => import('@/pages/procurement/MarketTrends
 const PriceCheckRequestsPage = lazyPage(() => import('@/pages/procurement/PriceCheckRequestsPage'))
 const MyPriceCheckRequestsPage = lazyPage(() => import('@/pages/procurement/MyPriceCheckRequestsPage'))
 const VolatilitySettingsPage = lazyPage(() => import('@/pages/procurement/VolatilitySettingsPage'))
+const QuickQuotesPage = lazyPage(() => import('@/pages/procurement/QuickQuotesPage'))
 const ItemBrandsPage = lazyPage(() => import('@/pages/procurement/ItemBrandsPage'))
 const PayrollPage = lazyPage(() => import('@/pages/payroll/PayrollPage'))
 const PayrollFormPage = lazyPage(() => import('@/pages/payroll/PayrollFormPage'))
@@ -417,6 +418,7 @@ export const router = createBrowserRouter([
               { path: 'procurement/market-trends', element: <MarketTrendsPage /> },
               { path: 'procurement/price-check-requests', element: <PriceCheckRequestsPage /> },
               { path: 'procurement/volatility', element: <VolatilitySettingsPage /> },
+              { path: 'procurement/quick-quotes', element: <QuickQuotesPage /> },
               { path: 'procurement/item-brands', element: <ItemBrandsPage /> },
               { path: 'procurement/item-variants', element: <ItemVariantsPage /> },
             ],
