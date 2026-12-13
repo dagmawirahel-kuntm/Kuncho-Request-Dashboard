@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useFreshnessConfig, useHistoryVolatility, type Volatility } from '@/hooks/useMarketPrices'
 import { Settings, Search } from 'lucide-react'
+import type { SupplyOrigin } from '@/hooks/useMarketLab'
 
 // Procurement + admin edit sub_category volatility (the default) and can
 // override individual stock_items. Admin also gets the freshness-days config.
@@ -21,7 +22,7 @@ export default function VolatilitySettingsPage() {
   const { data: subs = [] } = useQuery({
     queryKey: ['sub-categories-volatility'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('sub_categories').select('id, item_name, volatility, parent_category_id').order('item_name')
+      const { data, error } = await supabase.from('sub_categories').select('id, item_name, volatility, supply_origin, parent_category_id').order('item_name')
       if (error) throw error
       return data ?? []
     },
@@ -32,7 +33,7 @@ export default function VolatilitySettingsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('stock_items')
-        .select('id, item_name, item_code, unit, volatility, sub_category_id, sub_categories(item_name, volatility)')
+        .select('id, item_name, item_code, unit, volatility, supply_origin, sub_category_id, sub_categories(item_name, volatility, supply_origin)')
         .eq('active', true)
         .order('item_name')
       if (error) throw error
@@ -55,6 +56,13 @@ export default function VolatilitySettingsPage() {
     if (error) { toast(error.message, 'error'); return }
     qc.invalidateQueries({ queryKey: ['stock-items-volatility'] })
     qc.invalidateQueries({ queryKey: ['market-latest-prices'] })
+    toast('Updated', 'success')
+  }
+  async function setOrigin(table: 'sub_categories' | 'stock_items', id: string, origin: SupplyOrigin | null) {
+    const { error } = await supabase.from(table).update({ supply_origin: origin }).eq('id', id)
+    if (error) { toast(error.message, 'error'); return }
+    qc.invalidateQueries({ queryKey: [table === 'sub_categories' ? 'sub-categories-volatility' : 'stock-items-volatility'] })
+    qc.invalidateQueries({ queryKey: ['market-origin-index'] })
     toast('Updated', 'success')
   }
   async function setConfig(vol: Volatility, key: 'fresh_days_max' | 'aging_days_max' | 'stale_days_max', value: number) {
@@ -86,7 +94,7 @@ export default function VolatilitySettingsPage() {
           <Settings className="h-6 w-6 text-brand" /> Market Price Settings
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Volatility drives how quickly a price ages out. Category defaults, per-item overrides, and (admin only) the day thresholds that turn a fresh price into an outdated one.
+          Volatility drives how quickly a price ages out. Category defaults, per-item overrides, and (admin only) the day thresholds that turn a fresh price into an outdated one. “Comes from” splits the price index into imported and local items.
         </p>
       </div>
 
@@ -120,12 +128,13 @@ export default function VolatilitySettingsPage() {
 
       {tab === 'sub_categories' && (
         <div className="rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 overflow-x-auto">
-          <table className="w-full text-sm min-w-[560px]">
+          <table className="w-full text-sm min-w-[720px]">
             <thead className="bg-slate-50 dark:bg-slate-900/40 border-b dark:border-slate-700">
               <tr>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Category</th>
                 <th className="text-left px-2 py-2 font-medium text-slate-500">From prices</th>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Volatility</th>
+                <th className="text-left px-4 py-2 font-medium text-slate-500">Comes from</th>
               </tr>
             </thead>
             <tbody className="divide-y dark:divide-slate-700">
@@ -138,6 +147,9 @@ export default function VolatilitySettingsPage() {
                     <VolSelect value={s.volatility} onChange={v => setSubVol(s.id, v)}
                       placeholder={history?.subs.get(s.id) ? `not set → ${history.subs.get(s.id)!.volatility} (from prices)` : 'moderate (default)'} />
                   </td>
+                  <td className="px-4 py-2">
+                    <OriginSelect value={s.supply_origin} onChange={v => setOrigin('sub_categories', s.id, v)} placeholder="not set" />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -147,13 +159,14 @@ export default function VolatilitySettingsPage() {
 
       {tab === 'stock_items' && (
         <div className="rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 overflow-x-auto">
-          <table className="w-full text-sm min-w-[560px]">
+          <table className="w-full text-sm min-w-[720px]">
             <thead className="bg-slate-50 dark:bg-slate-900/40 border-b dark:border-slate-700">
               <tr>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Item</th>
                 <th className="text-left px-2 py-2 font-medium text-slate-500">Category</th>
                 <th className="text-left px-2 py-2 font-medium text-slate-500">From prices</th>
                 <th className="text-left px-4 py-2 font-medium text-slate-500">Override</th>
+                <th className="text-left px-4 py-2 font-medium text-slate-500">Comes from</th>
               </tr>
             </thead>
             <tbody className="divide-y dark:divide-slate-700">
@@ -170,6 +183,10 @@ export default function VolatilitySettingsPage() {
                   <td className="px-2 py-2"><HistoryCell h={history?.items.get(it.id)} note={h => `${h.prices} prices`} /></td>
                   <td className="px-4 py-2">
                     <VolSelect value={it.volatility} onChange={v => setItemVol(it.id, v)} placeholder={inheritLabel(it, history)} />
+                  </td>
+                  <td className="px-4 py-2">
+                    <OriginSelect value={it.supply_origin} onChange={v => setOrigin('stock_items', it.id, v)}
+                      placeholder={it.sub_categories?.supply_origin ? `inherit → ${it.sub_categories.supply_origin}` : 'not set'} />
                   </td>
                 </tr>
               ))}
@@ -235,6 +252,17 @@ function HistoryCell<T extends { cv: number; volatility: Volatility }>({ h, note
       <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${VOL_TONE[h.volatility]}`}>{h.volatility}</span>
       <span className="text-[10px] text-slate-400 tabular-nums">±{Math.round(h.cv * 100)}% · {note(h)}</span>
     </span>
+  )
+}
+
+function OriginSelect({ value, onChange, placeholder }: { value: SupplyOrigin | null; onChange: (v: SupplyOrigin | null) => void; placeholder: string }) {
+  return (
+    <select value={value ?? ''} onChange={e => onChange((e.target.value || null) as SupplyOrigin | null)} aria-label="Imported or local"
+      className="text-sm rounded-md border dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 px-2 py-1">
+      <option value="">{placeholder}</option>
+      <option value="imported">imported</option>
+      <option value="local">local</option>
+    </select>
   )
 }
 

@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts'
-import { Info } from 'lucide-react'
+import { Info, Trash2 } from 'lucide-react'
 import { useCategoryIndex, type CategoryIndexRow } from '@/hooks/useMarketPrices'
+import { useIndexNotes, useAddIndexNote, useDeleteIndexNote } from '@/hooks/useMarketLab'
+import { useAuth } from '@/contexts/AuthContext'
+import { useToast } from '@/contexts/ToastContext'
+import { indexConfidence } from '@/lib/confidence'
+import { ConfidenceChip } from '@/components/market/ConfidenceChip'
+import { MarketDrivers } from '@/components/market/MarketDrivers'
+import { BuySignalsPanel } from '@/components/market/BuySignalsPanel'
 
 const ALL = 'all'
 
@@ -28,9 +35,19 @@ const vsUsual = (v: number) => {
  * 598's market_category_index): 100 is the usual price, 105 is paying 5%
  * more than usual. Only items bought in two or more months count.
  */
-export function PriceIndexTab() {
+/** Below this many items a month's reading is drawn dashed with a hollow dot. */
+const SOLID_ITEMS = 30
+
+export function PriceIndexTab({ canEdit, canEditFx }: { canEdit: boolean; canEditFx: boolean }) {
   const { data: rows = [], isLoading } = useCategoryIndex(12)
   const [cat, setCat] = useState(ALL)
+  const { user, role } = useAuth()
+  const { toast } = useToast()
+  const { data: allNotes = [] } = useIndexNotes()
+  const addNote = useAddIndexNote()
+  const delNote = useDeleteIndexNote()
+  const [noteMonth, setNoteMonth] = useState('')
+  const [noteText, setNoteText] = useState('')
 
   const { months, cats, byCat } = useMemo(() => {
     const months = [...new Set(rows.map(r => r.month))].sort()
@@ -45,7 +62,7 @@ export function PriceIndexTab() {
   }, [rows])
 
   const multiYear = new Set(months.map(m => m.slice(0, 4))).size > 1
-  const data = months.map(m => ({
+  const base = months.map(m => ({
     month: m,
     label: monthLabel(m, multiYear),
     sel: byCat.get(cat)?.get(m)?.index_value ?? null,
@@ -53,6 +70,26 @@ export function PriceIndexTab() {
     all: byCat.get(ALL)?.get(m)?.index_value ?? null,
     allItems: byCat.get(ALL)?.get(m)?.items ?? 0,
   }))
+  // Months resting on few items are drawn dashed: the solid line joins
+  // well-backed months, the dashed one runs through and next to thin ones.
+  const thin = (i: number) => base[i]?.sel != null && base[i].selItems < SOLID_ITEMS
+  const data = base.map((d, i) => ({
+    ...d,
+    solid: d.sel != null && !thin(i) ? d.sel : null,
+    dashed: d.sel != null && (thin(i) || thin(i - 1) || thin(i + 1)) ? d.sel : null,
+    thin: thin(i),
+  }))
+  const notes = allNotes.filter(n => (n.category === ALL || n.category === cat) && months.includes(n.month))
+  const noteNo = new Map(notes.map((n, i) => [n.id, i + 1]))
+  async function saveNote() {
+    const month = noteMonth || months[months.length - 1]
+    if (!noteText.trim()) return
+    try {
+      await addNote.mutateAsync({ month, body: noteText, category: cat })
+      setNoteText('')
+      toast('Note added', 'success')
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
   const values = data.flatMap(d => [d.sel, cat === ALL ? null : d.all]).filter((v): v is number => v != null)
   const lo = Math.min(95, ...values), hi = Math.max(105, ...values)
   const pad = Math.max(1, (hi - lo) * 0.1)
@@ -75,11 +112,13 @@ export function PriceIndexTab() {
 
       {last && (
         <div className="px-4 pt-1">
-          <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">{last.sel!.toFixed(1)}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">{last.sel!.toFixed(1)}</p>
+            <ConfidenceChip level={indexConfidence(last.selItems)} detail={`${last.selItems} item${last.selItems === 1 ? '' : 's'}`} />
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {categoryLabel(cat)} in {monthLabel(last.month, true)}: {vsUsual(last.sel!)}
             {first && first.month !== last.month && <> · {monthLabel(first.month, true)} was {first.sel!.toFixed(1)}</>}
-            {' · '}{last.selItems} item{last.selItems === 1 ? '' : 's'} that month
           </p>
         </div>
       )}
@@ -97,18 +136,68 @@ export function PriceIndexTab() {
               <Line type="monotone" dataKey="all" name="All materials" stroke="var(--mt-context)" strokeWidth={2} strokeDasharray="5 4"
                 dot={false} activeDot={{ r: 4 }} connectNulls isAnimationActive={false} />
             )}
-            <Line type="monotone" dataKey="sel" name={categoryLabel(cat)} stroke="var(--mt-series)" strokeWidth={2}
+            {notes.map(n => (
+              <ReferenceLine key={n.id} x={monthLabel(n.month, multiYear)} stroke="#f59e0b" strokeWidth={1.5}
+                label={<NoteBadge n={noteNo.get(n.id)!} />} />
+            ))}
+            <Line type="monotone" dataKey="dashed" name={categoryLabel(cat)} stroke="var(--mt-series)" strokeWidth={2} strokeDasharray="6 5"
+              dot={(p: DotProps) => <ThinDot key={`t${p.index}`} {...p} />} activeDot={false} legendType="none" isAnimationActive={false} />
+            <Line type="monotone" dataKey="solid" name={categoryLabel(cat)} stroke="var(--mt-series)" strokeWidth={2}
               dot={{ r: 4, strokeWidth: 2, stroke: 'var(--mt-surface)', fill: 'var(--mt-series)' }} activeDot={{ r: 6, strokeWidth: 2, stroke: 'var(--mt-surface)' }}
-              connectNulls isAnimationActive={false} />
+              isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
-      {cat !== ALL && (
-        <div className="flex flex-wrap items-center gap-4 px-4 pt-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Legend">
+      <div className="flex flex-wrap items-center gap-4 px-4 pt-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Legend">
+        {cat !== ALL && <>
           <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-5 rounded" style={{ background: 'var(--mt-series)' }} />{categoryLabel(cat)}</span>
           <span className="inline-flex items-center gap-1.5"><span className="w-5 border-t-2 border-dashed" style={{ borderColor: 'var(--mt-context)' }} />All materials</span>
-        </div>
-      )}
+        </>}
+        {data.some(d => d.thin) && (
+          <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+            <span className="inline-block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: 'var(--mt-series)' }} />
+            Hollow, dashed: fewer than {SOLID_ITEMS} items that month
+          </span>
+        )}
+      </div>
+
+      <section className="px-4 pt-4" aria-label="Notes on the index">
+        {notes.length > 0 && (
+          <ol className="grid gap-2 sm:grid-cols-2">
+            {notes.map(n => (
+              <li key={n.id} className="flex items-start gap-2.5 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-900/20">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold text-white">{noteNo.get(n.id)}</span>
+                <p className="min-w-0 flex-1 text-xs leading-relaxed text-amber-950 dark:text-amber-100">
+                  <b>{monthLabel(n.month, true)}{n.category !== ALL ? ` · ${categoryLabel(n.category)}` : ''}.</b> {n.body}
+                  {n.created_by_name && <span className="text-amber-800/80 dark:text-amber-300/80"> — {n.created_by_name}</span>}
+                </p>
+                {(n.created_by === user?.id || role === 'admin') && (
+                  <button type="button" onClick={() => delNote.mutate(n.id)} aria-label="Delete note"
+                    className="rounded p-0.5 text-amber-700/60 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+        {canEdit && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor="note-month">Month</label>
+            <select id="note-month" value={noteMonth || months[months.length - 1]} onChange={e => setNoteMonth(e.target.value)}
+              className="rounded-md border px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+              {months.map(m => <option key={m} value={m}>{monthLabel(m, true)}</option>)}
+            </select>
+            <label className="sr-only" htmlFor="note-text">Note</label>
+            <input id="note-text" value={noteText} onChange={e => setNoteText(e.target.value)} maxLength={500}
+              onKeyDown={e => { if (e.key === 'Enter') saveNote() }}
+              placeholder={`What happened that month${cat !== ALL ? ` for ${categoryLabel(cat).toLowerCase()}` : ''}? e.g. rainy season ended, factory price change`}
+              className="min-w-0 flex-1 basis-64 rounded-md border px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
+            <button type="button" onClick={saveNote} disabled={!noteText.trim() || addNote.isPending}
+              className="rounded-md border border-dashed border-slate-400 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-700">
+              + Add note
+            </button>
+          </div>
+        )}
+      </section>
 
       <p className="flex items-start gap-1.5 px-4 pb-3 pt-3 text-xs text-slate-500 dark:text-slate-400">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -146,7 +235,30 @@ export function PriceIndexTab() {
         </table>
         <p className="px-4 py-2 text-[11px] text-slate-400">Grey numbers rest on fewer than three items. Red is 3% or more above usual, green 3% or more below.</p>
       </div>
+
+      <div className="grid gap-0 border-t dark:border-slate-700 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <MarketDrivers canEditFx={canEditFx} />
+        <BuySignalsPanel />
+      </div>
     </div>
+  )
+}
+
+type DotProps = { cx?: number; cy?: number; index?: number; payload?: { thin: boolean } }
+
+function ThinDot({ cx, cy, payload }: DotProps) {
+  if (cx == null || cy == null || !payload?.thin) return <g />
+  return <circle cx={cx} cy={cy} r={4} fill="var(--mt-surface)" stroke="var(--mt-series)" strokeWidth={2} />
+}
+
+function NoteBadge({ viewBox, n }: { viewBox?: { x: number; y: number; height: number }; n: number }) {
+  if (!viewBox) return null
+  const y = viewBox.y + viewBox.height - 10
+  return (
+    <g aria-hidden="true">
+      <circle cx={viewBox.x} cy={y} r={9} fill="#f59e0b" />
+      <text x={viewBox.x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#ffffff">{n}</text>
+    </g>
   )
 }
 

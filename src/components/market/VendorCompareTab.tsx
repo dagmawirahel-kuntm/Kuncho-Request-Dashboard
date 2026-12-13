@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Store, Info } from 'lucide-react'
 import { useVendorCompare, type VendorCompareRow } from '@/hooks/useMarketPrices'
 import { formatCurrency, formatCurrencyCompact, formatDateGC } from '@/lib/utils'
+import { VendorScorecard } from '@/components/market/VendorScorecard'
 
 /**
  * Items bought from two or more vendors in the last 6 months. Each buy is
@@ -18,11 +19,25 @@ export function VendorCompareTab({ q, onOpen }: { q: string; onOpen: (r: VendorC
   const total = rows.reduce((s, r) => s + r.overpaid_180d, 0)
   const spend = rows.reduce((s, r) => s + r.spend_180d, 0)
   const notCheapest = rows.filter(r => r.last_vendor_id !== r.best_vendor_id && (r.gap_pct ?? 0) >= 2).length
+  const [view, setView] = useState<'items' | 'vendors'>('items')
 
+  const switcher = (
+    <div className="flex gap-1.5 px-4 pt-4" role="group" aria-label="View">
+      {([['items', 'Items: where we overpaid'], ['vendors', 'Vendor scorecard']] as const).map(([id, label]) => (
+        <button key={id} type="button" onClick={() => setView(id)} aria-pressed={view === id}
+          className={`rounded-full border px-3 py-1 text-xs transition-colors ${view === id ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (view === 'vendors') return <div className="border-t dark:border-slate-700">{switcher}<div className="pt-3"><VendorScorecard q={q} /></div></div>
   if (isLoading) return <p className="border-t py-12 text-center text-sm text-slate-400 dark:border-slate-700">Comparing vendors…</p>
 
   return (
     <div className="border-t dark:border-slate-700">
+      {switcher}
       <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
         <Figure label="Paid over the cheapest vendor" value={formatCurrencyCompact(total)}
           sub={spend > 0 ? `${((total / spend) * 100).toFixed(1)}% of ${formatCurrencyCompact(spend)} spent on these items, 6 months` : '6 months'} tone="amber" />

@@ -14,7 +14,8 @@ import { useAllFamilyPrices, type FamilyPriceRow } from '@/lib/stockFamilies'
 import { VendorCompareTab } from '@/components/market/VendorCompareTab'
 import { PriceIndexTab } from '@/components/market/PriceIndexTab'
 import { DataChecksTab } from '@/components/market/DataChecksTab'
-import { TrendingUp, TrendingDown, Search, Download, Copy, ArrowRight, Info, Boxes, Star, ClipboardPen } from 'lucide-react'
+import { useSurveys, useSurveyItems } from '@/hooks/useMarketLab'
+import { TrendingUp, TrendingDown, Search, Download, Copy, ArrowRight, Info, Boxes, Star, ClipboardPen, ClipboardCheck, Building2, FileBarChart } from 'lucide-react'
 
 const PROCUREMENT_ROLES = ['admin', 'executive', 'procurement_officer']
 /** Who can open stock pages (the stock route guard). */
@@ -44,6 +45,9 @@ export default function MarketTrendsPage() {
   const { data: lineChecks = [] } = useOrderLineChecks()
   const { data: jumps = [] } = usePriceJumps()
   const checksCount = lineChecks.length + jumps.length
+  const { data: surveys = [] } = useSurveys()
+  const { data: surveyItems = [] } = useSurveyItems(surveys[0]?.id)
+  const surveyPct = surveyItems.length ? Math.round((surveyItems.filter(i => i.vendors >= 3).length / surveyItems.length) * 100) : null
   const { data: freshCfg = [] } = useFreshnessConfig()
   const volHelp = (v: Volatility) => {
     const c = freshCfg.find(x => x.volatility === v)
@@ -189,7 +193,16 @@ export default function MarketTrendsPage() {
             A price is only compared with earlier prices of the same variant, and one far from the usual is held back until it's checked.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link to="/procurement/market-survey" className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+            <ClipboardCheck className="h-3.5 w-3.5" /> Price survey{surveyPct != null ? ` · ${surveyPct}% done` : ''}
+          </Link>
+          <Link to="/procurement/project-exposure" className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+            <Building2 className="h-3.5 w-3.5" /> Project exposure
+          </Link>
+          <Link to="/procurement/market-report" className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
+            <FileBarChart className="h-3.5 w-3.5" /> Monthly report
+          </Link>
           {isProcurement && (
             <Link to="/procurement/item-variants" className="rounded-md border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
               Item variants{stats.toSort > 0 ? ` · ${stats.toSort} to sort` : ''}
@@ -427,7 +440,7 @@ export default function MarketTrendsPage() {
         ) : tab === 'vendors' ? (
           <VendorCompareTab q={q} onOpen={openCompare} />
         ) : tab === 'index' ? (
-          <PriceIndexTab />
+          <PriceIndexTab canEdit={isProcurement} canEditFx={isProcurement || role === 'finance'} />
         ) : tab === 'checks' ? (
           <DataChecksTab canEdit={isProcurement} />
         ) : (

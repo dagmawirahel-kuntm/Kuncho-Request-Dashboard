@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, Banknote, Receipt, ShoppingCart, Truck, FolderKanban, Users, DollarSign, CreditCard, TrendingUp, FileText, Package, MapPin, Clock, Wallet, BarChart3, Building2, Layers, Archive, Shield, Globe2, BookOpen, ArrowLeftRight, PieChart, Scale, Warehouse, Wrench, ClipboardList, CalendarDays, Car, Route, PenTool, FileSignature, Target, CalendarClock, ClipboardCheck, UserCheck, AlertTriangle, HardHat, Network, Send, Hammer, Award, Briefcase, Upload, Landmark, PackageCheck, Settings, Tag, Copy, ShieldCheck, Activity, History,
+  LayoutDashboard, Banknote, Receipt, ShoppingCart, Truck, FolderKanban, Users, DollarSign, CreditCard, TrendingUp, FileText, Package, MapPin, Clock, Wallet, BarChart3, Building2, Layers, Archive, Shield, Globe2, BookOpen, ArrowLeftRight, PieChart, Scale, Warehouse, Wrench, ClipboardList, CalendarDays, Car, Route, PenTool, FileSignature, Target, CalendarClock, ClipboardCheck, FileBarChart, UserCheck, AlertTriangle, HardHat, Network, Send, Hammer, Award, Briefcase, Upload, Landmark, PackageCheck, Settings, Tag, Copy, ShieldCheck, Activity, History,
   Boxes, CalendarRange, IdCard, LayoutGrid,
   GitPullRequestArrow,
   Handshake,
@@ -184,6 +184,8 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Buying', label: 'Price Check Queue', to: '/procurement/price-check-requests', icon: Clock, roles: ['admin', 'executive', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Market Trends', to: '/procurement/market-trends', icon: TrendingUp, roles: ['admin', 'executive', 'finance', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Log Quotes', to: '/procurement/quick-quotes', icon: ClipboardList, roles: ['admin', 'executive', 'procurement_officer'] },
+      { subgroup: 'Buying', label: 'Price Survey', to: '/procurement/market-survey', icon: ClipboardCheck, roles: ['admin', 'executive', 'finance', 'procurement_officer'] },
+      { subgroup: 'Buying', label: 'Market Report', to: '/procurement/market-report', icon: FileBarChart, roles: ['admin', 'executive', 'finance', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Volatility Settings', to: '/procurement/volatility', icon: Settings, roles: ['admin', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Item Variants', to: '/procurement/item-variants', icon: Layers, roles: ['admin', 'executive', 'procurement_officer'] },
       { subgroup: 'Buying', label: 'Item Brands', to: '/procurement/item-brands', icon: Layers, roles: ['admin', 'executive', 'procurement_officer'] },
