@@ -280,14 +280,15 @@ export function Sidebar({ nav: data, layout, collapsed, onToggleCollapse, mobile
   const flyoutRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!flyout) return
-    function onDown(e: MouseEvent) {
+    function onDown(e: PointerEvent) {
       if (flyoutRef.current && !flyoutRef.current.contains(e.target as Node)) setFlyout(null)
     }
     function onKey(e: KeyboardEvent) { if (e.key === 'Escape') setFlyout(null) }
-    document.addEventListener('mousedown', onDown)
+    // pointerdown, not mousedown: a tap on an iPad closes it too.
+    document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('pointerdown', onDown)
       document.removeEventListener('keydown', onKey)
     }
   }, [flyout])
@@ -317,7 +318,9 @@ export function Sidebar({ nav: data, layout, collapsed, onToggleCollapse, mobile
 
       {/* Desktop */}
       {layout !== 'top' && (
-        <aside className="relative hidden h-screen shrink-0 bg-sidebar lg:flex print:hidden" ref={flyoutRef}>
+        // z-40: in Glass the sidebar's blur makes it its own layer, and a
+        // flyout inside it drew under the page's cards. Lifted above them.
+        <aside className="relative z-40 hidden h-screen shrink-0 bg-sidebar lg:flex print:hidden" ref={flyoutRef}>
           {railOnly ? (
             <>
               <Rail
@@ -340,7 +343,7 @@ export function Sidebar({ nav: data, layout, collapsed, onToggleCollapse, mobile
                 </div>
               )}
               {collapsed && flyout && (
-                <div className="animate-fade-in absolute inset-y-0 left-16 z-50 border-l border-white/10 shadow-2xl">
+                <div className="nav-flyout animate-fade-in absolute inset-y-0 left-16 z-50 border-l border-white/10 shadow-2xl">
                   <SectionPanel {...data} title={flyout} onNavigate={() => setFlyout(null)} />
                 </div>
               )}

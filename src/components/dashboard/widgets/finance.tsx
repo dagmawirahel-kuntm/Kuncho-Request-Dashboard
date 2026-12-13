@@ -119,7 +119,8 @@ function Figure({ label, value, tone, link }: { label: string; value: string; to
   const body = (
     <>
       <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{label}</p>
-      <p className={`text-base font-bold tabular-nums ${cls}`}>{value}</p>
+      {/* nowrap: a negative balance broke after its minus sign. */}
+      <p className={`truncate whitespace-nowrap text-base font-bold tabular-nums ${cls}`} title={value}>{value}</p>
     </>
   )
   return link ? <Link to={link} className="rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/40">{body}</Link> : <div>{body}</div>

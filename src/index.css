@@ -110,6 +110,14 @@
 .glass .rounded-xl.border, .glass .rounded-2xl.border { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 30px rgba(0, 0, 0, 0.18); }
 .glass .shadow-lg, .glass .shadow-xl, .glass .shadow-2xl { -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%); }
 .glass .z-50.dark\:bg-slate-800, .glass .z-50.bg-white { background-color: rgba(18, 21, 40, 0.92); }
+/* The folded sidebar's flyout opens over the page. A blur nested inside the
+   sidebar's own blur shows the page through sharply (Safari above all), so
+   its links read over the cards: drop that blur and paint it solid. */
+.glass .nav-flyout .bg-sidebar {
+  background-color: rgb(10, 12, 26);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 .glass-bd { background:
   radial-gradient(120% 80% at 0% 0%, #1b1840 0%, transparent 55%),
