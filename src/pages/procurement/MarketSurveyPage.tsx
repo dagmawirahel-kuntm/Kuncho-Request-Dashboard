@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Search, Save, Store, LayoutList, ChevronDown, ChevronRight, Trash2, CheckCircle2, ClipboardCheck } from 'lucide-react'
+import { ArrowLeft, Search, Save, Store, LayoutList, ChevronDown, ChevronRight, Trash2, CheckCircle2, ClipboardCheck, History, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
@@ -11,7 +11,8 @@ import { useLatestPrices } from '@/hooks/useMarketPrices'
 import { useVariantsForItems } from '@/hooks/useItemVariants'
 import {
   useSurveys, useOpenSurvey, useSurveyItems, useSurveyQuotes, useLogSurveyPrice, useInvalidateSurveyData, useSurveyBasket,
-  type SurveyItemRow, type SurveyQuote,
+  useSurveyVendorSummary, useSurveyVendorFit,
+  type SurveyItemRow, type SurveyQuote, type SurveyVendorSummary, type SurveyVendorFitRow,
 } from '@/hooks/useMarketLab'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -129,7 +130,7 @@ export default function MarketSurveyPage() {
           {loadingItems ? (
             <div className="space-y-2">{[0, 1, 2, 3].map(i => <div key={i} className="h-12 rounded-xl shimmer" />)}</div>
           ) : mode === 'visit' && canEdit ? (
-            <ShopVisit surveyId={survey.id} items={items} quotes={quotes} vendors={vendors} />
+            <ShopVisit surveyId={survey.id} items={items} quotes={quotes} />
           ) : (
             <Overview items={items} quotes={quotes} vendorName={vendorName} canEdit={canEdit} />
           )}
@@ -349,12 +350,21 @@ function SurveyRow({ open, onToggle, cells, detail, cols }: { open: boolean; onT
   )
 }
 
-// ── Shop visit: one vendor, type their prices, save ───────────────────────
+// ── Shop visit: pick a shop, see what it can be asked about ───────────────
 interface Entry { price: string; variantId: string | null }
 
-function ShopVisit({ surveyId, items, quotes, vendors }: {
-  surveyId: string; items: SurveyItemRow[]; quotes: SurveyQuote[]; vendors: { id: string; vendor_name: string }[]
-}) {
+/** Rank shops by what they can price of what is still needed: items they sold us count double. */
+const shopScore = (v: SurveyVendorSummary) => v.sold * 2 + v.likely
+
+function shopLine(v: SurveyVendorSummary) {
+  const parts = []
+  if (v.sold) parts.push(`sold us ${v.sold} of these`)
+  if (v.likely) parts.push(`${v.sold ? '' : 'likely has '}${v.likely}${v.sold ? ' more likely' : ''}`)
+  if (!parts.length) parts.push(v.quoted ? 'nothing more needed' : 'no history with us')
+  return parts.join(' · ')
+}
+
+function ShopVisit({ surveyId, items, quotes }: { surveyId: string; items: SurveyItemRow[]; quotes: SurveyQuote[] }) {
   const { toast } = useToast()
   const log = useLogSurveyPrice()
   const refresh = useInvalidateSurveyData()
@@ -362,18 +372,35 @@ function ShopVisit({ surveyId, items, quotes, vendors }: {
   const [reference, setReference] = useState('Shop visit')
   const [entries, setEntries] = useState<Record<string, Entry>>({})
   const [showDone, setShowDone] = useState(false)
+  const [showOther, setShowOther] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  const { data: shops = [], isLoading: loadingShops } = useSurveyVendorSummary(surveyId)
+  const ranked = useMemo(() => [...shops].sort((a, b) => shopScore(b) - shopScore(a) || a.vendor_name.localeCompare(b.vendor_name)), [shops])
+  const best = ranked.filter(v => shopScore(v) > 0).slice(0, 6)
+  const shop = shops.find(v => v.vendor_id === vendorId)
+  const shopOptions = ranked.map(v => ({ id: v.vendor_id, label: v.vendor_name, sub: [v.category, shopLine(v)].filter(Boolean).join(' · ') }))
+
+  const { data: fitRows = [], isLoading: loadingFit } = useSurveyVendorFit(vendorId)
+  const fitOf = useMemo(() => new Map(fitRows.map(r => [r.stock_item_id, r])), [fitRows])
   const quotedByVendor = useMemo(() => new Set(quotes.filter(x => x.source_vendor_id === vendorId).map(x => x.stock_item_id)), [quotes, vendorId])
-  const needed = items.filter(i => i.vendors < SURVEY_VENDORS_TARGET && !quotedByVendor.has(i.stock_item_id))
-  const rest = items.filter(i => !needed.includes(i) && !quotedByVendor.has(i.stock_item_id))
-  const rows = showDone ? [...needed, ...rest] : needed
-  const { data: variantsMap } = useVariantsForItems(rows.map(r => r.stock_item_id))
+
+  const open = items.filter(i => !quotedByVendor.has(i.stock_item_id))
+  const doneCount = open.filter(i => i.vendors >= SURVEY_VENDORS_TARGET).length
+  const candidates = open.filter(i => showDone || i.vendors < SURVEY_VENDORS_TARGET)
+  const fitIs = (i: SurveyItemRow, ...f: string[]) => f.includes(fitOf.get(i.stock_item_id)?.fit ?? 'none')
+  const sold = candidates.filter(i => fitIs(i, 'sold'))
+  const likely = candidates.filter(i => fitIs(i, 'trade', 'similar'))
+  const other = candidates.filter(i => fitIs(i, 'none'))
+  const noHistory = !loadingFit && fitRows.length > 0 && fitRows.every(r => r.fit === 'none')
+  const shown = [...sold, ...likely, ...(showOther || noHistory ? other : [])]
+  const { data: variantsMap } = useVariantsForItems(shown.map(r => r.stock_item_id))
 
   const filled = Object.entries(entries).filter(([, e]) => Number(e.price) > 0)
   const missingVariant = filled.filter(([id, e]) => (variantsMap?.get(id)?.length ?? 0) > 0 && !e.variantId)
   const setEntry = (id: string, patch: Partial<Entry>) =>
     setEntries(es => ({ ...es, [id]: { ...(es[id] ?? { price: '', variantId: null }), ...patch } }))
+  const pick = (id: string | null) => { setVendorId(id); setEntries({}); setShowOther(false) }
 
   async function save() {
     if (!vendorId) { toast('Pick the shop first', 'error'); return }
@@ -396,13 +423,18 @@ function ShopVisit({ surveyId, items, quotes, vendors }: {
     if (failed.length) toast(`Not saved — ${failed.join('; ')}`, 'error')
   }
 
+  const card = (i: SurveyItemRow) => (
+    <ItemCard key={i.stock_item_id} item={i} fit={fitOf.get(i.stock_item_id)} entry={entries[i.stock_item_id]}
+      variants={variantsMap?.get(i.stock_item_id) ?? []} onChange={patch => setEntry(i.stock_item_id, patch)} />
+  )
+
   return (
     <div className="mx-auto max-w-2xl space-y-3">
       <div className="grid gap-3 rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-800 sm:grid-cols-2">
         <div>
           <label className="text-xs font-medium text-slate-600 dark:text-slate-400">Which shop? *</label>
-          <SearchableSelect value={vendorId} onChange={v => { setVendorId(v); setEntries({}) }}
-            options={vendors.map(v => ({ id: v.id, label: v.vendor_name }))} placeholder="Pick the vendor" />
+          <SearchableSelect value={vendorId} onChange={pick} options={shopOptions} placeholder="Pick the vendor" />
+          {shop && <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{shop.category ?? 'No trade set'} · {shopLine(shop)}</p>}
         </div>
         <div>
           <label className="text-xs font-medium text-slate-600 dark:text-slate-400">Reference</label>
@@ -411,69 +443,71 @@ function ShopVisit({ surveyId, items, quotes, vendors }: {
       </div>
 
       {!vendorId ? (
-        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-slate-500 dark:border-slate-700">
-          Pick the shop you're in. You'll see the survey items still short of {SURVEY_VENDORS_TARGET} prices.
-        </p>
+        <div className="rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Best shops for what's still needed</p>
+          <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">From what each shop has sold us, and what shops in the same trade sell.</p>
+          {loadingShops ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="h-12 rounded-lg shimmer" />)}</div>
+            : best.length === 0 ? <p className="text-sm text-slate-500">No shop matches what's still needed. Pick one above to see the full list.</p>
+            : (
+              <ul className="space-y-1.5">
+                {best.map(v => (
+                  <li key={v.vendor_id}>
+                    <button type="button" onClick={() => pick(v.vendor_id)}
+                      className="flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left hover:border-brand hover:bg-brand/5 dark:border-slate-700">
+                      <Store className="h-4 w-4 shrink-0 text-slate-400" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-slate-800 dark:text-slate-100">{v.vendor_name}</span>
+                        <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{v.category ?? 'No trade set'}</span>
+                      </span>
+                      <span className="shrink-0 text-right text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                        <b className="text-sm text-slate-800 dark:text-slate-100">{v.sold + v.likely}</b> items
+                        <span className="block text-slate-400">{v.sold ? `${v.sold} sold before` : 'likely'}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </div>
+      ) : loadingFit ? (
+        <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="h-20 rounded-xl shimmer" />)}</div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-            <span>{needed.length} still needed{quotedByVendor.size ? ` · ${quotedByVendor.size} already priced by them` : ''}</span>
-            {rest.length > 0 && (
-              <button type="button" onClick={() => setShowDone(s => !s)} className="font-medium text-brand">
-                {showDone ? 'Hide done items' : `Show ${rest.length} done item${rest.length === 1 ? '' : 's'} too`}
-              </button>
-            )}
-          </div>
-          {rows.length === 0 ? (
-            <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-slate-500 dark:border-slate-700">Nothing more needed from this shop.</p>
-          ) : (
-            <ul className="space-y-2">
-              {rows.map(i => {
-                const e = entries[i.stock_item_id]
-                const n = Number(e?.price)
-                const ref = i.last_paid ?? i.lowest
-                const change = n > 0 && ref ? (n - ref) / ref : null
-                const variants = variantsMap?.get(i.stock_item_id) ?? []
-                return (
-                  <li key={i.stock_item_id} className={`rounded-xl border bg-white p-3 dark:bg-slate-800 ${n > 0 ? 'border-brand/50' : 'dark:border-slate-700'}`}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{i.item_name}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          per {i.unit}{i.last_paid != null ? ` · we paid ${formatCurrency(i.last_paid)}` : ''}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <VendorDots n={i.vendors} />
-                          {i.lowest != null && <span>lowest so far {formatCurrency(i.lowest)}</span>}
-                        </p>
-                      </div>
-                      <div className="w-28 shrink-0">
-                        <input inputMode="decimal" value={e?.price ?? ''} placeholder="Price"
-                          onChange={ev => setEntry(i.stock_item_id, { price: ev.target.value.replace(/[^\d.]/g, '') })}
-                          aria-label={`Price for ${i.item_name}`} className={`${inputCls} text-right tabular-nums`} />
-                        {change != null && (
-                          <p className={`mt-0.5 text-right text-[10px] tabular-nums ${Math.abs(change) >= 0.5 ? 'font-medium text-red-600' : 'text-slate-500'}`}>
-                            {change >= 0 ? '+' : ''}{Math.round(change * 100)}% vs {i.last_paid != null ? 'paid' : 'lowest'}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    {n > 0 && variants.length > 0 && (
-                      <select value={e?.variantId ?? ''} onChange={ev => setEntry(i.stock_item_id, { variantId: ev.target.value || null })}
-                        className={`${inputCls} mt-2 text-xs ${!e?.variantId ? 'border-amber-400' : ''}`}>
-                        <option value="">— Which product is it? —</option>
-                        {variants.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
-                      </select>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
+          {doneCount > 0 && (
+            <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <input type="checkbox" checked={showDone} onChange={e => setShowDone(e.target.checked)} />
+              Also ask about the {doneCount} item{doneCount === 1 ? '' : 's'} that already have {SURVEY_VENDORS_TARGET} prices
+            </label>
           )}
+
+          {noHistory ? (
+            <Group title="Still needed" note="We have no history with this shop, and its trade hasn't sold us these items. Ask about any they carry." items={other}>{card}</Group>
+          ) : (
+            <>
+              {sold.length > 0 && <Group icon={<History className="h-4 w-4" />} title="They've sold us these" note="Ask for today's price — their last one is shown." items={sold}>{card}</Group>}
+              {likely.length > 0 && <Group icon={<Sparkles className="h-4 w-4" />} title="Likely in stock" note="Shops like this one sell these." items={likely}>{card}</Group>}
+              {sold.length + likely.length === 0 && (
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700">
+                  Nothing still needed is something this shop usually sells.
+                </p>
+              )}
+              {other.length > 0 && (
+                showOther
+                  ? <Group title="Not their usual line" note="Nothing suggests they carry these — ask only if you see them." items={other}>{card}</Group>
+                  : (
+                    <button type="button" onClick={() => setShowOther(true)}
+                      className="w-full rounded-xl border border-dashed px-4 py-3 text-sm text-slate-500 hover:border-brand hover:text-brand dark:border-slate-700">
+                      Show {other.length} other item{other.length === 1 ? '' : 's'} — not their usual line
+                    </button>
+                  )
+              )}
+            </>
+          )}
+
           <div className="sticky bottom-0 z-20 -mx-1 rounded-t-xl border bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
             <div className="flex items-center gap-3">
               <p className="flex-1 text-sm text-slate-600 dark:text-slate-300">
-                {filled.length ? `${filled.length} price${filled.length > 1 ? 's' : ''} to save` : 'Type the prices you see'}
+                {filled.length ? `${filled.length} price${filled.length > 1 ? 's' : ''} to save` : 'Type the prices they give'}
                 {missingVariant.length > 0 && <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">· {missingVariant.length} need a product</span>}
               </p>
               <button type="button" onClick={save} disabled={saving || !filled.length}
@@ -485,5 +519,74 @@ function ShopVisit({ surveyId, items, quotes, vendors }: {
         </>
       )}
     </div>
+  )
+}
+
+function Group({ icon, title, note, items, children }: {
+  icon?: React.ReactNode; title: string; note: string; items: SurveyItemRow[]; children: (i: SurveyItemRow) => React.ReactNode
+}) {
+  return (
+    <section className="space-y-2">
+      <div>
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          {icon}{title} <span className="font-normal text-slate-400">{items.length}</span>
+        </h3>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">{note}</p>
+      </div>
+      <ul className="space-y-2">{items.map(children)}</ul>
+    </section>
+  )
+}
+
+function fitText(f: SurveyVendorFitRow | undefined) {
+  if (!f) return null
+  if (f.fit === 'sold' && f.last_price != null)
+    return `They charged ${formatCurrency(f.last_price)}${f.last_unit ? ` / ${f.last_unit}` : ''}${f.last_at ? ` · ${new Date(f.last_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}${(f.times ?? 0) > 1 ? ` · ${f.times} prices` : ''}`
+  if (f.fit === 'trade') return `${f.reason} shops sell this`
+  if (f.fit === 'similar') return `${f.reason} shops that sell what they sell carry this`
+  return null
+}
+
+function ItemCard({ item: i, fit, entry: e, variants, onChange }: {
+  item: SurveyItemRow; fit: SurveyVendorFitRow | undefined; entry: Entry | undefined
+  variants: { id: string; label: string }[]; onChange: (patch: Partial<Entry>) => void
+}) {
+  const n = Number(e?.price)
+  const theirs = fit?.fit === 'sold' ? fit.last_price : null
+  const ref = theirs ?? i.last_paid ?? i.lowest
+  const change = n > 0 && ref ? (n - ref) / ref : null
+  const why = fitText(fit)
+  return (
+    <li className={`rounded-xl border bg-white p-3 dark:bg-slate-800 ${n > 0 ? 'border-brand/50' : 'dark:border-slate-700'}`}>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{i.item_name}</p>
+          {why && <p className={`text-[11px] ${fit?.fit === 'sold' ? 'font-medium text-slate-700 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>{why}</p>}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <VendorDots n={i.vendors} />
+            <span>per {i.unit}</span>
+            {i.last_paid != null && <span>· we paid {formatCurrency(i.last_paid)}</span>}
+            {i.lowest != null && <span>· lowest so far {formatCurrency(i.lowest)}</span>}
+          </p>
+        </div>
+        <div className="w-28 shrink-0">
+          <input inputMode="decimal" value={e?.price ?? ''} placeholder="Price"
+            onChange={ev => onChange({ price: ev.target.value.replace(/[^\d.]/g, '') })}
+            aria-label={`Price for ${i.item_name}`} className={`${inputCls} text-right tabular-nums`} />
+          {change != null && (
+            <p className={`mt-0.5 text-right text-[10px] tabular-nums ${Math.abs(change) >= 0.5 ? 'font-medium text-red-600' : 'text-slate-500'}`}>
+              {change >= 0 ? '+' : ''}{Math.round(change * 100)}% vs {theirs != null ? 'their last' : i.last_paid != null ? 'paid' : 'lowest'}
+            </p>
+          )}
+        </div>
+      </div>
+      {n > 0 && variants.length > 0 && (
+        <select value={e?.variantId ?? ''} onChange={ev => onChange({ variantId: ev.target.value || null })}
+          className={`${inputCls} mt-2 text-xs ${!e?.variantId ? 'border-amber-400' : ''}`}>
+          <option value="">— Which product is it? —</option>
+          {variants.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+        </select>
+      )}
+    </li>
   )
 }
