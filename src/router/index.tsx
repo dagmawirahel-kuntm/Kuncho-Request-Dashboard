@@ -72,6 +72,9 @@ const PriceCheckRequestsPage = lazyPage(() => import('@/pages/procurement/PriceC
 const MyPriceCheckRequestsPage = lazyPage(() => import('@/pages/procurement/MyPriceCheckRequestsPage'))
 const VolatilitySettingsPage = lazyPage(() => import('@/pages/procurement/VolatilitySettingsPage'))
 const QuickQuotesPage = lazyPage(() => import('@/pages/procurement/QuickQuotesPage'))
+const MarketSurveyPage = lazyPage(() => import('@/pages/procurement/MarketSurveyPage'))
+const ProjectExposurePage = lazyPage(() => import('@/pages/procurement/ProjectExposurePage'))
+const MarketReportPage = lazyPage(() => import('@/pages/procurement/MarketReportPage'))
 const ItemBrandsPage = lazyPage(() => import('@/pages/procurement/ItemBrandsPage'))
 const PayrollPage = lazyPage(() => import('@/pages/payroll/PayrollPage'))
 const PayrollFormPage = lazyPage(() => import('@/pages/payroll/PayrollFormPage'))
@@ -419,6 +422,9 @@ export const router = createBrowserRouter([
               { path: 'procurement/price-check-requests', element: <PriceCheckRequestsPage /> },
               { path: 'procurement/volatility', element: <VolatilitySettingsPage /> },
               { path: 'procurement/quick-quotes', element: <QuickQuotesPage /> },
+              { path: 'procurement/market-survey', element: <MarketSurveyPage /> },
+              { path: 'procurement/project-exposure', element: <ProjectExposurePage /> },
+              { path: 'procurement/market-report', element: <MarketReportPage /> },
               { path: 'procurement/item-brands', element: <ItemBrandsPage /> },
               { path: 'procurement/item-variants', element: <ItemVariantsPage /> },
             ],
