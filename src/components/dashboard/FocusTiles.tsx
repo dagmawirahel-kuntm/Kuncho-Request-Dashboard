@@ -17,14 +17,15 @@ function Tile({ to, label, value, title, sub, icon: Icon, tone }: {
     <Link
       to={to}
       title={title}
-      className="group relative flex w-44 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:w-auto dark:border-slate-700 dark:bg-slate-800"
+      className="@container group relative flex w-44 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:w-auto dark:border-slate-700 dark:bg-slate-800"
     >
       <span className={`absolute inset-x-0 top-0 h-1 ${t.bar}`} />
       <div className="flex items-start justify-between gap-2">
         <span className="line-clamp-2 text-xs font-medium text-slate-500 dark:text-slate-400">{label}</span>
         <span className={`shrink-0 rounded-lg p-1.5 ${t.chip}`}><Icon className="h-4 w-4" /></span>
       </div>
-      <p className="mt-2 whitespace-nowrap text-2xl font-bold tabular-nums tracking-tight sm:text-3xl text-slate-900 dark:text-white">{value}</p>
+      {/* Sized to the tile, not the screen: a quarter-width tile cut "ETB -11.48M" short. */}
+      <p className="mt-2 whitespace-nowrap text-xl font-bold tabular-nums tracking-tight text-slate-900 @[11rem]:text-2xl @[14rem]:text-3xl dark:text-white">{value}</p>
       <p className={`mt-auto flex items-center gap-0.5 pt-1 text-[11px] font-medium ${t.text}`}>
         {sub ?? 'Open'} <ArrowUpRight className="h-3 w-3 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
       </p>
