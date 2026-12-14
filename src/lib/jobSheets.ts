@@ -67,18 +67,49 @@ function storeSheetSection(j: JobForPrint) {
     </div>
     <p class="hint">Everything the store gives out for this job, and everything brought back from projects, is written here and signed. Write the job number on every store slip. The store keeps this sheet.</p>
 
-    <h3><span class="sec">1</span> Materials from the store</h3>
+${storeTables({ materials: 12, tools: 7, returned: 7 })}
+    <footer class="sign">
+      <span>Store keeper: ______________________ Signature: ____________</span>
+      <span>Lead: ______________________ Signature: ____________</span>
+    </footer>
+  </section>`
+}
+
+/** The store sheet's three tables, each with as many rows as asked (0 leaves it out). */
+function storeTables(n: { materials: number; tools: number; returned: number }) {
+  return [
+    n.materials ? `<h3><span class="sec">1</span> Materials from the store</h3>
     <table><thead><tr><th class="num">#</th><th class="d">Date</th><th>Item</th><th class="u">Unit</th><th class="q">Qty asked</th><th class="q">Qty given</th><th class="nm">Asked by</th><th class="sg">Given by (store)</th><th class="sg">Received by</th></tr></thead>
-      <tbody>${rows(12, 8)}</tbody></table>
-
-    <h3><span class="sec">2</span> Tools from the store <span class="sub">(to come back)</span></h3>
+      <tbody>${rows(n.materials, 8)}</tbody></table>` : '',
+    n.tools ? `<h3><span class="sec">2</span> Tools from the store <span class="sub">(to come back)</span></h3>
     <table><thead><tr><th class="num">#</th><th class="d">Date out</th><th>Tool</th><th class="u">Tag / No.</th><th class="nm">Taken by</th><th class="sg">Signature</th><th class="d">Date back</th><th class="u">Condition</th><th class="sg">Store</th></tr></thead>
-      <tbody>${rows(7, 8)}</tbody></table>
-
-    <h3><span class="sec">3</span> Items returned from projects</h3>
+      <tbody>${rows(n.tools, 8)}</tbody></table>` : '',
+    n.returned ? `<h3><span class="sec">3</span> Items returned from projects</h3>
     <table><thead><tr><th class="num">#</th><th class="d">Date</th><th>Item</th><th class="q">Qty</th><th class="u">Condition</th><th class="nm">From project / site</th><th class="nm">Returned by</th><th class="sg">Received (store)</th></tr></thead>
-      <tbody>${rows(7, 7)}</tbody></table>
+      <tbody>${rows(n.returned, 7)}</tbody></table>` : '',
+  ].join('\n')
+}
 
+export type StorePart = 'all' | 'materials' | 'tools' | 'returned'
+export const STORE_PARTS: { value: StorePart; label: string }[] = [
+  { value: 'materials', label: 'Materials' }, { value: 'tools', label: 'Tools' }, { value: 'returned', label: 'Items returned' }, { value: 'all', label: 'All three' },
+]
+
+/**
+ * An extra page for the store sheet, for when its tables fill up: the job's
+ * number and name at the top, then only rows, for one part (a full page of
+ * it) or all three. Kept stapled to the store sheet.
+ */
+function storeExtraSection(j: JobForPrint, part: StorePart) {
+  const n = part === 'all' ? { materials: 16, tools: 9, returned: 9 }
+    : { materials: part === 'materials' ? 36 : 0, tools: part === 'tools' ? 36 : 0, returned: part === 'returned' ? 36 : 0 }
+  return `<section class="store">
+    <header>
+      <div><b>${COMPANY_NAME}</b><br><span class="t">Store sheet · extra page</span></div>
+      <div class="right">${j.ref ? `<b>Job ${esc(j.ref)}</b>` : 'Job no.: ____________'}<br>Extra page no. ______</div>
+    </header>
+    <p class="hint"><b>${esc(j.title)}</b>${j.project ? ` · ${esc(j.project)}` : ''}. Carries on from the store sheet for this job; keep it stapled to it.</p>
+    ${storeTables(n)}
     <footer class="sign">
       <span>Store keeper: ______________________ Signature: ____________</span>
       <span>Lead: ______________________ Signature: ____________</span>
@@ -87,8 +118,8 @@ function storeSheetSection(j: JobForPrint) {
 }
 
 /** The job card, the store sheet, or both, as one printable document (each on its own page). */
-export function jobPrintHtml(j: JobForPrint, what: { card?: boolean; store?: boolean } = { card: true, store: true }) {
-  const parts = [what.card !== false ? jobCardSection(j) : '', what.store !== false ? storeSheetSection(j) : ''].filter(Boolean).join('')
+export function jobPrintHtml(j: JobForPrint, what: { card?: boolean; store?: boolean; extra?: StorePart } = { card: true, store: true }) {
+  const parts = [what.card !== false ? jobCardSection(j) : '', what.store !== false ? storeSheetSection(j) : '', what.extra ? storeExtraSection(j, what.extra) : ''].filter(Boolean).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>${j.ref ? esc(j.ref) + ' · ' : ''}${esc(j.title)}</title>
   <style>
     @page { size: A4 portrait; margin: 10mm; }

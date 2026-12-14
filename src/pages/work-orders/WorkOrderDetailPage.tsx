@@ -16,7 +16,7 @@ import {
 } from '@/hooks/useWorkOrderRatings'
 import { Pill } from '@/components/record/Record'
 import { WO_STATUS, useMyJobIds, useWorkOrderPeople, type WorkOrderBoardRow } from '@/lib/workOrders'
-import { jobPrintHtml } from '@/lib/jobSheets'
+import { jobPrintHtml, STORE_PARTS, type StorePart } from '@/lib/jobSheets'
 import { printHtml, overtimeFormHtml, useOtRates } from '@/lib/overtimeSheets'
 import { blockerEffect } from '@/lib/workOrderBlockers'
 import { BlockersCard } from './WorkOrderBlockers'
@@ -876,12 +876,21 @@ function PrintJobPapers({ wo, leadName }: { wo: WorkOrder & { code?: string | nu
     lead: leadName, note: wo.scope_of_work && wo.scope_of_work !== wo.title ? wo.scope_of_work : '',
     crew: (data?.people ?? []).filter(p => p.on_crew && !p.is_lead).map(p => p.name),
   })
-  const go = (what: { card?: boolean; store?: boolean }) => { if (!printHtml(jobPrintHtml(job(), what))) toast('Allow pop-ups to print', 'error') }
+  const go = (what: { card?: boolean; store?: boolean; extra?: StorePart }) => { if (!printHtml(jobPrintHtml(job(), what))) toast('Allow pop-ups to print', 'error') }
+  const [extra, setExtra] = useState<StorePart>('materials')
   const btn = 'inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300'
   return (
     <>
       <button onClick={() => go({ card: true, store: false })} className={btn} title="For the lead: the job, the crew, and a row for each day's progress"><Printer className="h-3.5 w-3.5" /> Job card</button>
       <button onClick={() => go({ card: false, store: true })} className={btn} title="For the store: materials and tools given out for this job, and items returned from projects"><Printer className="h-3.5 w-3.5" /> Store sheet</button>
+      <span className="inline-flex items-center overflow-hidden rounded-md border text-sm dark:border-slate-600">
+        <button onClick={() => go({ card: false, store: false, extra })} title="When the store sheet's table runs out: a page of more rows, with the job number on it, to staple to the sheet"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-slate-600 dark:text-slate-300"><Printer className="h-3.5 w-3.5" /> Extra store page</button>
+        <select value={extra} onChange={e => setExtra(e.target.value as StorePart)} aria-label="Which table the extra page is for"
+          className="border-l bg-transparent px-2 py-2 text-slate-600 outline-none dark:border-slate-600 dark:text-slate-300">
+          {STORE_PARTS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </span>
       <button onClick={overtime} className={btn} title="The overtime form for this job: its code, project and crew filled in, to tick and sign"><Printer className="h-3.5 w-3.5" /> Overtime sheet</button>
     </>
   )
