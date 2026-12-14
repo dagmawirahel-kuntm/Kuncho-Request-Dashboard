@@ -166,7 +166,7 @@ export function parseReport(text: string, workers: PasteWorker[], cols: PasteCol
     const L = layout ?? { name: 0, days: [1, 2, 3, 4, 5, 6, 7], where: 8, ot: 9 }
     const name = (cells[L.name] ?? '').trim()
     // The Piece work block starts below the workers (parsePieces reads it).
-    if (isPieceStart(name) || isNewWorkersStart(name)) break
+    if (isPieceStart(name) || isNewWorkersStart(name) || isOurStaffStart(name)) break
     // The template's totals and its grey example row are not workers.
     if (!name || /^(total|sum|ድምር|example|e\.g\.?\b|ምሳሌ)/i.test(name)) continue
     const problems: string[] = []
@@ -371,7 +371,7 @@ export function parseNewWorkers(text: string): PasteNewWorker[] {
     if (tabbed && !raw.includes('\t')) continue
     const c = cellsOf(raw)
     const name = (c[L.name] ?? '').trim()
-    if (isPieceStart(name)) break
+    if (isPieceStart(name) || isOurStaffStart(name)) break
     if (!name || /^(example|e\.g|ምሳሌ)/i.test(name)) continue
     const rate = Number((c[L.rate] ?? '').replace(/[^\d.]/g, ''))
     out.push({ line: at + 1, name, phone: (c[L.phone] ?? '').trim(), trade: (c[L.trade] ?? '').trim(), rate: rate > 0 ? rate : null })
@@ -388,4 +388,77 @@ export function matchTrade(text: string, trades: { trade_tag: string; codename_e
   if (exact.length === 1) return exact[0].trade_tag
   const part = trades.filter(x => names(x).some(n => n && (n.startsWith(t) || t.startsWith(n))))
   return part.length === 1 ? part[0].trade_tag : null
+}
+
+// ── Our staff on site in the report ───────────────────────────────────────
+// The draft's Our staff on site block (601): workshop and site staff on
+// salary who worked on this site. A day is 1 (all day), AM (the morning),
+// PM (after lunch) or empty. Not pay: it goes to the sign-in sheet and the
+// project's costs, through record_site_staff.
+
+export type SiteDay = '' | 'full' | 'am' | 'pm'
+export type PasteStaffRow = {
+  line: number
+  name: string
+  staff_id: string | null
+  candidates: PasteWorker[]
+  /** Index 0–6 (Mon–Sun); undefined where the cell couldn't be read. */
+  days: (SiteDay | undefined)[]
+  problems: string[]
+}
+
+/** Is this line the Our staff on site block's title or header? Worker rows stop here. */
+export const isOurStaffStart = (firstCell: string) => /^(our staff|staff on site|salaried|የድርጅቱ|ቋሚ)/i.test(norm(firstCell))
+
+const SITE_FULL = new Set(['1', '1.0', 'x', '✓', '✔', 'full', 'f', 'all', 'all day', 'ሙሉ', 'ሙሉ ቀን'])
+const SITE_AM = new Set(['am', 'a.m.', 'a m', 'morning', 'morn', 'm', 'ጠዋት', 'ጧት'])
+const SITE_PM = new Set(['pm', 'p.m.', 'p m', 'afternoon', 'after lunch', 'aft', 'ከሰዓት', 'ከሰአት', 'ከሰዓት በኋላ'])
+
+export function parseSiteDay(raw: string): { day: SiteDay | null; problem: string | null } {
+  const s = raw.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (NONE.has(s)) return { day: '', problem: null }
+  if (SITE_FULL.has(s)) return { day: 'full', problem: null }
+  if (SITE_AM.has(s)) return { day: 'am', problem: null }
+  if (SITE_PM.has(s)) return { day: 'pm', problem: null }
+  if (HALF.has(s)) return { day: null, problem: `"${raw.trim()}": for half a day write AM or PM` }
+  return { day: null, problem: `"${raw.trim()}": write 1, AM or PM` }
+}
+
+export function parseOurStaff(text: string, staff: PasteWorker[]): PasteStaffRow[] {
+  const lines = text.replace(/\r/g, '').split('\n')
+  const title = lines.findIndex(l => isOurStaffStart(cellsOf(l)[0] ?? ''))
+  if (title < 0) return []
+  // Its header: the next line naming three or more weekdays.
+  let at = title
+  let dayCols: number[] = [1, 2, 3, 4, 5, 6, 7]
+  for (let i = title; i < Math.min(lines.length, title + 4); i++) {
+    const c = cellsOf(lines[i]); const d = c.map(dayIndex)
+    if (d.filter(x => x >= 0).length >= 3) {
+      dayCols = Array(7).fill(-1); d.forEach((x, col) => { if (x >= 0 && dayCols[x] < 0) dayCols[x] = col })
+      at = i; break
+    }
+  }
+  const out: PasteStaffRow[] = []
+  for (let i = at + 1; i < lines.length; i++) {
+    const raw = lines[i]
+    if (!raw.trim()) continue
+    const c = cellsOf(raw)
+    const name = (c[0] ?? '').trim()
+    if (isPieceStart(name) || isNewWorkersStart(name)) break
+    if (!name || /^(total|example|e\.g|ምሳሌ|ድምር)/i.test(name)) continue
+    const problems: string[] = []
+    const days: PasteStaffRow['days'] = Array(7).fill(undefined)
+    for (let d = 0; d < 7; d++) {
+      if (dayCols[d] < 0) continue
+      const r = parseSiteDay(c[dayCols[d]] ?? '')
+      if (r.problem) { problems.push(`${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d]}: ${r.problem}`); continue }
+      days[d] = r.day ?? undefined
+    }
+    // A name the draft wrote in, with no days: not here this week.
+    if (days.every(x => !x) && !problems.length) continue
+    const candidates = matchWorker(name, staff)
+    if (!candidates.length) problems.push('Not one of our staff: check the name')
+    out.push({ line: i + 1, name, staff_id: candidates.length === 1 ? candidates[0].id : null, candidates: candidates.length > 1 ? candidates : [], days, problems })
+  }
+  return out
 }

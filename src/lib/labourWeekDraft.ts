@@ -2,7 +2,8 @@
 // in with what Kuncho already knows — the PM, the week, the workers they had
 // lately and their open piece / fixed-price jobs with each crew — so the PM
 // only writes the days. It reads back through Paste a report (labourPaste):
-// worker rows, then the Piece work block, which each job's Code ties back.
+// worker rows, Our staff on site, then the Piece work block, which each
+// job's Code ties back.
 import type { PieceJob } from '@/lib/labourDay'
 import { jobCode } from '@/lib/labourPaste'
 
@@ -29,6 +30,8 @@ type DraftInput = {
   /** Trades a new worker can have, as the PM would write them ("Carpenter · አናጢ"). */
   trades?: string[]
   blankRows?: number
+  /** Our staff on salary lately on this site (601), for the Our staff on site block. */
+  ourStaff?: string[]
 }
 
 export async function downloadWeekDraft(input: DraftInput) {
@@ -42,7 +45,7 @@ export async function downloadWeekDraft(input: DraftInput) {
 }
 
 /** The draft workbook's bytes. */
-export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, projects = [], trades = [], blankRows = 8 }: DraftInput): Promise<ArrayBuffer> {
+export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, projects = [], trades = [], blankRows = 8, ourStaff = [] }: DraftInput): Promise<ArrayBuffer> {
   const ExcelJS = (await import('exceljs')).default
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Week report', { views: [{ state: 'frozen', xSplit: 1, ySplit: 7 }] })
@@ -102,6 +105,31 @@ export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, proj
   }
   total.getCell(11).value = { formula: `SUM(K${firstWorker}:K${lastWorker})` }
   r += 2
+
+  // ── Our staff on site ──
+  // Workshop and site staff on salary who worked here (601). Not pay: it
+  // goes to the sign-in sheet as on site and the day to the project's costs.
+  const GREEN = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE3F4EA' } } as const
+  ws.getCell(r, 1).value = 'Our staff on site · የድርጅቱ ሠራተኞች'
+  ws.getCell(r, 1).font = { bold: true, size: 12 }
+  ws.getCell(r, 3).value = 'Workshop and site staff on salary who worked here. 1 = all day · AM = morning · PM = after lunch · empty = not here. Not paid from this sheet.'
+  ws.getCell(r, 3).font = { italic: true, color: { argb: 'FF5B6675' } }
+  r++
+  const sh = ws.getRow(r)
+  sh.values = ['Our staff (full name)', ...DAYS]
+  sh.eachCell(c => { c.font = { bold: true }; c.fill = GREEN; c.border = box; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true } })
+  r++
+  for (const n of [...ourStaff, ...Array.from({ length: 4 }, () => '')]) {
+    const row = ws.getRow(r)
+    row.getCell(1).value = n || null
+    row.getCell(1).border = box
+    for (let c = 2; c <= 8; c++) {
+      const cell = row.getCell(c); cell.fill = YELLOW; cell.border = box; cell.alignment = { horizontal: 'center' }
+      cell.dataValidation = { type: 'list', allowBlank: true, showErrorMessage: false, formulae: ['"1,AM,PM"'] }
+    }
+    r++
+  }
+  r++
 
   // ── New workers ──
   ws.getCell(r, 1).value = 'New workers · አዲስ ሠራተኞች'

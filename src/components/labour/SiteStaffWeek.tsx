@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PastedStaff } from '@/components/labour/PasteReportDialog'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
@@ -21,7 +22,11 @@ const firstWord = (s: string) => s.trim().split(/\s+/)[0]
 // same as Labour → Our staff on site: it shows on the sign-in sheet as on
 // site and the salary day goes on the project. Casual day workers stay on
 // the grid above.
-export function SiteStaffWeek({ project, projectName, dates, today }: { project: string; projectName: string; dates: string[]; today: string }) {
+export function SiteStaffWeek({ project, projectName, dates, today, incoming = null }: {
+  project: string; projectName: string; dates: string[]; today: string
+  /** Rows read from the PM's Excel report; n changes each time it's read. */
+  incoming?: { n: number; rows: PastedStaff[] } | null
+}) {
   const qc = useQueryClient()
   const { toast } = useToast()
   const { data: crew = [] } = useOtCrew()
@@ -60,6 +65,26 @@ export function SiteStaffWeek({ project, projectName, dates, today }: { project:
     setSkipped({})
   }, [saved])
 
+  // A report read in: its days replace these people's days on the grid, unsaved.
+  const applied = useRef(0)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!incoming || !loaded || applied.current === incoming.n) return
+    applied.current = incoming.n
+    setOrder(o => [...new Set([...o, ...incoming.rows.map(r => r.staff_id)])])
+    setGrid(g => {
+      const n = { ...g }
+      for (const r of incoming.rows) {
+        const row = { ...(n[r.staff_id] ?? {}) }
+        r.days.forEach((d, i) => { if (d !== undefined && dates[i] <= today) row[dates[i]] = d })
+        n[r.staff_id] = row
+      }
+      return n
+    })
+    box.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming?.n, loaded])
+
   const name = (id: string) => crew.find(c => c.id === id)?.employee_name ?? 'Someone'
   const rows = [...order].sort((a, b) => name(a).localeCompare(name(b)))
   const at = (sid: string, d: string): Val => grid[sid]?.[d] ?? ''
@@ -94,7 +119,7 @@ export function SiteStaffWeek({ project, projectName, dates, today }: { project:
   }
 
   return (
-    <div className="rounded-2xl border bg-white dark:border-slate-700 dark:bg-slate-800">
+    <div ref={box} className="scroll-mt-4 rounded-2xl border bg-white dark:border-slate-700 dark:bg-slate-800">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
         <HardHat className="h-4 w-4 text-brand" />
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Our staff on site</h2>
