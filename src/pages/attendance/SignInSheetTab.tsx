@@ -252,15 +252,19 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
     setCopying(false)
   }
 
+  // Printed as weekly pages (a week to a page, Sundays left out), which
+  // takes a fraction of the paper of a sheet a day.
   function printMonth() {
     const w = window.open('', '_blank')
     if (!w) { toast('Allow pop-ups to print the month', 'error'); return }
     const label = groups.find(g => g.value === group)?.label ?? 'All'
-    const sections = daysBetween(month.start, month.end).filter(d => !isSunday(d)).map(d => {
-      const off = (p: AttendancePerson) => monthLeave.some(l => l.staff_id === p.staff_id && l.status === 'approved' && d >= l.start_date && d <= l.end_date)
-      return daySections(shown.filter(p => !off(p)), shown.filter(off), d, label, sheetRef(group, d), holidays.find(h => h.holiday_date === d)?.name ?? null)
-    }).join('')
-    w.document.write(sheetDoc(`Sign-in sheets ${ecMonthLabel(ecMonthOf(day))}`, sections))
+    const workDays = daysBetween(month.start, month.end).filter(d => !isSunday(d))
+    const weeks = new Map<string, string[]>()
+    for (const d of workDays) { const m = mondayOf(d); weeks.set(m, [...(weeks.get(m) ?? []), d]) }
+    const leaveOn = (sid: string, d: string) => monthLeave.some(l => l.staff_id === sid && l.status === 'approved' && d >= l.start_date && d <= l.end_date)
+    const holidayOn = (d: string) => holidays.find(h => h.holiday_date === d)?.name ?? null
+    const sections = [...weeks].map(([m, days]) => weekSections(shown, days, label, weekRef(group, m), leaveOn, holidayOn)).join('')
+    w.document.write(weekDoc(`Sign-in sheets ${ecMonthLabel(ecMonthOf(day))}`, sections))
     w.document.close(); w.focus()
     setTimeout(() => w.print(), 600)
   }
@@ -284,7 +288,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
           <b>Same paper as always.</b> Print the day's sheet; everyone signs when they come in and again after lunch, and HR writes <b>L</b> in the late box for whoever came late.
           Then photograph the signed pages onto the day, mark each person here from the paper, and approve. Each person's record counts their days, absences and how many times they were late.
           {' '}<b>Weekly sheet:</b> one page for Monday to Saturday; photograph it and put the photo on the whole week in one go.
-          {' '}<b>Power cuts:</b> print the whole month ahead; each day's sheet is uploaded and marked on that day or after, never before.
+          {' '}<b>Power cuts:</b> print the whole month ahead, a week to a page; each day's sheet is uploaded and marked on that day or after, never before.
         </p>
       </div>
 
@@ -305,7 +309,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
           className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
           <Printer className="h-3.5 w-3.5" /> Print the week
         </button>
-        <button onClick={printMonth} title="For power cuts: every working day of the month, printed ahead. Each day is uploaded and marked on the day or after."
+        <button onClick={printMonth} title="For power cuts: the whole month printed ahead, a week to a page. Each day is uploaded and marked on the day or after."
           className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
           <Printer className="h-3.5 w-3.5" /> Print the month ({ecMonthLabel(ecMonthOf(day))})
         </button>
@@ -480,7 +484,12 @@ function sheetDoc(title: string, sections: string) {
  */
 function weekSheetHtml(people: AttendancePerson[], days: string[], group: string, ref: string,
   leaveOn: (staffId: string, day: string) => boolean, holidayOn: (day: string) => string | null) {
-  const per = 16
+  return weekDoc(ref, weekSections(people, days, group, ref, leaveOn, holidayOn))
+}
+
+function weekSections(people: AttendancePerson[], days: string[], group: string, ref: string,
+  leaveOn: (staffId: string, day: string) => boolean, holidayOn: (day: string) => string | null) {
+  const per = 18
   const pages: AttendancePerson[][] = []
   for (let i = 0; i < Math.max(people.length, 1); i += per) pages.push(people.slice(i, i + per))
   const first = new Date(days[0] + 'T00:00:00'), last = new Date(days[days.length - 1] + 'T00:00:00')
@@ -500,14 +509,18 @@ function weekSheetHtml(people: AttendancePerson[], days: string[], group: string
       </header>
       <table>
         <thead><tr><th rowspan="2" class="num">#</th><th rowspan="2" class="name">Name</th>${dayHead}</tr><tr>${halves}</tr></thead>
-        <tbody>${list.map((p, i) => row(p, start + i + 1)).join('')}${n === pages.length ? row(null, 0) + row(null, 0) : ''}</tbody>
+        <tbody>${list.map((p, i) => row(p, start + i + 1)).join('')}${n === pages.length && list.length <= per - 2 ? row(null, 0) + row(null, 0) : ''}</tbody>
       </table>
       <footer>
         <span>Sign in your own hand in today's column when you arrive and again after lunch. HR writes <b>L</b> in the small corner box for anyone late.</span>
         <span>Checked by HR: ____________________ Signature: __________</span>
       </footer>
     </section>`
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(ref)}</title>
+  return pages.map((l, i) => page(l, i * per, i + 1)).join('')
+}
+
+function weekDoc(title: string, sections: string) {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
   <style>
     @page { size: A4 landscape; margin: 8mm; }
     body { font-family: Arial, "Noto Sans Ethiopic", sans-serif; color: #111; margin: 0; }
@@ -520,10 +533,10 @@ function weekSheetHtml(people: AttendancePerson[], days: string[], group: string
     th.h { font-size: 7.5px; font-weight: normal; color: #333; }
     .st { border-left: 1.8px solid #111; }
     .num { width: 6mm; text-align: center; } .name { width: 42mm; text-align: left; }
-    td { height: 9.4mm; } td.name span { display: block; font-size: 7.5px; color: #666; }
+    td { height: 8.3mm; } td.name span { display: block; font-size: 7.5px; color: #666; }
     td.s { position: relative; }
     td.s::after { content: ''; position: absolute; top: 1px; right: 1px; width: 3.2mm; height: 3.2mm; border: .6px solid #888; }
     .hol { background: #eee; } .leave { background: #f1f1f1; color: #666; text-align: center; font-size: 8px; font-style: italic; }
     footer { display: flex; justify-content: space-between; font-size: 8.5px; margin-top: 5px; }
-  </style></head><body>${pages.map((l, i) => page(l, i * per, i + 1)).join('')}</body></html>`
+  </style></head><body>${sections}</body></html>`
 }
