@@ -94,7 +94,7 @@ export default function LabourSiteStaffPage() {
           <button onClick={() => setQ('date', addDays(date, 1))} disabled={date >= today} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-700" aria-label="Day after"><ChevronRight className="h-4 w-4" /></button>
           <span className="text-sm text-slate-500">{dayLabel(date)}</span>
         </div>
-        <SearchableSelect className="min-w-[14rem] flex-1" value={project} onChange={v => setQ('project', v)} options={sites.map(p => ({ id: p.project_id, label: projectLabel(p) }))} placeholder="Which site?" />
+        <SearchableSelect className="min-w-[14rem] flex-1" value={project} onChange={v => v && setQ('project', v)} options={sites.map(p => ({ id: p.project_id, label: projectLabel(p) }))} placeholder="Which site?" />
       </div>
 
       {!project ? (
