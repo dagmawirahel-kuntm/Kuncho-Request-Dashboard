@@ -302,12 +302,13 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
   const [reading, setReading] = useState(false)
   const [readNote, setReadNote] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
   const [unsure, setUnsure] = useState<Set<string>>(new Set())
-  useEffect(() => { setReadNote(null); setUnsure(new Set()) }, [day, group])
+  const [badPhotos, setBadPhotos] = useState<Record<string, string>>({})
+  useEffect(() => { setReadNote(null); setUnsure(new Set()); setBadPhotos({}) }, [day, group])
   async function fillFromPhotos(paths: string[]) {
     if (!editable || !paths.length) return
     setReading(true); setReadNote(null)
     const targets = scanTargets()
-    const next: Record<string, Mark> = {}, doubt = new Set<string>(), problems: string[] = []
+    const next: Record<string, Mark> = {}, doubt = new Set<string>(), problems: string[] = [], bad: Record<string, string> = {}
     const pagesRead = new Set<string>()
     let signed = 0, late = 0, blank = 0
     for (const [n, path] of paths.entries()) {
@@ -319,6 +320,9 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         const res = await scanSheetPhoto(blob, targets)
         const name = paths.length > 1 ? `Photo ${n + 1}` : 'The photo'
         if (!res.ok) {
+          bad[path] = res.reason === 'no-marks' ? 'No corner marks found (a sheet printed before, or the marks are cut off)'
+            : res.reason === 'no-code' ? 'The code strip under the table could not be read'
+            : 'A sign-in page, but not for this day or group, or printed before the list changed'
           problems.push(res.reason === 'no-marks' ? `${name}: no corner marks found. Only sheets printed from now on can be read, and all four black marks must be in the picture.`
             : res.reason === 'no-code' ? `${name}: the code strip under the table couldn't be read. Retake it flat, in good light.`
             : `${name} is a sign-in page, but not this day's (or this group's), or the list has changed since it was printed.`)
@@ -339,9 +343,12 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
           }
         })
       } catch (e) {
+        bad[path] = (e as Error).message
         problems.push(`Photo ${n + 1}: ${(e as Error).message}`)
       }
     }
+    setBadPhotos(b => { const o = { ...b }; for (const x of paths) delete o[x]; return { ...o, ...bad } })
+    if (Object.keys(bad).length) problems.push('Replace the red photo with a new one, or remove it.')
     setTyped(t => ({ ...t, ...next }))
     setUnsure(doubt)
     setReading(false)
@@ -350,6 +357,35 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
       ? { tone: doubt.size || problems.length ? 'warn' : 'ok', text: `Filled from ${pagesRead.size} page${pagesRead.size === 1 ? '' : 's'}: ${signed} signed, ${late} late, ${blank} not signed.${doubt.size ? ` ${doubt.size} box${doubt.size === 1 ? ' was' : 'es were'} unclear (in yellow): check against the photo.` : ''} Check it, then save.${problems.length ? ' ' + problems.join(' ') : ''}` }
       : { tone: 'warn', text: problems.join(' ') || 'Nothing could be read from the photo.' })
   }
+  // A wrong or unreadable photo: replace it with a new one, or remove it,
+  // on this day and on every other day it was put on (the weekly sheet).
+  async function swapPhoto(old: string, neu: string | null) {
+    const { data: hits, error } = await supabase.from('attendance_sheets').select('id, week_start, photo_paths, approved_at')
+      .eq('kind', 'day').contains('photo_paths', [old])
+    if (error) { toast(error.message, 'error'); return false }
+    const list = (hits ?? []) as { id: string; week_start: string; photo_paths: string[]; approved_at: string | null }[]
+    const others = list.filter(h => h.week_start !== day).length
+    if (!neu && !window.confirm(`Remove this photo${others ? ` from this day and from the ${others} other day${others === 1 ? '' : 's'} of the week it was put on` : ''}? The file is deleted.`)) return false
+    let done = 0, kept = 0
+    for (const h of list) {
+      if (h.approved_at && !isHr) { kept++; continue }
+      const paths = neu ? h.photo_paths.map(x => (x === old ? neu : x)) : h.photo_paths.filter(x => x !== old)
+      const { error: e } = await supabase.from('attendance_sheets').update({ photo_paths: paths }).eq('id', h.id)
+      if (e) { toast(e.message, 'error'); kept++ } else done++
+    }
+    if (!kept && !/^https?:/.test(old)) await supabase.storage.from('staff-documents').remove([old])
+    qc.invalidateQueries({ queryKey: ['sign-in-sheet'] })
+    setBadPhotos(b => { const o = { ...b }; delete o[old]; return o })
+    toast(`${neu ? 'Replaced' : 'Removed'} on ${done} day${done === 1 ? '' : 's'}${kept ? ` (${kept} approved day${kept === 1 ? '' : 's'} left as ${kept === 1 ? 'it is' : 'they are'})` : ''}`, done ? 'success' : 'info')
+    return true
+  }
+  async function replacePhoto(old: string, neu: string) {
+    if (await swapPhoto(old, neu)) await fillFromPhotos([neu])
+  }
+  async function removePhoto(path: string) {
+    if (await swapPhoto(path, null)) setReadNote(null)
+  }
+
   // A day whose photo is in but nothing is marked yet: fill it from the photo straight away.
   const [autoRead, setAutoRead] = useState('')
   useEffect(() => {
@@ -404,6 +440,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
             : sheet?.entered_at ? 'Marked, waiting for HR to approve' : sheet?.printed_at ? 'Printed, not marked yet' : 'Not printed yet'}
         </span>
         <SheetPhotos paths={sheet?.photo_paths ?? []} folder="attendance-sheets" name={ref} canAdd={!approved || isHr}
+          flags={badPhotos} onRemove={removePhoto} onReplace={replacePhoto}
           onAdded={async all => {
             const before = sheet?.photo_paths ?? []
             const s2 = await ensureSheet({ photo_paths: all })
