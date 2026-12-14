@@ -23,9 +23,9 @@ export type ScanCell = { row: number; day: number; half: 'am' | 'pm'; what: 'sig
 export type ScanLayout = { width: number; height: number; cells: ScanCell[] }
 
 /** The daily page (A4 portrait): # · name · morning signature · late · after-lunch signature · late · remark. */
-export const DAY_COLS = { num: 6, name: 46, sig: 36, late: 11, rem: 28 }
+export const DAY_COLS = { num: 6, name: 42, sig: 34, late: 10, rem: 24 }
 export const DAY_ROW = 7.6
-export const DAY_WIDTH = DAY_COLS.num + DAY_COLS.name + 2 * (DAY_COLS.sig + DAY_COLS.late) + DAY_COLS.rem // 174 mm
+export const DAY_WIDTH = DAY_COLS.num + DAY_COLS.name + 2 * (DAY_COLS.sig + DAY_COLS.late) + DAY_COLS.rem // 160 mm
 
 export function dayLayout(rows: number): ScanLayout {
   const c = DAY_COLS, cells: ScanCell[] = []
@@ -46,7 +46,7 @@ export function dayLayout(rows: number): ScanLayout {
  */
 export const WEEK_COLS = { num: 6, name: 40 }
 export const WEEK_ROW = 7.8
-export const WEEK_WIDTH = 265
+export const WEEK_WIDTH = 250
 export const WEEK_LATE = 4 // the L box after each signature box
 /** Width of one signature box when the page has this many days. */
 export const weekSignWidth = (days: number) => (WEEK_WIDTH - WEEK_COLS.num - WEEK_COLS.name) / (2 * days) - WEEK_LATE
@@ -98,7 +98,11 @@ export function framedTable(tableHtml: string, widthMm: number, bits: number[]) 
 }
 
 export const FRAME_CSS = `
-    .scan-frame { margin: 0 auto; }
+    /* The marks sit in the frame's own side padding, and table + marks stay under
+       the width a browser leaves with half-inch margins (184 mm portrait, 271 mm
+       landscape): a browser that prints with its own margins cuts off anything
+       past them, and a cut mark can't be found. */
+    .scan-frame { margin: 0 auto; padding: 0 ${MARK + MARK_GAP}mm; }
     .scan-body { position: relative; }
     .scan-body .mk { position: absolute; width: ${MARK}mm; height: ${MARK}mm; }
     .scan-body .tl { left: -${MARK + MARK_GAP}mm; top: 0; } .scan-body .tr { right: -${MARK + MARK_GAP}mm; top: 0; }
