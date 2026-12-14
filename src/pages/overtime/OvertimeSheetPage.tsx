@@ -237,7 +237,8 @@ export default function OvertimeSheetPage() {
   function print() {
     if (!sheet) return
     const html = overtimeFormHtml({ ref: sheet.ref, written_by: writtenBy }, groups.map(g => ({
-      work_date: g.work_date, project: projectName(g.project_id) + (g.work_order_id && jobById.get(g.work_order_id)?.code ? ` · job ${jobById.get(g.work_order_id)?.code}` : ''), kinds: g.kinds, hours: Number(g.hours) || 0, task: g.task,
+      work_date: g.work_date, project: projectName(g.project_id), kinds: g.kinds, hours: Number(g.hours) || 0, task: g.task,
+      job: g.work_order_id ? [jobById.get(g.work_order_id)?.code, jobById.get(g.work_order_id)?.title].filter(Boolean).join(' · ') : '',
       names: g.staff.map(s => nameOf.get(s) ?? savedById.get(g.lineOf[s])?.employee_name ?? ''),
     })), [], rates)
     if (!printHtml(html)) toast('Allow pop-ups to print', 'error')

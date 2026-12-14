@@ -146,21 +146,26 @@ export function otKindInfo(k: OtKind, r: OtRates = DEFAULT_RATES): string {
 
 export type CrewMember = { id: string; employee_name: string; role: string | null; staff_type: string | null }
 
-/** Staff who can be put on an overtime sheet (not terminated), for the tick lists. */
+/**
+ * Staff who can be put on an overtime sheet or a workshop job (active, not
+ * terminated), for the tick lists. Through ot_crew() (594) so PMs and
+ * operations managers, who can't read the staff table, get everyone too.
+ */
 export function useOtCrew() {
   return useQuery({
     queryKey: ['overtime-crew'],
     staleTime: 10 * 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('staff').select('id, employee_name, role, staff_type, status')
-        .is('termination_date', null).order('employee_name')
+      const { data, error } = await supabase.rpc('ot_crew')
       if (error) throw error
-      return ((data ?? []) as (CrewMember & { status: string | null })[]).filter(s => !s.status || /active/i.test(s.status))
+      return (data ?? []) as CrewMember[]
     },
   })
 }
 
-export type PrintGroup = { work_date: string; project: string; kinds: OtKind[]; hours: number; task: string; names: string[] }
+export type PrintGroup = { work_date: string; project: string; kinds: OtKind[]; hours: number; task: string; names: string[]; job?: string }
+/** A blank form printed for one job order: its code and title, project and crew filled in. */
+export type PrintJob = { code: string | null; title: string; project: string }
 
 /**
  * The paper form, laid out as PMs fill it: per group, the date, the project,
@@ -168,12 +173,12 @@ export type PrintGroup = { work_date: string; project: string; kinds: OtKind[]; 
  * the names to tick, each with a signature box. Blank: one group listing the
  * whole crew to tick. Filled: each saved group with the names ticked.
  */
-export function overtimeFormHtml(sheet: { ref: string; written_by: string } | null, groups: PrintGroup[] | null, crew: string[] = [], rates: OtRates = DEFAULT_RATES) {
+export function overtimeFormHtml(sheet: { ref: string; written_by: string } | null, groups: PrintGroup[] | null, crew: string[] = [], rates: OtRates = DEFAULT_RATES, forJob: PrintJob | null = null) {
   const box = (on: boolean) => `<span class="cb">${on ? '✓' : ''}</span>`
   const fmt = (d: string) => `${new Date(d + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(d)}`
   const blocks: (PrintGroup & { blank: boolean })[] = groups?.length
     ? groups.map(g => ({ ...g, blank: false }))
-    : [{ work_date: '', project: '', kinds: [], hours: 0, task: '', names: crew, blank: true }]
+    : [{ work_date: '', project: forJob?.project ?? '', kinds: [], hours: 0, task: '', names: crew, blank: true, job: forJob ? [forJob.code, forJob.title].filter(Boolean).join(' · ') : '' }]
   const block = (g: PrintGroup & { blank: boolean }, i: number) => {
     const names = g.blank ? [...g.names, '', '', ''] : g.names
     const half = Math.ceil(names.length / 2)
@@ -185,18 +190,19 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
     <section>
       <header>
         <div><b>${COMPANY_NAME}</b><br><span class="t">Overtime sheet</span></div>
-        <div class="right">${sheet ? `<b>${esc(sheet.ref)}</b>` : 'Sheet no. (office): ____________'}<br>Group ${i + 1} of ${blocks.length}</div>
+        <div class="right">${sheet ? `<b>${esc(sheet.ref)}</b>` : 'Sheet no. (office): ____________'}<br>${forJob ? `For job <b>${esc(forJob.code ?? forJob.title)}</b>` : `Group ${i + 1} of ${blocks.length}`}</div>
       </header>
       <div class="grid">
         <div><label>Date</label><div class="field">${g.work_date ? fmt(g.work_date) : ''}</div></div>
         <div class="wide"><label>Project</label><div class="field">${esc(g.project)}</div></div>
+        <div class="wide"><label>Job order${forJob || g.job ? '' : ' (if any)'}</label><div class="field${forJob ? ' job' : ''}">${esc(g.job ?? '')}</div></div>
         <div><label>Hours</label><div class="field hours">${g.hours || ''}</div></div>
       </div>
       <div class="kinds"><label>Time</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${k.label}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
       <div class="info"><b>Which box to tick</b>${OT_KINDS.map(k => `<div><b>${k.label}:</b> ${esc(otKindInfo(k.value, rates))}</div>`).join('')}
         <div>Evening that runs past 22:00: put the hours after 22:00 in another group with Night. Tick Night together with Sunday or Holiday when the work ran into the night on those days. Different hours or projects: use another group.</div></div>
       <div class="task"><label>Work done</label><div class="field">${esc(g.task)}</div></div>
-      <p class="hint">${g.blank ? 'Tick everyone who worked this overtime; each signs their own line.' : `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`}</p>
+      <p class="hint">${g.blank && forJob ? 'The crew of this job is listed: tick everyone who worked this overtime; each signs their own line. Someone new to the job: write their name on a spare line, and why they joined in Work done.' : g.blank ? 'Tick everyone who worked this overtime; each signs their own line.' : `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`}</p>
       <div class="two">${table(cols[0], 0)}${cols[1].length ? table(cols[1], half) : '<div></div>'}</div>
       <footer>
         <span>Written by (PM / workshop lead): <b>${sheet ? esc(sheet.written_by) : '______________________'}</b> &nbsp; Signature: ______________</span>
@@ -213,7 +219,8 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
     header .t { font-size: 16px; font-weight: bold; } .right { text-align: right; }
     label { display: block; font-size: 9px; color: #555; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
     .field { border: 1px solid #555; min-height: 24px; padding: 4px 6px; font-size: 12px; box-sizing: border-box; }
-    .grid { display: grid; grid-template-columns: 200px 1fr 80px; gap: 8px; }
+    .grid { display: grid; grid-template-columns: 150px 1fr 1fr 70px; gap: 8px; }
+    .field.job { font-weight: bold; }
     .hours { text-align: center; font-weight: bold; font-size: 14px; }
     .kinds { margin-top: 8px; font-size: 12px; } .kinds label { display: inline-block; margin-right: 10px; }
     .cb { display: inline-block; width: 13px; height: 13px; border: 1.3px solid #333; text-align: center; line-height: 13px; font-size: 11px; vertical-align: -2px; }

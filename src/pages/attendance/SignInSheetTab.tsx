@@ -35,6 +35,14 @@ function iso(d: Date) {
 }
 const shift = (date: string, days: number) => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + days); return iso(d) }
 const ecLong = (d: string) => { const e = toEthiopian(d); return `${e.day} ${ETHIOPIAN_MONTHS[e.month - 1]} ${e.year}` }
+function mondayOf(date: string) {
+  const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d)
+}
+/** The weekly page's reference: group + Ethiopian date of its Monday. */
+function weekRef(group: string, monday: string) {
+  const e = toEthiopian(monday)
+  return `SIGN-${GROUP_CODE[group] ?? 'GRP'}-W${e.year}${String(e.month).padStart(2, '0')}${String(e.day).padStart(2, '0')}`
+}
 function sheetRef(group: string, day: string) {
   const e = toEthiopian(day)
   return `SIGN-${GROUP_CODE[group] ?? 'GRP'}-${e.year}${String(e.month).padStart(2, '0')}${String(e.day).padStart(2, '0')}`
@@ -204,6 +212,46 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
   // day (Sundays left out). Each day is still uploaded and marked on the day.
   const month = useMemo(() => ecMonthRange(ecMonthOf(day)), [day])
   const { data: monthLeave = [] } = useTeamLeave(month.start, month.end)
+  // The week on one page: Monday–Saturday, a signature box for the morning
+  // and after lunch of each day, with HR's late box in its corner.
+  const monday = mondayOf(day)
+  const weekDays = useMemo(() => daysBetween(monday, shift(monday, 5)), [monday])
+  const { data: weekLeave = [] } = useTeamLeave(monday, weekDays[5])
+  function printWeek() {
+    const w = window.open('', '_blank')
+    if (!w) { toast('Allow pop-ups to print the week', 'error'); return }
+    const label = groups.find(g => g.value === group)?.label ?? 'All'
+    const leaveOn = (sid: string, d: string) => weekLeave.some(l => l.staff_id === sid && l.status === 'approved' && d >= l.start_date && d <= l.end_date)
+    w.document.write(weekSheetHtml(shown, weekDays, label, weekRef(group, monday), leaveOn, d => holidays.find(h => h.holiday_date === d)?.name ?? null))
+    w.document.close(); w.focus()
+    setTimeout(() => w.print(), 500)
+  }
+
+  // A weekly page is photographed once: put its photos on every day of the
+  // week that has come (each day is still marked and approved on its own).
+  const [copying, setCopying] = useState(false)
+  async function photosToWeek() {
+    if (!sheet?.photo_paths.length) return
+    setCopying(true)
+    const targets = weekDays.filter(d => d !== day && d <= today)
+    const { data: existing, error } = await supabase.from('attendance_sheets').select('id, week_start, photo_paths, approved_at')
+      .eq('kind', 'day').eq('group_name', group).in('week_start', targets)
+    if (error) { toast(error.message, 'error'); setCopying(false); return }
+    let done = 0, skipped = 0
+    for (const d of targets) {
+      const ex = (existing ?? []).find(x => x.week_start === d) as { id: string; photo_paths: string[]; approved_at: string | null } | undefined
+      if (ex?.approved_at && !isHr) { skipped++; continue }
+      const paths = [...new Set([...(ex?.photo_paths ?? []), ...sheet.photo_paths])]
+      const { error: e } = ex
+        ? await supabase.from('attendance_sheets').update({ photo_paths: paths }).eq('id', ex.id)
+        : await supabase.from('attendance_sheets').insert([{ ref: sheetRef(group, d), kind: 'day', group_name: group, week_start: d, people: shown.length, photo_paths: paths, printed_at: null }])
+      if (e) toast(`${d}: ${e.message}`, 'error'); else done++
+    }
+    for (const d of targets) qc.invalidateQueries({ queryKey: ['sign-in-sheet', group, d] })
+    toast(`The photo is on ${done} more day${done === 1 ? '' : 's'} of this week${skipped ? ` (${skipped} already approved, left as they are)` : ''}`, done ? 'success' : 'info')
+    setCopying(false)
+  }
+
   function printMonth() {
     const w = window.open('', '_blank')
     if (!w) { toast('Allow pop-ups to print the month', 'error'); return }
@@ -235,6 +283,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         <p>
           <b>Same paper as always.</b> Print the day's sheet; everyone signs when they come in and again after lunch, and HR writes <b>L</b> in the late box for whoever came late.
           Then photograph the signed pages onto the day, mark each person here from the paper, and approve. Each person's record counts their days, absences and how many times they were late.
+          {' '}<b>Weekly sheet:</b> one page for Monday to Saturday; photograph it and put the photo on the whole week in one go.
           {' '}<b>Power cuts:</b> print the whole month ahead; each day's sheet is uploaded and marked on that day or after, never before.
         </p>
       </div>
@@ -252,6 +301,10 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         <button onClick={print} className="ml-auto inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
           <Printer className="h-3.5 w-3.5" /> Print the day's sheet
         </button>
+        <button onClick={printWeek} title="One page for the whole week, Monday to Saturday: each person signs in that day's column, morning and after lunch."
+          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
+          <Printer className="h-3.5 w-3.5" /> Print the week
+        </button>
         <button onClick={printMonth} title="For power cuts: every working day of the month, printed ahead. Each day is uploaded and marked on the day or after."
           className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">
           <Printer className="h-3.5 w-3.5" /> Print the month ({ecMonthLabel(ecMonthOf(day))})
@@ -266,6 +319,10 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         </span>
         <SheetPhotos paths={sheet?.photo_paths ?? []} folder="attendance-sheets" name={ref} canAdd={!approved || isHr}
           onAdded={async all => { await ensureSheet({ photo_paths: all }) }} />
+        {!!sheet?.photo_paths.length && (!approved || isHr) && weekDays.some(d => d !== day && d <= today) && (
+          <button onClick={photosToWeek} disabled={copying} title="A weekly sheet? Put this photo on the other days of the week that have come, so each can be marked from it."
+            className="text-xs text-blue-600 hover:underline disabled:opacity-50">{copying ? 'Adding…' : 'Weekly sheet: use for the whole week'}</button>
+        )}
         {isHr && sheet?.entered_at && (
           approved
             ? <button onClick={() => approve(false)} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-slate-600 dark:border-slate-600 dark:text-slate-300"><RotateCcw className="h-3.5 w-3.5" /> Reopen</button>
@@ -413,4 +470,60 @@ function sheetDoc(title: string, sections: string) {
     .away { font-size: 9px; color: #444; margin: 6px 0 0; }
     footer { display: flex; justify-content: space-between; font-size: 9px; margin-top: 8px; }
   </style></head><body>${sections}</body></html>`
+}
+
+/**
+ * The weekly page (landscape): one row per person, a column per day
+ * (Monday–Saturday), each split into a morning and an after-lunch signature
+ * box with a small corner box where HR writes L. Approved leave and holidays
+ * are shaded in.
+ */
+function weekSheetHtml(people: AttendancePerson[], days: string[], group: string, ref: string,
+  leaveOn: (staffId: string, day: string) => boolean, holidayOn: (day: string) => string | null) {
+  const per = 16
+  const pages: AttendancePerson[][] = []
+  for (let i = 0; i < Math.max(people.length, 1); i += per) pages.push(people.slice(i, i + per))
+  const first = new Date(days[0] + 'T00:00:00'), last = new Date(days[days.length - 1] + 'T00:00:00')
+  const span = `${first.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${last.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${ecLong(days[0])} – ${ecLong(days[days.length - 1])} E.C.`
+  const dayHead = days.map(d => {
+    const dt = new Date(d + 'T00:00:00'), e = toEthiopian(d), hol = holidayOn(d)
+    return `<th colspan="2" class="st${hol ? ' hol' : ''}">${dt.toLocaleDateString('en-GB', { weekday: 'long' })}<br><span>${dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${e.day} ${ETHIOPIAN_MONTHS[e.month - 1].slice(0, 4)}${hol ? `<br><b>${esc(hol)}</b>` : ''}</span></th>`
+  }).join('')
+  const halves = days.map(d => `<th class="h st${holidayOn(d) ? ' hol' : ''}">Morning</th><th class="h${holidayOn(d) ? ' hol' : ''}">After lunch</th>`).join('')
+  const row = (p: AttendancePerson | null, n: number) => `<tr><td class="num">${p ? n : ''}</td><td class="name">${p ? `${esc(p.employee_name)}<span>${esc(p.role ?? '')}</span>` : '<span>Not on the list</span>'}</td>${days.map(d =>
+    p && leaveOn(p.staff_id, d) ? '<td colspan="2" class="leave st">Leave</td>' : `<td class="s st${holidayOn(d) ? ' hol' : ''}"></td><td class="s${holidayOn(d) ? ' hol' : ''}"></td>`).join('')}</tr>`
+  const page = (list: AttendancePerson[], start: number, n: number) => `
+    <section>
+      <header>
+        <div><b>${COMPANY_NAME}</b><br><span class="t">Weekly sign-in sheet · ${esc(group)}</span></div>
+        <div class="right"><b>${esc(ref)}</b><br>${span}<br>Page ${n} of ${pages.length}</div>
+      </header>
+      <table>
+        <thead><tr><th rowspan="2" class="num">#</th><th rowspan="2" class="name">Name</th>${dayHead}</tr><tr>${halves}</tr></thead>
+        <tbody>${list.map((p, i) => row(p, start + i + 1)).join('')}${n === pages.length ? row(null, 0) + row(null, 0) : ''}</tbody>
+      </table>
+      <footer>
+        <span>Sign in your own hand in today's column when you arrive and again after lunch. HR writes <b>L</b> in the small corner box for anyone late.</span>
+        <span>Checked by HR: ____________________ Signature: __________</span>
+      </footer>
+    </section>`
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(ref)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 8mm; }
+    body { font-family: Arial, "Noto Sans Ethiopic", sans-serif; color: #111; margin: 0; }
+    section { page-break-after: always; }
+    header { display: flex; justify-content: space-between; font-size: 10px; margin-bottom: 5px; }
+    header .t { font-size: 13px; font-weight: bold; } .right { text-align: right; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { border: 1px solid #555; font-size: 9px; padding: 1px 3px; }
+    thead th { padding: 2px; font-size: 9.5px; } th span { font-weight: normal; font-size: 8px; color: #444; }
+    th.h { font-size: 7.5px; font-weight: normal; color: #333; }
+    .st { border-left: 1.8px solid #111; }
+    .num { width: 6mm; text-align: center; } .name { width: 42mm; text-align: left; }
+    td { height: 9.4mm; } td.name span { display: block; font-size: 7.5px; color: #666; }
+    td.s { position: relative; }
+    td.s::after { content: ''; position: absolute; top: 1px; right: 1px; width: 3.2mm; height: 3.2mm; border: .6px solid #888; }
+    .hol { background: #eee; } .leave { background: #f1f1f1; color: #666; text-align: center; font-size: 8px; font-style: italic; }
+    footer { display: flex; justify-content: space-between; font-size: 8.5px; margin-top: 5px; }
+  </style></head><body>${pages.map((l, i) => page(l, i * per, i + 1)).join('')}</body></html>`
 }

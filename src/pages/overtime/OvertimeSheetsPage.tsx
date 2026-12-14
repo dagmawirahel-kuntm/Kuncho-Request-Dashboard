@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { Segmented } from '@/components/shared/Segmented'
 import { Pill } from '@/components/record/Record'
+import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { addisToday } from '@/lib/attendance'
 import { formatDate } from '@/lib/utils'
 import { OT_STATUS, kindsLabel, overtimeFormHtml, printHtml, useOtCrew, useOtRates, useOvertimeLines, type OtSheet } from '@/lib/overtimeSheets'
@@ -35,6 +36,29 @@ export default function OvertimeSheetsPage() {
   const { data: crew = [] } = useOtCrew()
   const { data: rates } = useOtRates()
   const [blankFor, setBlankFor] = useState('Work Shop')
+  // A blank form for one job order: its code, project and crew printed on it.
+  const { data: openJobs = [] } = useQuery({
+    queryKey: ['overtime-open-jobs'],
+    enabled: canFile,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, projects(project_name)')
+        .in('status', ['requested', 'in_progress']).order('created_at', { ascending: false }).limit(300)
+      if (error) throw error
+      return (data ?? []) as unknown as { id: string; code: string | null; title: string | null; scope_of_work: string | null; projects: { project_name: string } | null }[]
+    },
+  })
+  async function printForJob(id: string) {
+    const j = openJobs.find(x => x.id === id)
+    if (!j) return
+    const w = window.open('', '_blank') // opened now, while the click still counts, so pop-up blockers allow it
+    if (!w) { toast('Allow pop-ups to print', 'error'); return }
+    const { data } = await supabase.rpc('work_order_people', { p_wo: id })
+    const people = ((data as { people?: { name: string; is_lead: boolean | null; on_crew: boolean }[] } | null)?.people ?? []).filter(p => p.on_crew)
+    const names = [...people.filter(p => p.is_lead), ...people.filter(p => !p.is_lead)].map(p => p.name)
+    w.document.write(overtimeFormHtml(null, null, names, rates, { code: j.code, title: j.title || j.scope_of_work || '', project: j.projects?.project_name ?? '' }))
+    w.document.close(); w.focus()
+    setTimeout(() => w.print(), 400)
+  }
   const [view, setView] = useState<View | null>(null)
   const active: View = view ?? (isHr ? 'todo' : canFile ? 'mine' : seesAll ? 'all' : 'me')
 
@@ -89,6 +113,10 @@ export default function OvertimeSheetsPage() {
               <option value="Site">Site crew</option><option value="Office">Office</option><option value="all">Everyone</option>
             </select>
           </div>
+          {canFile && openJobs.length > 0 && (
+            <SearchableSelect value={null} onChange={v => { if (v) void printForJob(v) }} placeholder="Print for a job order…" className="w-56 text-xs"
+              options={openJobs.map(j => ({ id: j.id, label: `${j.code ?? ''} · ${j.title || j.scope_of_work || ''}`, sub: j.projects?.project_name }))} />
+          )}
           {canFile && (
             <button onClick={newSheet} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white">
               <FilePlus2 className="h-3.5 w-3.5" /> Type in a sheet
