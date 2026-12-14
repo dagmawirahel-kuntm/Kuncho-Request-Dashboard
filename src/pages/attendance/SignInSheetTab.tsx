@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Printer, Save, CheckCircle2, Info, Lock, RotateCcw, ScanLine, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Printer, Save, CheckCircle2, Info, HardHat, Lock, RotateCcw, ScanLine, Users } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
@@ -121,6 +121,24 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
   const [typed, setTyped] = useState<Record<string, Mark>>({})
   useEffect(() => { setTyped({}) }, [day, group])
   const markOf = (sid: string, h: Half): Mark => typed[`${sid}|${h}`] ?? marksOf(saved.get(sid))[h]
+  // A half the PM recorded on a site (601): shown as on site, not "not signed",
+  // and left alone by the photo reader. It is changed on the site page.
+  const siteOf = (sid: string, h: Half): string | null => {
+    const r = saved.get(sid)
+    if (!r || r.place !== 'site' || !r.project_id || typed[`${sid}|${h}`] !== undefined) return null
+    const on = r.site_info ? !!r.site_info[h] : marksOf(r)[h] === 'field'
+    return on ? r.project_id : null
+  }
+  const siteIds = [...new Set(rows.filter(r => r.place === 'site' && r.project_id).map(r => r.project_id!))]
+  const { data: siteNames = {} } = useQuery({
+    queryKey: ['project-names', siteIds.join(',')],
+    enabled: siteIds.length > 0,
+    staleTime: 600_000,
+    queryFn: async () => {
+      const { data } = await supabase.from('projects').select('id, project_name').in('id', siteIds)
+      return Object.fromEntries((data ?? []).map(p => [p.id, p.project_name])) as Record<string, string>
+    },
+  })
   const set = (sid: string, h: Half, m: Mark) => setTyped(t => ({ ...t, [`${sid}|${h}`]: m }))
   const clearDoubt = (sid: string, h: Half) => setUnsure(u => { if (!u.has(`${sid}|${h}`)) return u; const n = new Set(u); n.delete(`${sid}|${h}`); return n })
 
@@ -135,15 +153,16 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
   })
   const unmarked = shown.filter(p => !onLeave(p.staff_id) && !markOf(p.staff_id, 'am'))
   const counts = useMemo(() => {
-    let inn = 0, lateAm = 0, latePm = 0, away = 0
+    let inn = 0, lateAm = 0, latePm = 0, away = 0, site = 0
     for (const p of shown) {
       const am = markOf(p.staff_id, 'am'), pm = markOf(p.staff_id, 'pm')
-      if (am === 'signed' || am === 'late' || pm === 'signed' || pm === 'late') inn++
+      if (siteOf(p.staff_id, 'am') || siteOf(p.staff_id, 'pm')) site++
+      else if (am === 'signed' || am === 'late' || pm === 'signed' || pm === 'late') inn++
       if (am === 'late') lateAm++
       if (pm === 'late') latePm++
       if (am === 'absent' && pm !== 'signed' && pm !== 'late') away++
     }
-    return { inn, lateAm, latePm, away }
+    return { inn, lateAm, latePm, away, site }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed, shown, saved])
 
@@ -333,6 +352,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
         t.list.forEach((p, r) => {
           if (onLeave(p.staff_id)) return
           for (const h of ['am', 'pm'] as Half[]) {
+            if (siteOf(p.staff_id, h)) continue
             const at = (what: 'sign' | 'late') => res.cells.find(c => c.cell.row === r && c.cell.day === t.dayIdx && c.cell.half === h && c.cell.what === what)
             const sg = at('sign'), lt = at('late')
             if (!sg || !lt) continue
@@ -477,6 +497,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
           <span><b className="text-amber-600">{counts.lateAm}</b> late in the morning</span>
           <span><b className="text-amber-600">{counts.latePm}</b> late after lunch</span>
           <span><b className="text-red-600">{counts.away}</b> absent</span>
+          {counts.site > 0 && <span><b className="text-sky-600">{counts.site}</b> on site</span>}
           {editable && unmarked.length > 0 && (
             <button onClick={everyoneSigned} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-slate-600 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-300">
               <Users className="h-3.5 w-3.5" /> Everyone else signed both
@@ -506,6 +527,15 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
                   ) : (['am', 'pm'] as Half[]).map(h => {
                     const m = markOf(p.staff_id, h)
                     const missing = m === 'absent' || m === 'field' || m === 'excused'
+                    const site = siteOf(p.staff_id, h)
+                    if (site) return (
+                      <td key={h} className="px-2 py-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-900/40 dark:text-sky-200"
+                          title={saved.get(p.staff_id)?.site_info?.by ? `Recorded by ${saved.get(p.staff_id)!.site_info!.by}` : undefined}>
+                          <HardHat className="h-3 w-3" /> On site · {siteNames[site] ?? 'a project'}
+                        </span>
+                      </td>
+                    )
                     return (
                       <td key={h} className="px-2 py-1.5">
                         <div className={`flex items-center gap-1 ${unsure.has(`${p.staff_id}|${h}`) ? 'w-fit rounded-md bg-amber-100 p-0.5 ring-1 ring-amber-400 dark:bg-amber-900/30' : ''}`}
