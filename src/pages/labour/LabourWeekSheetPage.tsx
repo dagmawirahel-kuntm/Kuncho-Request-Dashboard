@@ -7,6 +7,7 @@ import { Pill } from '@/components/record/Record'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { WorkerAvatar } from '@/components/labour/WorkerPhoto'
 import { NewWorkerForm, type NewWorker } from '@/components/labour/NewWorkerForm'
+import { SiteStaffWeek } from '@/components/labour/SiteStaffWeek'
 import { PasteReportDialog, type AskedJob, type NewJobTerms, type PastedPiece, type PastedWorker, type ReportNewWorker } from '@/components/labour/PasteReportDialog'
 import { useAuth } from '@/contexts/AuthContext'
 import { autoApproveRequest } from '@/lib/labourGives'
@@ -643,6 +644,10 @@ export default function LabourWeekSheetPage() {
             </div>
           )}
         </>
+      )}
+
+      {project && projectInfo && !projectInfo.internal && (
+        <SiteStaffWeek project={project} projectName={projectInfo.project_name} dates={dates} today={today} />
       )}
 
       {pasting && (
