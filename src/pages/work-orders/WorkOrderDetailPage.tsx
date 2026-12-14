@@ -17,7 +17,7 @@ import {
 import { Pill } from '@/components/record/Record'
 import { WO_STATUS, useMyJobIds, useWorkOrderPeople, type WorkOrderBoardRow } from '@/lib/workOrders'
 import { jobPrintHtml } from '@/lib/jobSheets'
-import { printHtml } from '@/lib/overtimeSheets'
+import { printHtml, overtimeFormHtml, useOtRates } from '@/lib/overtimeSheets'
 import { blockerEffect } from '@/lib/workOrderBlockers'
 import { BlockersCard } from './WorkOrderBlockers'
 import { ItemsCard, StatusActions, SubcontractedCard, UpdateProgressSheet, UpdatesTimeline } from './WorkOrderParts'
@@ -860,10 +860,17 @@ function PhotosGrid({ workOrderId }: { workOrderId: string }) {
   )
 }
 
-/** The job card for the lead and the store sheet for the store, printed from the job. */
+/** The job card for the lead, the store sheet for the store, and an overtime form for this job, printed from the job. */
 function PrintJobPapers({ wo, leadName }: { wo: WorkOrder & { code?: string | null; projects?: { project_name: string } | null }; leadName: string }) {
   const { toast } = useToast()
   const { data } = useWorkOrderPeople(wo.id)
+  const { data: rates } = useOtRates()
+  const overtime = () => {
+    const onCrew = (data?.people ?? []).filter(p => p.on_crew)
+    const names = [...onCrew.filter(p => p.is_lead), ...onCrew.filter(p => !p.is_lead)].map(p => p.name)
+    const html = overtimeFormHtml(null, null, names, rates, { code: wo.code ?? null, title: wo.title || wo.scope_of_work || '', project: wo.projects?.project_name ?? '' })
+    if (!printHtml(html)) toast('Allow pop-ups to print', 'error')
+  }
   const job = () => ({
     ref: wo.code ?? null, title: wo.title || wo.scope_of_work, project: wo.projects?.project_name ?? '', due: wo.target_completion_date ?? '',
     lead: leadName, note: wo.scope_of_work && wo.scope_of_work !== wo.title ? wo.scope_of_work : '',
@@ -875,6 +882,7 @@ function PrintJobPapers({ wo, leadName }: { wo: WorkOrder & { code?: string | nu
     <>
       <button onClick={() => go({ card: true, store: false })} className={btn} title="For the lead: the job, the crew, and a row for each day's progress"><Printer className="h-3.5 w-3.5" /> Job card</button>
       <button onClick={() => go({ card: false, store: true })} className={btn} title="For the store: materials and tools given out for this job, and items returned from projects"><Printer className="h-3.5 w-3.5" /> Store sheet</button>
+      <button onClick={overtime} className={btn} title="The overtime form for this job: its code, project and crew filled in, to tick and sign"><Printer className="h-3.5 w-3.5" /> Overtime sheet</button>
     </>
   )
 }
