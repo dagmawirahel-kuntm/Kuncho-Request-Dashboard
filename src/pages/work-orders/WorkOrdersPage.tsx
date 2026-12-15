@@ -31,6 +31,9 @@ function attentionOf(w: Row, b: WorkOrderBoardRow | undefined): string | null {
   if (due && due < today()) return `Late since ${formatDate(due)}`
   const since = daysSince(b?.last_update_at ?? w.created_at)
   if (since != null && since >= STALE_DAYS) return `No update for ${since} days`
+  // A new job nobody has started yet: it needs someone to pick it up, and it
+  // shouldn't vanish from the default tab until it goes stale.
+  if (w.status === 'requested' && !b?.last_update_at) return 'New — not started yet'
   return null
 }
 
@@ -139,7 +142,7 @@ export default function WorkOrdersPage() {
             const st = WO_STATUS[o.status] ?? WO_STATUS.requested
             return (
               <Link key={o.id} to={`/work-orders/${o.id}`}
-                className={`block rounded-xl border bg-white p-4 transition-colors hover:border-brand dark:bg-slate-800 ${flag?.startsWith('Blocked') ? 'border-red-300 dark:border-red-800' : flag ? 'border-amber-300 dark:border-amber-700' : 'dark:border-slate-700'}`}>
+                className={`block rounded-xl border bg-white p-4 transition-colors hover:border-brand dark:bg-slate-800 ${flag?.startsWith('Blocked') ? 'border-red-300 dark:border-red-800' : flag?.startsWith('New') ? 'border-sky-300 dark:border-sky-700' : flag ? 'border-amber-300 dark:border-amber-700' : 'dark:border-slate-700'}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-slate-800 dark:text-slate-100">{o.title || o.scope_of_work}</p>
@@ -168,7 +171,7 @@ export default function WorkOrdersPage() {
                   {b && Number(b.labour_cost) > 0 && <span className="inline-flex items-center gap-1"><HardHat className="h-3 w-3" />{formatCurrency(b.labour_cost)}</span>}
                 </div>
                 {flag && (
-                  <p className={`mt-2 flex items-center gap-1 text-xs font-medium ${flag.startsWith('Blocked') ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                  <p className={`mt-2 flex items-center gap-1 text-xs font-medium ${flag.startsWith('Blocked') ? 'text-red-600 dark:text-red-400' : flag.startsWith('New') ? 'text-sky-700 dark:text-sky-400' : 'text-amber-700 dark:text-amber-400'}`}>
                     {flag.startsWith('Blocked') ? <BlockedIcon className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}{flag}
                   </p>
                 )}
