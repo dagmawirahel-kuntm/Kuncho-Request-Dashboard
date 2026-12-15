@@ -17,5 +17,12 @@ export const LOCATION_KINDS: { value: LocationKind; label: string; icon: Element
 ]
 export const LOCATION_KIND = Object.fromEntries(LOCATION_KINDS.map(k => [k.value, k])) as Record<LocationKind, (typeof LOCATION_KINDS)[number]>
 
+// Only a project's own site, or a client's place, belongs to one project.
+// A shared place (the workshop, a market, an office) serves every job, so
+// it carries no project: linking one stamped every trip there with it.
+export function placeTakesProject(kind: LocationKind | null | undefined): boolean {
+  return kind === 'site' || kind === 'client'
+}
+
 // Who may add and change places — the same roles locations' RLS lets write.
 export const LOCATION_WRITERS = ['admin', 'executive', 'finance', 'project_manager', 'logistics_officer', 'operations_manager']

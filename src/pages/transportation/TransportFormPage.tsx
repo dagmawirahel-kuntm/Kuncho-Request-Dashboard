@@ -23,6 +23,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { submitted } from '@/lib/celebrate'
 import { CheckCircle2, Check, Handshake, Send } from 'lucide-react'
+import { placeTakesProject } from '@/lib/locations'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors'
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -283,7 +284,7 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
     setForm(f => {
       const next = { ...f, [field]: locationId }
       const loc = locationId ? (locationById.get(locationId) as any) : null
-      if (loc?.project_id && !f.project_id) next.project_id = loc.project_id
+      if (loc?.project_id && placeTakesProject(loc.kind) && !f.project_id) next.project_id = loc.project_id
       if (loc?.vendor_id && !f.vendor_id) next.vendor_id = loc.vendor_id
       return next
     })
