@@ -1130,6 +1130,10 @@ export interface SalesEngagementRow {
   docs_have: number
   docs_missing: number
   created_at: string
+  /** Covered by another opportunity's contract (603): its value and money are on that deal. */
+  shared_contract?: boolean | null
+  /** The title of the deal whose contract this one shares. */
+  shared_with?: string | null
 }
 // ── Client history (migration 334) ──────────────────────────────────────
 export type ContactRole = 'decision_maker' | 'procurement' | 'finance' | 'project' | 'site' | 'other'

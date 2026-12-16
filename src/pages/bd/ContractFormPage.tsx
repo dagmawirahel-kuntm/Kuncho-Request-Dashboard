@@ -16,7 +16,7 @@ import { buildContractDocx, clientContractSpec, contractDocumentFileName } from 
 import { missingTerms, renderContractHtml } from '@/lib/documents/contractLayout'
 import { DocumentActions } from '@/components/documents/DocumentActions'
 import { useCompanyProfile, useCompanySignoff } from '@/lib/companyProfile'
-import { AlertTriangle, FileCog } from 'lucide-react'
+import { AlertTriangle, FileCog, Plus, X } from 'lucide-react'
 import { ContractPaymentPlan } from './ContractPaymentPlan'
 import { ContractAddenda } from './ContractAddenda'
 
@@ -112,6 +112,43 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
   const opportunityOptions = useMemo(() => (opportunities as { id: string; title: string; stage: string; client_id: string | null }[])
     .filter(o => !o.client_id || !form.client_id || o.client_id === form.client_id || o.id === form.opportunity_id)
     .map(o => ({ id: o.id, label: o.title, sub: o.stage })), [opportunities, form.client_id, form.opportunity_id])
+  // Other opportunities this one contract also covers (603): same client,
+  // each with its own project. The value and payment plan stay on this
+  // contract and its main project.
+  type Cover = { opportunity_id: string | null; project_id: string | null }
+  const [covers, setCovers] = useState<Cover[] | null>(null)
+  const { data: savedCovers = [] } = useQuery({
+    queryKey: ['contract-covers', id],
+    enabled: isEdit,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('contract_covers').select('opportunity_id, project_id').eq('contract_id', id!)
+      if (error) throw error
+      return (data ?? []) as Cover[]
+    },
+  })
+  const coverRows = covers ?? savedCovers
+  // Opportunities already on a contract (as its main one, or covered by another): not offered.
+  const { data: takenOpps = [] } = useQuery({
+    queryKey: ['contract-opportunities-taken', id],
+    queryFn: async () => {
+      const [a, b] = await Promise.all([
+        supabase.from('contracts').select('id, opportunity_id').not('opportunity_id', 'is', null),
+        supabase.from('contract_covers').select('contract_id, opportunity_id'),
+      ])
+      if (a.error) throw a.error
+      if (b.error) throw b.error
+      return [
+        ...((a.data ?? []) as { id: string; opportunity_id: string }[]).filter(r => r.id !== id).map(r => r.opportunity_id),
+        ...((b.data ?? []) as { contract_id: string; opportunity_id: string }[]).filter(r => r.contract_id !== id).map(r => r.opportunity_id),
+      ]
+    },
+  })
+  const coverOptions = (current: string | null) => (opportunities as { id: string; title: string; stage: string; client_id: string | null }[])
+    .filter(o => o.id === current || (!!form.client_id && o.client_id === form.client_id && o.id !== form.opportunity_id
+      && !takenOpps.includes(o.id) && !coverRows.some(c => c.opportunity_id === o.id)))
+    .map(o => ({ id: o.id, label: o.title, sub: o.stage }))
+  const setCover = (i: number, patch: Partial<Cover>) => setCovers(coverRows.map((c, j) => (j === i ? { ...c, ...patch } : c)))
+
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -238,8 +275,15 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
     const contractNo = form.contract_no?.trim()
     const payload = { ...form, contract_no: contractNo ? contractNo : null }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const op = isEdit ? supabase.from('contracts').update(payload as any).eq('id', id!) : supabase.from('contracts').insert([payload as any])
-    const { error: err } = await op
+    const op = isEdit ? supabase.from('contracts').update(payload as any).eq('id', id!).select('id').single() : supabase.from('contracts').insert([payload as any]).select('id').single()
+    const { data: savedRow, error: err0 } = await op
+    let err = err0
+    // The other opportunities it covers, once the contract itself is saved.
+    if (!err && savedRow && (covers !== null || coverRows.length)) {
+      const rows = coverRows.filter(c => c.opportunity_id && c.opportunity_id !== form.opportunity_id)
+      const { error: covErr } = await supabase.rpc('set_contract_covers', { p_contract: (savedRow as { id: string }).id, p_rows: rows })
+      if (covErr) err = covErr
+    }
     setSaving(false)
     if (err) {
       // 23505 = unique_violation. Raw Postgres text ("duplicate key value
@@ -252,6 +296,7 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
     }
     dropRecordCache(qc, 'contract', 'client-for-contract-doc')
     qc.invalidateQueries({ queryKey: ['contracts'] })
+    qc.invalidateQueries({ queryKey: ['contract-covers'] })
     toast(isEdit ? 'Contract updated' : 'Contract created', 'success')
     navigate('/contracts')
   }
@@ -290,6 +335,27 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
       <Field label="Originating Opportunity">
         <SearchableSelect value={form.opportunity_id ?? null} onChange={id => set('opportunity_id', id)} options={opportunityOptions} placeholder="Only if this deal came from a logged opportunity…" />
       </Field>
+      {(form.opportunity_id || coverRows.length > 0) && (
+        <div className="rounded-lg border border-dashed px-3 py-2.5 dark:border-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-400">Also covers</p>
+              <p className="text-[11px] text-slate-400">Other opportunities of this client signed under this one contract, each with its own project. The value and payment plan below are for the whole contract and stay on the main project.</p>
+            </div>
+            <button type="button" onClick={() => setCovers([...coverRows, { opportunity_id: null, project_id: null }])} disabled={!form.client_id}
+              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-brand hover:text-brand disabled:opacity-40 dark:border-slate-600 dark:text-slate-300">
+              <Plus className="h-3.5 w-3.5" /> Add an opportunity
+            </button>
+          </div>
+          {coverRows.map((c, i) => (
+            <div key={i} className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <SearchableSelect value={c.opportunity_id} onChange={v => setCover(i, { opportunity_id: v })} options={coverOptions(c.opportunity_id)} placeholder="Opportunity…" />
+              <SearchableSelect value={c.project_id} onChange={v => setCover(i, { project_id: v })} options={projectOptions.filter(p => p.id !== form.project_id)} placeholder="Its project…" />
+              <button type="button" onClick={() => setCovers(coverRows.filter((_, j) => j !== i))} className="justify-self-start rounded p-1.5 text-slate-400 hover:text-red-600" aria-label="Remove"><X className="h-4 w-4" /></button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Contract Value (ETB)">
           <input type="number" step="0.01" className={inputCls} value={form.contract_value ?? ''} onChange={e => set('contract_value', e.target.value ? parseFloat(e.target.value) : null)} />

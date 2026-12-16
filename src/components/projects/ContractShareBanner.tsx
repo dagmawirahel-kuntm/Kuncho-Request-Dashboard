@@ -22,7 +22,7 @@ export function ContractShareBanner({ contractId, projectId }: { contractId: str
       if (!proj.base_contract_id) return { proj, base: null, payers: [] as Payer[] }
       const [b, e] = await Promise.all([
         supabase.from('contracts').select('id, contract_no, contract_value').eq('id', proj.base_contract_id).single(),
-        supabase.from('v_sales_engagements').select('contract_id, client_id, client_name, contract_no, contract_value, invoiced, received').eq('project_id', projectId),
+        supabase.from('v_sales_engagements').select('contract_id, client_id, client_name, contract_no, contract_value, invoiced, received').eq('project_id', projectId).eq('shared_contract', false),
       ])
       if (b.error) throw b.error
       if (e.error) throw e.error

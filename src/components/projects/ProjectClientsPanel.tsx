@@ -66,6 +66,9 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
       const { data, error } = await supabase.from('v_sales_engagements')
         .select('engagement_id, contract_id, client_id, client_name, client_tin, contract_no, contract_value, contract_status, invoiced, received, outstanding, invoice_count, wht_certificates_due, wht_certificates_collected, checklist')
         .eq('project_id', projectId)
+        // A deal under another project's shared contract (603) isn't a payer
+        // here: its value and money are on that contract's main project.
+        .eq('shared_contract', false)
       if (error) throw error
       return ((data ?? []) as Deal[]).sort((a, b) =>
         Number(b.client_id === mainClientId) - Number(a.client_id === mainClientId) || (a.client_name ?? '').localeCompare(b.client_name ?? ''))
@@ -160,6 +163,16 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
     refresh()
   }
 
+  // This project's work signed under another project's contract (603).
+  const { data: sharedUnder = [] } = useQuery({
+    queryKey: ['project-shared-contract', projectId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_sales_engagements').select('contract_id, contract_no, shared_with')
+        .eq('project_id', projectId).eq('shared_contract', true)
+      if (error) throw error
+      return (data ?? []) as { contract_id: string; contract_no: string | null; shared_with: string | null }[]
+    },
+  })
   const payersOnly = useMemo(() => deals.filter(d => !baseContractId || d.contract_id !== baseContractId), [deals, baseContractId])
   const withNext = useMemo(() => payersOnly.map(d => ({ d, next: nextStep(d, d.client_id ? pfs?.latest.get(d.client_id) : undefined, !!pfs?.base) })), [payersOnly, pfs])
   const shown = withNext.filter(({ d, next }) =>
@@ -173,9 +186,17 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
   const noPrice = payersOnly.filter(d => d.contract_value == null).length
   const wholeJob = baseContract?.contract_value == null ? null : Number(baseContract.contract_value)
 
+  const sharedNote = sharedUnder.map(x => (
+      <div key={x.contract_id} className="mb-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-800/50 dark:bg-blue-900/20 dark:text-blue-100">
+        Signed under contract <b>{x.contract_no ?? '(no number)'}</b>{x.shared_with ? <> together with <b>{x.shared_with}</b></> : null}. The contract has one value and one payment plan; they're kept on its main project, so invoices and payments for this work are recorded there.
+      </div>
+    ))
+  if (!isLoading && sharedUnder.length > 0 && deals.length === 0) return <>{sharedNote}</>
   if (!isLoading && deals.length <= 1 && !canEdit) return null
 
   return (
+    <>
+    {sharedNote}
     <Panel title="Who pays for this project" icon={Users} count={deals.length} padded={false}
       action={canEdit && (
         <button onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
@@ -366,6 +387,7 @@ export function ProjectClientsPanel({ projectId, projectName, mainClientId }: { 
       )}
       {adding && <AddProjectClientsDialog projectId={projectId} projectName={projectName} onClose={() => { setAdding(false); refresh() }} />}
     </Panel>
+    </>
   )
 }
 
