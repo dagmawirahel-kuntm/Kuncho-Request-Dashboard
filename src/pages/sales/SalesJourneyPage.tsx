@@ -241,10 +241,12 @@ function DealRow({ d, open, onToggle, canUpload }: { d: SalesEngagementRow; open
         </div>
         <div>
           <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-            <span>{formatCurrency(value)}{d.contract_value == null && d.estimated_value != null ? ' est.' : ''}</span>
-            {d.contract_id && <span>received {formatCurrency(Number(d.received))}</span>}
+            {d.shared_contract
+              ? <span>Under {d.contract_no ?? 'a shared contract'}{d.shared_with ? ` with ${d.shared_with}` : ''}</span>
+              : <span>{formatCurrency(value)}{d.contract_value == null && d.estimated_value != null ? ' est.' : ''}</span>}
+            {d.contract_id && !d.shared_contract && <span>received {formatCurrency(Number(d.received))}</span>}
           </div>
-          {d.contract_id && (
+          {d.contract_id && !d.shared_contract && (
             <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700" title={`Invoiced ${formatCurrency(Number(d.invoiced))} · received ${formatCurrency(Number(d.received))}`}>
               <span className="absolute inset-y-0 left-0 bg-indigo-200 dark:bg-indigo-800" style={{ width: `${invPct}%` }} />
               <span className="absolute inset-y-0 left-0 bg-emerald-500" style={{ width: `${paidPct}%` }} />
@@ -277,7 +279,9 @@ function DealDetail({ d, canUpload }: { d: SalesEngagementRow; canUpload: boolea
       </div>
       <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
         <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Money</p>
-        {d.contract_id ? (
+        {d.contract_id && d.shared_contract ? (
+          <p>Signed under {d.contract_no ?? 'one contract'}{d.shared_with ? ` together with ${d.shared_with}` : ''}. The contract's value, invoices and payments are shown on that deal.</p>
+        ) : d.contract_id ? (
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
             <dt className="text-slate-400">Contract</dt><dd>{d.contract_no ?? '—'} · {d.contract_status ?? '—'}{d.signed_date ? ` · signed ${formatDate(d.signed_date)}` : ''}</dd>
             <dt className="text-slate-400">Contract value</dt><dd>{formatCurrency(Number(d.contract_value ?? 0))}</dd>

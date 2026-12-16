@@ -38,7 +38,7 @@ export default function ContractsPage() {
   const { data = [], isLoading } = useQuery({
     queryKey: ['contracts'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('contracts').select('*, clients:client_id(client_name), projects:project_id(project_name)').order('created_at', { ascending: false })
+      const { data, error } = await supabase.from('contracts').select('*, clients:client_id(client_name), projects:project_id(project_name), contract_covers(projects:project_id(project_name), opportunities:opportunity_id(title))').order('created_at', { ascending: false })
       if (error) throw error
       return data as Contract[]
     },
@@ -56,7 +56,20 @@ export default function ContractsPage() {
     const cols: ColumnDef<Contract>[] = [
       { accessorKey: 'contract_no', header: 'Contract No.', cell: ({ getValue }) => <span className="font-mono text-xs font-bold text-brand">{(getValue() as string) ?? '—'}</span> },
       { id: 'client_name', header: 'Client', cell: ({ row }) => (row.original as any).clients?.client_name ?? '—' },
-      { id: 'project_name', header: 'Project', cell: ({ row }) => (row.original as any).projects?.project_name ?? '—' },
+      {
+        id: 'project_name', header: 'Project',
+        // A contract covering more than one opportunity (603) lists the others' projects under its own.
+        cell: ({ row }) => {
+          const r = row.original as any
+          const more = (r.contract_covers ?? []) as { projects: { project_name: string } | null; opportunities: { title: string } | null }[]
+          return (
+            <div>
+              <span>{r.projects?.project_name ?? '—'}</span>
+              {more.map((c, i) => <p key={i} className="text-[11px] text-slate-500">+ {c.projects?.project_name ?? c.opportunities?.title ?? 'another opportunity'}</p>)}
+            </div>
+          )
+        },
+      },
       { accessorKey: 'contract_value', header: 'Value (ETB)', cell: ({ getValue }) => formatCurrency(getValue() as number) },
       { accessorKey: 'signed_date', header: 'Signed Date', cell: ({ getValue }) => formatDate(getValue() as string) },
       { accessorKey: 'status', header: 'Status', filterFn: 'equals', cell: ({ getValue }) => getValue() ? <StatusBadge status={getValue() as string} /> : '—' },
