@@ -126,6 +126,8 @@ export interface AttendanceRow {
   check_out_at: string | null
   place: string | null
   project_id: string | null
+  /** Set when a PM recorded the day on a site (601): which halves, and by whom. */
+  site_info?: { am?: boolean; pm?: boolean; by?: string } | null
   note: string | null
   source: 'self' | 'register'
   pm_status: PmStatus | null

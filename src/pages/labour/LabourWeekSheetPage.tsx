@@ -7,7 +7,9 @@ import { Pill } from '@/components/record/Record'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { WorkerAvatar } from '@/components/labour/WorkerPhoto'
 import { NewWorkerForm, type NewWorker } from '@/components/labour/NewWorkerForm'
-import { PasteReportDialog, type AskedJob, type NewJobTerms, type PastedPiece, type PastedWorker, type ReportNewWorker } from '@/components/labour/PasteReportDialog'
+import { SiteStaffWeek } from '@/components/labour/SiteStaffWeek'
+import { PasteReportDialog, type AskedJob, type NewJobTerms, type PastedPiece, type PastedStaff, type PastedWorker, type ReportNewWorker } from '@/components/labour/PasteReportDialog'
+import { useOtCrew } from '@/lib/overtimeSheets'
 import { useAuth } from '@/contexts/AuthContext'
 import { autoApproveRequest } from '@/lib/labourGives'
 import { downloadWeekDraft } from '@/lib/labourWeekDraft'
@@ -335,7 +337,11 @@ export default function LabourWeekSheetPage() {
 
   // A pasted report (PasteReportDialog): each worker's days in it replace
   // theirs on the grid; days it doesn't cover, and locked days, stay.
-  function fillFromReport(rows: PastedWorker[], pieces: PastedPiece[] = []) {
+  // Our staff on site from the report go to their own grid (SiteStaffWeek), unsaved.
+  const { data: ourCrew = [] } = useOtCrew()
+  const [siteIncoming, setSiteIncoming] = useState<{ n: number; rows: PastedStaff[] } | null>(null)
+  function fillFromReport(rows: PastedWorker[], pieces: PastedPiece[] = [], staff: PastedStaff[] = []) {
+    if (staff.length) setSiteIncoming(x => ({ n: (x?.n ?? 0) + 1, rows: staff }))
     // Only days the report changes count as changed: a blank Sunday stays unsaved.
     const touched = new Set<string>()
     const next = { ...cells }
@@ -381,7 +387,7 @@ export default function LabourWeekSheetPage() {
     if (add.length) setExtraWorkers(x => [...x, ...add.map(w => ({ staff_id: w.id, name: w.employee_name, trade: w.trade_tag, day_rate: w.day_rate, photo_url: w.photo_url, verified: !!w.verified_at }))])
     setDirtyDays(x => new Set([...x, ...touched]))
     setPasting(false)
-    toast(`Filled ${rows.length} worker${rows.length === 1 ? '' : 's'}${pieces.length ? ` and ${pieces.length} piece job${pieces.length === 1 ? '' : 's'}` : ''} from the report. Check the grid, then Save or Send.`, 'success')
+    toast(`Filled ${rows.length} worker${rows.length === 1 ? '' : 's'}${pieces.length ? ` and ${pieces.length} piece job${pieces.length === 1 ? '' : 's'}` : ''} from the report. Check the grid, then Save or Send.${staff.length ? ` ${staff.length} of our staff are in Our staff on site below: save them there.` : ''}`, 'success')
   }
 
   // The week's draft for the PM: the template with their recent workers and
@@ -401,6 +407,8 @@ export default function LabourWeekSheetPage() {
       // Piece-work crews are paid by the job: they go under Piece work, not as day workers.
       const crew = new Set(jobs.flatMap(j => j.crew.map(c => c.staff_id)))
       const projectNames = Array.from(new Set(cols.filter(c => c.project).map(c => c.project!)))
+      // Our staff on salary on this site in the last four weeks (602).
+      const { data: ours } = await supabase.rpc('site_staff_recent', { p_project: project, p_from: addDays(week, -28) })
       await downloadWeekDraft({
         pmName: [projectInfo?.project_name, projectInfo?.pm_name].filter(Boolean).join(' · ') || 'PM',
         week,
@@ -410,6 +418,7 @@ export default function LabourWeekSheetPage() {
         jobs,
         trades: trades.map(t => tradeName(t.trade_tag)),
         projects: projectNames,
+        ourStaff: ((ours ?? []) as { employee_name: string }[]).map(x => x.employee_name),
       })
     } catch (e) {
       toast(`Couldn't make the draft: ${(e as Error).message}`, 'error')
@@ -645,6 +654,10 @@ export default function LabourWeekSheetPage() {
         </>
       )}
 
+      {project && projectInfo && !projectInfo.internal && (
+        <SiteStaffWeek project={project} projectName={projectInfo.project_name} dates={dates} today={today} incoming={siteIncoming} />
+      )}
+
       {pasting && (
         <PasteReportDialog week={week} cols={cols} colTag={colTag}
           workers={casual.map(w => ({ id: w.id, name: w.employee_name }))}
@@ -655,6 +668,7 @@ export default function LabourWeekSheetPage() {
           onSheet={new Set(workers.map(w => w.staff_id))}
           editable={dates.map((_, i) => dayInfo(i).editable)}
           defaultWhere={projectBuild.length === 1 ? projectBuild[0].key : null}
+          ourStaff={ourCrew.map(c => ({ id: c.id, name: c.employee_name }))}
           onClose={() => setPasting(false)} onFill={fillFromReport} />
       )}
 

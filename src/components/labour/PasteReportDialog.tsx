@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ClipboardPaste, Download, Hammer, Lock, Upload, UserPlus, X } from 'lucide-react'
+import { AlertTriangle, ClipboardPaste, Download, Hammer, HardHat, Lock, Upload, UserPlus, X } from 'lucide-react'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { halfDays, tradeName, useTrades, WEEKDAYS } from '@/lib/labourDay'
-import { addDays, dayLabel, fmtMoney } from '@/lib/labour'
-import { isFixedUnit, matchTrade, matchWorker, mergePieces, parseNewWorkers, parsePieces, parseReport, type PasteNewWorker, type PasteCol, type PasteDay, type PasteJob, type PastePiece, type PasteRow, type PasteWorker } from '@/lib/labourPaste'
+import { addDays, dayLabel, fmtMoney, isoDay } from '@/lib/labour'
+import { isFixedUnit, matchTrade, matchWorker, mergePieces, parseNewWorkers, parseOurStaff, parsePieces, parseReport, type PasteNewWorker, type PasteStaffRow, type SiteDay, type PasteCol, type PasteDay, type PasteJob, type PastePiece, type PasteRow, type PasteWorker } from '@/lib/labourPaste'
 import { workbookToText } from '@/lib/labourWeekDraft'
 import { PieceRateHistory } from '@/components/labour/PieceRateHistory'
 
@@ -17,6 +17,8 @@ export type NewJobTerms = {
 }
 export type AskedJob = { id: string; approved: boolean; why: string | null }
 export type PastedPiece = { job_id: string; days: (true | null | undefined)[]; measured: number | null }
+/** Our staff on salary on this site (601): 'full', 'am', 'pm' or '' per day; undefined = leave as it is. */
+export type PastedStaff = { staff_id: string; days: (SiteDay | undefined)[] }
 
 const EXAMPLE = `Abebe Kebede: 1 1 1 ½ 1 1 - Solomon Apartment
 Tesfanesh Alemu: 1 1 1 1 1 1 - Workshop
@@ -27,7 +29,7 @@ Mesfin Girma: 1 1 1+2 1 1 ½ - Bole Villa repair`
  * typed on a phone — read it, check who and where, and fill the week sheet.
  * Nothing is saved here: the grid is filled, and Save / Send do the rest.
  */
-export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, editable, defaultWhere, onClose, onFill, onDraft, onNewWorker, onNewJob }: {
+export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, editable, defaultWhere, onClose, onFill, onDraft, onNewWorker, onNewJob, ourStaff = [] }: {
   week: string
   cols: PasteCol[]
   colTag: (key: string) => string
@@ -39,7 +41,9 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
   editable: boolean[]
   defaultWhere: string | null
   onClose: () => void
-  onFill: (rows: PastedWorker[], pieces: PastedPiece[]) => void
+  onFill: (rows: PastedWorker[], pieces: PastedPiece[], staff: PastedStaff[]) => void
+  /** Our staff on salary, to match the Our staff on site block's names. */
+  ourStaff?: PasteWorker[]
   /** Download this week's draft for the PM. */
   onDraft?: () => void
   /** Add a worker the report names who isn't on file; resolves to the new worker, or null. */
@@ -63,6 +67,8 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
   const [text, setText] = useState('')
   const [rows, setRows] = useState<PasteRow[] | null>(null)
   const [pieces, setPieces] = useState<PastePiece[]>([])
+  const [staffRows, setStaffRows] = useState<PasteStaffRow[]>([])
+  const [pickedStaff, setPickedStaff] = useState<Record<number, string | null>>({})
   const [picked, setPicked] = useState<Record<number, string | null>>({})
   const [pickedJob, setPickedJob] = useState<Record<number, string | null>>({})
   const [fileErr, setFileErr] = useState('')
@@ -71,7 +77,7 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
   const byId = useMemo(() => new Map([...workers.map(w => [w.id, w.name] as const), ...Object.entries(made)]), [workers, made])
 
   const readText = (t: string) => {
-    setRows(parseReport(t, workers, cols, defaultWhere, onSheet)); setPieces(parsePieces(t, jobs)); setNewRows(parseNewWorkers(t)); setPicked({}); setPickedJob({}); setCreating(null)
+    setRows(parseReport(t, workers, cols, defaultWhere, onSheet)); setPieces(parsePieces(t, jobs)); setNewRows(parseNewWorkers(t)); setStaffRows(parseOurStaff(t, ourStaff)); setPickedStaff({}); setPicked({}); setPickedJob({}); setCreating(null)
   }
   const read = () => readText(text)
   async function readFile(f: File) {
@@ -139,10 +145,18 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
   const dayCount = fillable.reduce((s, r) => s + r.days.reduce((t, d, i) => t + (d && editable[i] ? d.paid : 0), 0), 0)
   const lockedHit = fillable.some(r => r.days.some((d, i) => d !== undefined && !editable[i]))
 
+  // Our staff on site: days up to today (they don't wait on the day sheets' locks).
+  const today = isoDay(new Date())
+  const siteOpen = WEEKDAYS.map((_, i) => addDays(week, i) <= today)
+  const whoStaff = (r: PasteStaffRow) => (r.line in pickedStaff ? pickedStaff[r.line] : r.staff_id)
+  const readyStaff = staffRows.filter(r => !r.problems.length && whoStaff(r))
+  const staffName = (id: string) => ourStaff.find(x => x.id === id)?.name ?? ''
+
   function fill() {
     onFill(
       fillable.map(r => ({ staff_id: who(r)!, days: r.days.map((d, i) => (editable[i] ? d : undefined)) })),
       mergePieces(readyPieces.map(p => ({ job_id: jobOf(p)!, days: p.days.map((d, i) => (editable[i] ? d : undefined)), measured: p.measured }))),
+      readyStaff.map(r => ({ staff_id: whoStaff(r)!, days: r.days.map((d, i) => (siteOpen[i] ? d : undefined)) })),
     )
   }
 
@@ -178,13 +192,13 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
                 </button>
                 {onDraft && (
                   <button type="button" onClick={onDraft} className="inline-flex items-center gap-1.5 text-xs font-medium text-brand hover:underline">
-                    <Download className="h-3.5 w-3.5" /> This week's draft for the PM — workers and piece work filled in
+                    <Download className="h-3.5 w-3.5" /> This week's draft for the PM — workers, our staff and piece work filled in
                   </button>
                 )}
               </div>
               {fileErr && <p className="text-xs text-red-600">{fileErr}</p>}
             </>
-          ) : rows.length === 0 && pieces.length === 0 ? (
+          ) : rows.length === 0 && pieces.length === 0 && staffRows.length === 0 ? (
             <p className="rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">No worker rows found. Paste rows from the template, or lines like <span className="font-mono">Abebe Kebede: 1 1 1 ½ 1 1 -</span>.</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border dark:border-slate-700">
@@ -390,10 +404,48 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
               </table>
             </div>
           )}
-          {rows && (rows.length > 0 || pieces.length > 0) && (
+          {rows && staffRows.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-emerald-200 dark:border-emerald-900/50">
+              <p className="flex items-center gap-1.5 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200"><HardHat className="h-3.5 w-3.5" /> Our staff on site · on salary: goes to the sign-in sheet and the project's costs, not to pay</p>
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 dark:bg-slate-900/40">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">In the report</th>
+                    <th className="px-3 py-2 text-left font-medium">Staff member</th>
+                    {WEEKDAYS.map((d, i) => <th key={d} className="px-1 py-2 text-center font-medium">{d}{!siteOpen[i] && <Lock className="ml-0.5 inline h-3 w-3" aria-label="not yet" />}</th>)}
+                  </tr>
+                </thead>
+                <tbody className="divide-y dark:divide-slate-700">
+                  {staffRows.map(r => {
+                    const id = whoStaff(r)
+                    return (
+                      <tr key={r.line} className={r.problems.length ? 'bg-red-50/60 dark:bg-red-900/10' : ''}>
+                        <td className="px-3 py-1.5 align-top">
+                          <p className="font-medium text-slate-700 dark:text-slate-200">{r.name}</p>
+                          {r.problems.map(x => <p key={x} className="text-[11px] text-red-600 dark:text-red-400">{x}</p>)}
+                        </td>
+                        <td className="min-w-[11rem] px-3 py-1.5 align-top">
+                          {r.candidates.length > 1 ? (
+                            <SearchableSelect value={id} onChange={v => setPickedStaff(p => ({ ...p, [r.line]: v }))}
+                              options={r.candidates.map(c => ({ id: c.id, label: c.name }))} placeholder="Which one?" />
+                          ) : id ? <span className="text-slate-700 dark:text-slate-200">{staffName(id)}</span> : <span className="text-slate-400">—</span>}
+                        </td>
+                        {r.days.map((d, i) => (
+                          <td key={i} className={`px-1 py-1.5 text-center ${siteOpen[i] ? '' : 'text-slate-300'}`}>
+                            {d === undefined ? '~' : d === 'full' ? '1' : d === 'am' ? 'AM' : d === 'pm' ? 'PM' : '–'}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {rows && (rows.length > 0 || pieces.length > 0 || staffRows.length > 0) && (
             <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
               <p>Each worker's days in the report replace what the grid has for them; a blank day means they didn't work. ~ means the report doesn't cover that day, so it's left as it is.</p>
-              {rows.some(r => r.problems.length) && <p className="flex items-center gap-1 text-red-600 dark:text-red-400"><AlertTriangle className="h-3.5 w-3.5" /> Lines in red aren't filled. Fix them in the text and read it again.</p>}
+              {(rows.some(r => r.problems.length) || staffRows.some(r => r.problems.length)) && <p className="flex items-center gap-1 text-red-600 dark:text-red-400"><AlertTriangle className="h-3.5 w-3.5" /> Lines in red aren't filled. Fix them in the text and read it again.</p>}
               {lockedHit && <p className="flex items-center gap-1"><Lock className="h-3.5 w-3.5" /> Locked, paid or future days are left as they are.</p>}
             </div>
           )}
@@ -403,8 +455,8 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
           {rows ? (
             <>
               <button onClick={() => setRows(null)} className="rounded-lg border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300">Back to the text</button>
-              <span className="ml-auto text-xs text-slate-500">{fillable.length} worker{fillable.length === 1 ? '' : 's'} · {halfDays(dayCount)} days{readyPieces.length ? ` · ${readyPieces.length} piece job${readyPieces.length === 1 ? '' : 's'}` : ''}</span>
-              <button onClick={fill} disabled={!fillable.length && !readyPieces.length}
+              <span className="ml-auto text-xs text-slate-500">{fillable.length} worker{fillable.length === 1 ? '' : 's'} · {halfDays(dayCount)} days{readyPieces.length ? ` · ${readyPieces.length} piece job${readyPieces.length === 1 ? '' : 's'}` : ''}{readyStaff.length ? ` · ${readyStaff.length} of our staff` : ''}</span>
+              <button onClick={fill} disabled={!fillable.length && !readyPieces.length && !readyStaff.length}
                 className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Fill the week</button>
             </>
           ) : (
