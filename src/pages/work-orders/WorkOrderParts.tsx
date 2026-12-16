@@ -305,12 +305,12 @@ export function StatusActions({ wo, canUpdate }: { wo: WorkOrder; canUpdate: boo
 }
 
 // ── What happened ────────────────────────────────────────────────────
-type Update = { id: string; progress_pct: number; note: string | null; photos: string[] | null; created_at: string; staff: { employee_name: string } | null }
+type Update = { id: string; progress_pct: number; note: string | null; photos: string[] | null; created_at: string; updated_by_name: string | null; staff: { employee_name: string } | null }
 export function UpdatesTimeline({ workOrderId }: { workOrderId: string }) {
   const { data: updates = [] } = useQuery({
     queryKey: ['wo-updates', workOrderId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('wo_progress_updates').select('id, progress_pct, note, photos, created_at, staff:updated_by_staff_id(employee_name)')
+      const { data, error } = await supabase.from('wo_progress_updates').select('id, progress_pct, note, photos, created_at, updated_by_name, staff:updated_by_staff_id(employee_name)')
         .eq('work_order_id', workOrderId).order('created_at', { ascending: false }).limit(50)
       if (error) throw error
       return (data ?? []) as unknown as Update[]
@@ -326,7 +326,7 @@ export function UpdatesTimeline({ workOrderId }: { workOrderId: string }) {
               <span className="mt-0.5 w-10 shrink-0 text-right text-xs font-semibold tabular-nums text-brand">{Math.round(Number(u.progress_pct))}%</span>
               <div className="min-w-0 flex-1">
                 {u.note && <p className="text-sm text-slate-700 dark:text-slate-200">{u.note}</p>}
-                <p className="text-xs text-slate-400">{u.staff?.employee_name ?? 'Someone'} · {new Date(u.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                <p className="text-xs text-slate-400">{u.staff?.employee_name ?? u.updated_by_name ?? 'Someone'} · {new Date(u.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                 {Array.isArray(u.photos) && u.photos.length > 0 && (
                   <div className="mt-1.5 flex gap-1.5">
                     {u.photos.map(p => <a key={p} href={p} target="_blank" rel="noreferrer"><img src={p} alt="" className="h-16 w-16 rounded-md border object-cover dark:border-slate-600" /></a>)}
