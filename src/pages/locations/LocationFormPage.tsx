@@ -8,7 +8,7 @@ import { PlaceSearch } from '@/components/map/PlaceSearch'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FactList, Panel, RecordHeader, RecordLayout } from '@/components/record/Record'
 import { useProjects, useVendors } from '@/hooks/useLookups'
-import { LOCATION_KINDS } from '@/lib/locations'
+import { LOCATION_KINDS, placeTakesProject } from '@/lib/locations'
 import { formatDate } from '@/lib/utils'
 import type { Location, LocationInsert, LocationKind } from '@/types/database'
 import { useToast } from '@/contexts/ToastContext'
@@ -134,7 +134,7 @@ function LocationFormBody({ id, record }: { id?: string; record?: Location }) {
   async function handleSave() {
     if (!form.location_name?.trim()) { setError('Give the place a name'); return }
     setError(''); setSaving(true)
-    const row = { ...form, location_name: form.location_name.trim(), aliases: [...(form.aliases ?? []), ...(aliasDraft.trim() ? [aliasDraft.trim()] : [])] }
+    const row = { ...form, project_id: placeTakesProject(form.kind) ? form.project_id ?? null : null, location_name: form.location_name.trim(), aliases: [...(form.aliases ?? []), ...(aliasDraft.trim() ? [aliasDraft.trim()] : [])] }
     const res = isEdit
       ? await supabase.from('locations').update(row).eq('id', id!).select('id').single()
       : await supabase.from('locations').insert([row]).select('id').single()
@@ -258,9 +258,13 @@ function LocationFormBody({ id, record }: { id?: string; record?: Location }) {
         rail={<div className="space-y-4 lg:sticky lg:top-28">
           <Panel title="Linked to" icon={Link2}>
             <div className="space-y-3">
-              <Field label="Project (if this is its site)">
-                <SearchableSelect value={form.project_id ?? null} onChange={v => set('project_id', v)} options={projectOptions} placeholder="Search projects…" />
-              </Field>
+              {placeTakesProject(form.kind) ? (
+                <Field label="Project (if this is its site)">
+                  <SearchableSelect value={form.project_id ?? null} onChange={v => set('project_id', v)} options={projectOptions} placeholder="Search projects…" />
+                </Field>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400">A shared place serves many jobs, so it isn't linked to a project. Only a site or a client's place is.</p>
+              )}
               <Field label="Vendor (if this is their shop)">
                 <SearchableSelect value={form.vendor_id ?? null} onChange={v => set('vendor_id', v)} options={vendorOptions} placeholder="Search vendors…" />
               </Field>
