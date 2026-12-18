@@ -87,18 +87,20 @@ export default function WorkshopPackagePage() {
     toast(ok, 'success'); refresh(); return true
   }
   const signQc = (p: WorkshopPiece, undo = false) => run(() => supabase.rpc('sign_workshop_piece_qc', { p_piece: p.id, p_note: null, p_undo: undo }), undo ? 'QC sign-off taken back' : `${p.name}: QC signed off`)
-  // A piece that skips a stage: straight from fabrication to QC (upholstery), or made before this system.
-  const skip = (p: WorkshopPiece, stage: PackageStage, on: boolean) => run(() => supabase.rpc('save_workshop_piece', {
+  // A piece that doesn't need a stage: no fabrication (made before, or built on site), no finishing
+  // (upholstery), nothing to deliver (built on site), nothing to install.
+  const skip = (p: WorkshopPiece, stage: SkipStage, on: boolean) => run(() => supabase.rpc('save_workshop_piece', {
     p_package: p.package_id, p_id: p.id, p_name: p.name, p_quantity: p.quantity,
     p_made_before: stage === 'fabrication' ? on : p.made_before, p_no_finishing: stage === 'finishing' ? on : p.no_finishing,
-  }), stage === 'finishing' ? (on ? `${p.name}: straight to QC after fabrication` : `${p.name}: needs a finishing stage`) : (on ? `${p.name}: made before this system` : `${p.name}: needs a fabrication stage`))
+    p_no_delivery: stage === 'delivery' ? on : p.no_delivery, p_no_install: stage === 'install' ? on : p.no_install,
+  }), on ? `${p.name}: no ${stage === 'install' ? 'install' : stage} needed` : `${p.name}: needs ${stage === 'install' ? 'an install' : `a ${stage}`} stage`)
   const delivered = (p: WorkshopPiece, undo = false) => run(() => supabase.rpc('mark_workshop_piece_delivered', { p_piece: p.id, p_trip: null, p_undo: undo }), undo ? 'Marked not delivered' : `${p.name}: delivered`)
 
   const counts = {
     qc: views.filter(v => v.state === 'qc').length,
-    working: views.filter(v => v.state === 'fabrication' || v.state === 'finishing').length,
+    working: views.filter(v => ['fabrication', 'finishing', 'to_deliver', 'install'].includes(v.state)).length,
     waiting: placed.filter(w => waitingOn(w, byId)).length,
-    delivered: views.filter(v => v.state === 'delivered').length,
+    done: views.filter(v => v.state === 'done').length,
   }
 
   return (
@@ -113,9 +115,9 @@ export default function WorkshopPackagePage() {
         </div>
         <div className="grid flex-[1_1_460px] grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="For QC" value={counts.qc} tone={counts.qc ? 'green' : undefined} />
-          <Stat label="Being made" value={counts.working} />
+          <Stat label="In progress" value={counts.working} />
           <Stat label="Waiting" value={counts.waiting} tone={counts.waiting ? 'red' : undefined} />
-          <Stat label="Delivered" value={counts.delivered} />
+          <Stat label="QC passed" value={counts.done} />
         </div>
       </section>
 
@@ -125,12 +127,12 @@ export default function WorkshopPackagePage() {
           {canArrange && <button onClick={() => setEditing('new')} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200"><Plus className="h-3.5 w-3.5" /> Add a piece</button>}
         </header>
         {views.length === 0 ? (
-          <p className="p-6 text-center text-sm text-slate-500">No pieces yet.{canArrange ? ' Add the pieces being made (barstools, a sofa, the Wanza works), then put each work order on its piece.' : ''}</p>
+          <p className="p-6 text-center text-sm text-slate-500">No pieces yet.{canArrange ? ' Add the pieces being made or built (barstools, a sofa, the gypsum ceiling), then put each work order on its piece.' : ''}</p>
         ) : (
           <div className="overflow-x-auto">
-            <div className="space-y-2 p-4 md:min-w-[920px]">
-              <div className="hidden grid-cols-[180px_repeat(4,minmax(0,1fr))] gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:grid">
-                <span>Piece</span><span>1 · Fabrication</span><span>2 · Finishing</span><span>3 · QC</span><span>4 · Delivery</span>
+            <div className="space-y-2 p-4 md:min-w-[1040px]">
+              <div className="hidden grid-cols-[170px_repeat(5,minmax(0,1fr))] gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:grid">
+                <span>Piece</span><span>1 · Fabrication</span><span>2 · Finishing</span><span>3 · Delivery</span><span>4 · Install</span><span>5 · QC</span>
               </div>
               {views.map(v => (
                 <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} projectId={pkg.project_id}
@@ -152,9 +154,12 @@ export default function WorkshopPackagePage() {
                   const w = s.orderId ? byId.get(s.orderId) : null
                   let act: ReactNode = null
                   if (s.kind === 'qc' && v && canArrange) act = <button disabled={busy} onClick={() => signQc(v.piece)} className="text-sm font-semibold text-emerald-700 hover:underline">Sign off QC</button>
-                  else if (s.kind === 'deliver' && v) act = <Link to={`/transportation/new?project_id=${pkg.project_id}&name=${encodeURIComponent(`Delivery: ${v.piece.name}`)}`} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link>
-                  else if (s.kind === 'straight_to_qc' && v && canArrange) act = <span className="flex gap-3"><button disabled={busy} onClick={() => skip(v.piece, 'finishing', true)} className="text-sm font-semibold text-emerald-700 hover:underline">Straight to QC</button><button onClick={() => setPlacing({ wo: null, pieceId: v.piece.id, stage: 'finishing' })} className="text-sm text-slate-500 hover:underline">Add finishing</button></span>
-                  else if ((s.kind === 'add_finishing' || s.kind === 'add_fabrication') && v && canArrange) act = <button onClick={() => setPlacing({ wo: null, pieceId: v.piece.id, stage: s.kind === 'add_finishing' ? 'finishing' : 'fabrication' })} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Add work order</button>
+                  else if (s.kind === 'deliver' && v) act = <span className="flex gap-3"><Link to={`/transportation/new?project_id=${pkg.project_id}&name=${encodeURIComponent(`Delivery: ${v.piece.name}`)}`} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link>{canArrange && <button disabled={busy} onClick={() => delivered(v.piece)} className="text-sm text-slate-500 hover:underline">Mark delivered</button>}</span>
+                  else if (s.kind === 'skip_finishing' && v && canArrange) act = <span className="flex gap-3"><button disabled={busy} onClick={() => skip(v.piece, 'finishing', true)} className="text-sm font-semibold text-emerald-700 hover:underline">No finishing</button><button onClick={() => setPlacing({ wo: null, pieceId: v.piece.id, stage: 'finishing' })} className="text-sm text-slate-500 hover:underline">Add finishing</button></span>
+                  else if ((s.kind === 'add_finishing' || s.kind === 'add_fabrication' || s.kind === 'add_install') && v && canArrange) {
+                    const stage: PackageStage = s.kind === 'add_finishing' ? 'finishing' : s.kind === 'add_install' ? 'install' : 'fabrication'
+                    act = <span className="flex gap-3"><button onClick={() => setPlacing({ wo: null, pieceId: v.piece.id, stage })} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Add work order</button><button disabled={busy} onClick={() => skip(v.piece, stage, true)} className="text-sm text-slate-500 hover:underline">Not needed</button></span>
+                  }
                   else if (w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link>
                   return (
                     <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
@@ -212,14 +217,24 @@ export default function WorkshopPackagePage() {
   )
 }
 
+type SkipStage = PackageStage | 'delivery'
+const SKIP_TEXT: Record<SkipStage, string> = { fabrication: 'Not needed: made before, or built on site', finishing: 'No finishing needed', delivery: 'Nothing to deliver: built on site', install: 'Nothing to install' }
+
 function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPlace, onSkip, onQc, onDelivered }: {
   v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean; projectId: string
-  onEdit: () => void; onPlace: (wo: StageOrder | null, stage: PackageStage) => void; onSkip: (stage: PackageStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
+  onEdit: () => void; onPlace: (wo: StageOrder | null, stage: PackageStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
 }) {
   const p = v.piece
   const st = PIECE_STATE[v.state]
   const muted = (t: string) => <div className="flex min-h-16 items-center rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-400 dark:border-slate-700 dark:bg-slate-900/40">{t}</div>
-  const stageCell = (stage: PackageStage, list: StageOrder[], skip: boolean, skipText: string) => (
+  const skipped = (stage: SkipStage) => (
+    <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40">
+      <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300"><ArrowRight className="h-3.5 w-3.5 shrink-0" />{SKIP_TEXT[stage]}</span>
+      {canArrange && !p.qc_signed_at && <button disabled={busy} onClick={() => onSkip(stage, false)} className="self-start text-slate-500 hover:underline">Undo</button>}
+    </div>
+  )
+  const notNeeded = (stage: SkipStage) => <button disabled={busy} onClick={() => onSkip(stage, true)} className="font-semibold text-slate-500 hover:underline">Not needed</button>
+  const stageCell = (stage: PackageStage, list: StageOrder[], skip: boolean) => (
     <div className="flex flex-col gap-1.5">
       {list.map(w => {
         const t = woTone(w, byId)
@@ -237,38 +252,51 @@ function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPl
           </div>
         )
       })}
-      {list.length === 0 && (skip ? (
-        <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40">
-          <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">{stage === 'finishing' && <ArrowRight className="h-3.5 w-3.5" />}{skipText}</span>
-          {canArrange && <button disabled={busy} onClick={() => onSkip(stage, false)} className="self-start text-slate-500 hover:underline">Undo</button>}
-        </div>
-      ) : (
+      {list.length === 0 && (skip ? skipped(stage) : (
         <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500 dark:border-slate-600">
-          No {STAGE_LABEL[stage].toLowerCase()} work order
-          {canArrange && <span className="flex flex-wrap gap-x-3">
+          No {STAGE_LABEL[stage].toLowerCase()} work order{stage === 'finishing' && p.no_delivery ? ' (on site, it comes after the install)' : ''}
+          {canArrange && !p.qc_signed_at && <span className="flex flex-wrap gap-x-3">
             <button onClick={() => onPlace(null, stage)} className="font-semibold text-slate-700 hover:underline dark:text-slate-200">+ Add one</button>
-            {stage === 'finishing'
-              ? v.fabrication.length > 0 && <button disabled={busy} onClick={() => onSkip(stage, true)} className="font-semibold text-emerald-700 hover:underline">Straight to QC</button>
-              : <button disabled={busy} onClick={() => onSkip(stage, true)} className="font-semibold text-slate-500 hover:underline">Made before this system</button>}
+            {notNeeded(stage)}
           </span>}
         </div>
       ))}
     </div>
   )
+  const delivery = p.no_delivery ? skipped('delivery') : p.delivered_at ? (
+    <div className={`rounded-lg border px-3 py-2 ${TONE_CELL.green}`}>
+      <span className="flex items-center gap-1 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300"><Truck className="h-3.5 w-3.5" /> Delivered</span>
+      <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.delivered_at)}{p.delivered_by_name ? ` · ${p.delivered_by_name}` : ''}</span>
+      {canArrange && !p.qc_signed_at && <button disabled={busy} onClick={() => onDelivered(true)} className="mt-1 text-xs text-slate-500 hover:underline">Not delivered</button>}
+    </div>
+  ) : v.made ? (
+    <div className="flex flex-col gap-1 rounded-lg border border-dashed border-blue-300 px-3 py-2 text-xs dark:border-blue-800">
+      <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">Ready to deliver</span>
+      <Link to={`/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Delivery: ${p.name}`)}`} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
+      {canArrange && <span className="flex flex-wrap gap-x-3"><button disabled={busy} onClick={() => onDelivered(false)} className="font-semibold text-slate-700 hover:underline dark:text-slate-200">Mark delivered</button>{notNeeded('delivery')}</span>}
+    </div>
+  ) : (
+    <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-400 dark:border-slate-700 dark:bg-slate-900/40">
+      After it is made
+      {canArrange && <span className="flex">{notNeeded('delivery')}</span>}
+    </div>
+  )
   return (
-    <div className="grid grid-cols-1 items-stretch gap-2 border-t pt-2 md:grid-cols-[180px_repeat(4,minmax(0,1fr))] dark:border-slate-700">
+    <div className="grid grid-cols-1 items-stretch gap-2 border-t pt-2 md:grid-cols-[170px_repeat(5,minmax(0,1fr))] dark:border-slate-700">
       <div className="flex flex-col justify-center gap-1">
         <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{pieceLabel(p)}</span>
         <span><Pill tone={st.tone}>{st.label}</Pill></span>
         {canArrange && <button onClick={onEdit} className="self-start text-xs text-slate-500 hover:text-brand hover:underline">Edit piece</button>}
       </div>
-      <Cell n="1 · Fabrication">{stageCell('fabrication', v.fabrication, p.made_before, 'Made before this system')}</Cell>
-      <Cell n="2 · Finishing">{stageCell('finishing', v.finishing, p.no_finishing, 'Straight to QC')}</Cell>
-      <Cell n="3 · QC">{p.qc_signed_at ? (
+      <Cell n="1 · Fabrication">{stageCell('fabrication', v.fabrication, p.made_before)}</Cell>
+      <Cell n="2 · Finishing">{stageCell('finishing', v.finishing, p.no_finishing)}</Cell>
+      <Cell n="3 · Delivery">{delivery}</Cell>
+      <Cell n="4 · Install">{stageCell('install', v.install, p.no_install)}</Cell>
+      <Cell n="5 · QC">{p.qc_signed_at ? (
         <div className={`rounded-lg border px-3 py-2 ${TONE_CELL.green}`}>
           <span className="flex items-center gap-1 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="h-3.5 w-3.5" /> QC passed</span>
           <span className="block text-xs text-slate-600 dark:text-slate-300">{p.qc_signed_by_name} · {formatDate(p.qc_signed_at)}</span>
-          {canArrange && !p.delivered_at && <button disabled={busy} onClick={() => onQc(true)} className="mt-1 text-xs text-slate-500 hover:underline">Take back</button>}
+          {canArrange && <button disabled={busy} onClick={() => onQc(true)} className="mt-1 text-xs text-slate-500 hover:underline">Take back</button>}
         </div>
       ) : v.readyForQc ? (
         <div className={`rounded-lg border px-3 py-2 ${TONE_CELL.green}`}>
@@ -276,20 +304,7 @@ function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPl
           <span className="block text-xs text-slate-600 dark:text-slate-300">Every stage is done</span>
           {canArrange && <button disabled={busy} onClick={() => onQc(false)} className="mt-1 rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">Sign off QC</button>}
         </div>
-      ) : muted('After the stages are done')}</Cell>
-      <Cell n="4 · Delivery">{p.delivered_at ? (
-        <div className={`rounded-lg border px-3 py-2 ${TONE_CELL.green}`}>
-          <span className="flex items-center gap-1 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300"><Truck className="h-3.5 w-3.5" /> Delivered</span>
-          <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.delivered_at)}{p.delivered_by_name ? ` · ${p.delivered_by_name}` : ''}</span>
-          {canArrange && <button disabled={busy} onClick={() => onDelivered(true)} className="mt-1 text-xs text-slate-500 hover:underline">Not delivered</button>}
-        </div>
-      ) : p.qc_signed_at ? (
-        <div className="flex flex-col gap-1 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs dark:border-slate-600">
-          <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">Not delivered</span>
-          <Link to={`/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Delivery: ${p.name}`)}`} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
-          {canArrange && <button disabled={busy} onClick={() => onDelivered(false)} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">Mark delivered</button>}
-        </div>
-      ) : muted('After QC')}</Cell>
+      ) : muted('The last check, once every stage is done')}</Cell>
     </div>
   )
 }
@@ -312,8 +327,13 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
   const opt = (w: StageOrder) => ({ id: w.id, label: `${w.code ?? ''} ${woName(w)}`.trim(), sub: leadName(w.assigned_lead_staff_id) })
   const choices = placing.wo ? [opt(placing.wo)] : unplaced.map(opt)
   const afterChoices = orders.filter(w => w.id !== woId && w.status !== 'cancelled').map(opt)
-  // Finishing usually comes after the fabrication on the same piece: offer it.
-  const suggested = stage === 'finishing' && pieceId ? orders.find(w => w.package_piece_id === pieceId && w.package_stage === 'fabrication' && w.id !== woId) : undefined
+  // A stage usually comes after the one before it on the same piece: offer it.
+  // On site the paint goes on after the install, so finishing follows install there.
+  const onSite = !!pieces.find(p => p.id === pieceId)?.no_delivery
+  const before: PackageStage[] = onSite
+    ? (stage === 'finishing' ? ['install'] : [])
+    : stage === 'install' ? ['finishing', 'fabrication'] : stage === 'finishing' ? ['fabrication'] : []
+  const suggested = pieceId ? before.map(b => orders.find(w => w.package_piece_id === pieceId && w.package_stage === b && w.id !== woId && w.status !== 'cancelled')).find(Boolean) : undefined
 
   async function save(remove = false) {
     if (!woId) return
@@ -323,7 +343,8 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
     if (error) { toast(error.message, 'error'); return }
     toast(remove ? 'Taken off the piece' : 'Placed', 'success'); onSaved()
   }
-  const newHref = `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
+  // Fabrication and finishing are raised as workshop work orders, which land on the piece; install is a site work order.
+  const newHref = stage === 'install' ? '/work-orders/new' : `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
   return (
     <ActionDialog title={placing.wo ? `Move ${placing.wo.code ?? 'work order'}` : 'Add a work order to this piece'} confirmLabel="Save" busy={busy} canConfirm={!!woId && !!pieceId}
       onConfirm={() => save(false)} onClose={onClose}>
@@ -331,7 +352,7 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
         <span className={label}>Work order</span>
         {choices.length ? <SearchableSelect value={woId} onChange={setWoId} options={choices} placeholder="Pick a work order on this project" />
           : <p className="text-sm text-slate-500">Every work order on this project is already on a piece.</p>}
-        {!placing.wo && <Link to={newHref} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Or raise a new workshop work order for it</Link>}
+        {!placing.wo && <Link to={newHref} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Or raise a new {stage === 'install' ? 'site' : 'workshop'} work order for it</Link>}
       </div>
       <div>
         <span className={label}>Piece</span>
@@ -341,7 +362,7 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
       </div>
       <div>
         <span className={label}>Stage</span>
-        <Segmented value={stage} onChange={setStage} options={[{ value: 'fabrication', label: 'Fabrication' }, { value: 'finishing', label: 'Finishing' }]} ariaLabel="Stage" />
+        <Segmented value={stage} onChange={setStage} options={[{ value: 'fabrication', label: 'Fabrication' }, { value: 'finishing', label: 'Finishing' }, { value: 'install', label: 'Install' }]} ariaLabel="Stage" />
       </div>
       <div>
         <span className={label}>Comes after (only flagged, never blocks)</span>
@@ -359,11 +380,16 @@ function PieceDialog({ piece, packageId, hasOrders, onClose, onSaved }: { piece:
   const [qty, setQty] = useState(piece?.quantity ? String(piece.quantity) : '')
   const [madeBefore, setMadeBefore] = useState(piece?.made_before ?? false)
   const [noFinishing, setNoFinishing] = useState(piece?.no_finishing ?? false)
+  const [noDelivery, setNoDelivery] = useState(piece?.no_delivery ?? false)
+  const [noInstall, setNoInstall] = useState(piece?.no_install ?? false)
   const [busy, setBusy] = useState(false)
+  // Built on site: nothing is fabricated in the workshop or delivered.
+  const onSite = madeBefore && noDelivery
   async function save() {
     setBusy(true)
     const { error } = await supabase.rpc('save_workshop_piece', {
-      p_package: packageId, p_id: piece?.id ?? null, p_name: name.trim(), p_quantity: qty ? Number(qty) : null, p_made_before: madeBefore, p_no_finishing: noFinishing,
+      p_package: packageId, p_id: piece?.id ?? null, p_name: name.trim(), p_quantity: qty ? Number(qty) : null,
+      p_made_before: madeBefore, p_no_finishing: noFinishing, p_no_delivery: noDelivery, p_no_install: noInstall,
     })
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
@@ -377,17 +403,27 @@ function PieceDialog({ piece, packageId, hasOrders, onClose, onSaved }: { piece:
     if (error) { toast(error.message, 'error'); return }
     toast('Piece removed', 'success'); onSaved()
   }
+  const check = (checked: boolean, set: (b: boolean) => void, text: string) => (
+    <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" className="mt-0.5" checked={checked} onChange={e => set(e.target.checked)} /> {text}</label>
+  )
   return (
-    <ActionDialog title={piece ? `Edit ${piece.name}` : 'Add a piece'} description="A piece is one thing being made, like the barstools or the sofa."
+    <ActionDialog title={piece ? `Edit ${piece.name}` : 'Add a piece'} description="A piece is one thing being made or built: the barstools, a sofa, the gypsum ceiling."
       confirmLabel="Save" busy={busy} canConfirm={!!name.trim() && (!qty || Number(qty) > 0)} onConfirm={save} onClose={onClose}>
       <div className="grid grid-cols-[1fr_6rem] gap-2">
         <div><span className={label}>Piece</span><input className={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Barstools" /></div>
         <div><span className={label}>How many</span><input className={input} inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="—" /></div>
       </div>
-      <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" checked={madeBefore} onChange={e => setMadeBefore(e.target.checked)} /> Made before this system (no fabrication work order)</label>
-      <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" checked={noFinishing} onChange={e => setNoFinishing(e.target.checked)} /> Straight to QC after fabrication (no finishing, e.g. upholstery)</label>
+      <button type="button" onClick={() => { const on = !onSite; setMadeBefore(on); setNoDelivery(on) }}
+        className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${onSite ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>
+        Built on site <span className="block text-xs font-normal text-slate-500">No workshop fabrication and nothing to deliver: its work is the install</span>
+      </button>
+      <p className={label}>Stages this piece doesn't need</p>
+      {check(madeBefore, setMadeBefore, 'Fabrication: made before this system, or built on site')}
+      {check(noFinishing, setNoFinishing, 'Finishing: e.g. upholstery, where the fabric is the finish')}
+      {check(noDelivery, setNoDelivery, 'Delivery: built where it stays')}
+      {check(noInstall, setNoInstall, 'Install: delivered ready to use')}
       {piece && <button disabled={busy} onClick={remove} className="text-xs font-semibold text-red-600 hover:underline">Remove this piece{hasOrders ? ' (its work orders stay on the project)' : ''}</button>}
-      <p className="flex items-center gap-1 text-xs text-slate-400"><Clock className="h-3 w-3" /> QC and delivery are signed on the piece.</p>
+      <p className="flex items-center gap-1 text-xs text-slate-400"><Clock className="h-3 w-3" /> Delivery and QC are signed on the piece. QC is the last check.</p>
     </ActionDialog>
   )
 }

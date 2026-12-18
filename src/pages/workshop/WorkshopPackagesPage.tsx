@@ -10,7 +10,7 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  PACKAGE_KEYS, PIECE_STATE, pieceLabel, piecesView, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
+  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, pieceLabel, piecesView, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
   type StageOrder, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
@@ -23,9 +23,9 @@ type View = 'stage' | 'lead'
 interface BoardCard { key: string; href: string; project: string; piece: string; title: string; who: string; tone: 'green' | 'amber' | 'red' | 'slate'; state: string }
 
 /**
- * Every work plan (606), and every stage across them: the open work
- * orders in fabrication and finishing, the pieces ready for QC and the ones
- * waiting to be delivered. By lead, it is each lead's queue.
+ * Every work plan (606), and every stage across them (607): the open work
+ * orders in fabrication, finishing and install, the pieces ready to deliver
+ * and the ones ready for QC. By lead, it is each lead's queue.
  */
 export default function WorkshopPackagesPage() {
   const navigate = useNavigate()
@@ -72,13 +72,14 @@ export default function WorkshopPackagesPage() {
   }
   const pieceCards = (state: 'qc' | 'to_deliver'): BoardCard[] => packages.flatMap(p => (viewsByPackage.get(p.id) ?? []).filter(v => v.state === state).map(v => ({
     key: v.piece.id, href: `/work-plans/${p.id}`, project: p.projects?.project_name?.trim() ?? '', piece: pieceLabel(v.piece),
-    title: state === 'qc' ? 'Every stage done' : `QC by ${v.piece.qc_signed_by_name ?? 'someone'}`, who: '', tone: 'green' as const, state: PIECE_STATE[state].label,
+    title: state === 'qc' ? 'Every stage done' : 'Made, not delivered yet', who: '', tone: state === 'qc' ? 'green' as const : 'amber' as const, state: PIECE_STATE[state].label,
   })))
   const columns: { name: string; cards: BoardCard[] }[] = [
     { name: 'Fabrication', cards: open.filter(w => w.package_stage === 'fabrication').map(toCard) },
     { name: 'Finishing', cards: open.filter(w => w.package_stage === 'finishing').map(toCard) },
-    { name: 'QC', cards: pieceCards('qc') },
     { name: 'Delivery', cards: pieceCards('to_deliver') },
+    { name: 'Install', cards: open.filter(w => w.package_stage === 'install').map(toCard) },
+    { name: 'QC', cards: pieceCards('qc') },
   ]
   const byLead = useMemo(() => {
     const m = new Map<string, StageOrder[]>()
@@ -124,7 +125,7 @@ export default function WorkshopPackagesPage() {
       {isLoading ? <p className="text-sm text-slate-500">Loading…</p> : view === 'stage' ? (
         <div className="flex flex-wrap items-start gap-2.5">
           {columns.map(c => (
-            <section key={c.name} className="min-w-0 flex-[1_1_220px] space-y-2 rounded-xl bg-slate-100 p-2.5 dark:bg-slate-900/50">
+            <section key={c.name} className="min-w-0 flex-[1_1_180px] space-y-2 rounded-xl bg-slate-100 p-2.5 dark:bg-slate-900/50">
               <header className="flex items-center gap-2 px-1"><h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{c.name}</h2><span className="ml-auto rounded-full bg-white px-2 text-xs font-semibold text-slate-500 dark:bg-slate-800">{c.cards.length}</span></header>
               {c.cards.length === 0 && <p className="px-1 py-2 text-xs text-slate-500">Nothing here</p>}
               {c.cards.map(k => (
@@ -146,7 +147,7 @@ export default function WorkshopPackagesPage() {
               <ul className="divide-y dark:divide-slate-700">
                 {list.map(w => { const k = toCard(w); return (
                   <li key={w.id} className="py-2"><Link to={k.href} className="block hover:text-brand">
-                    <span className="block text-[11px] text-slate-500">{k.project} · {k.piece} · {w.package_stage === 'finishing' ? 'Finishing' : 'Fabrication'}</span>
+                    <span className="block text-[11px] text-slate-500">{k.project} · {k.piece} · {STAGE_LABEL[w.package_stage ?? 'fabrication']}</span>
                     <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">{k.title}</span>
                     <Pill tone={k.tone}>{k.state}</Pill>
                   </Link></li>
@@ -164,11 +165,11 @@ export default function WorkshopPackagesPage() {
             <ul className="divide-y dark:divide-slate-700">
               {packages.map(p => {
                 const vs = viewsByPackage.get(p.id) ?? []
-                const delivered = vs.filter(v => v.state === 'delivered').length
+                const finished = vs.filter(v => v.state === 'done').length
                 return (
                   <li key={p.id}><Link to={`/work-plans/${p.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                    <span className="min-w-0 flex-[999_1_220px] text-sm font-medium text-slate-800 dark:text-slate-100">{p.projects?.project_name?.trim()}<span className="block text-xs font-normal text-slate-500">{vs.length} pieces{vs.length ? ` · ${delivered} delivered` : ''}</span></span>
-                    <span className="flex flex-wrap gap-1">{vs.filter(v => v.state !== 'delivered').slice(0, 4).map(v => <Pill key={v.piece.id} tone={PIECE_STATE[v.state].tone}>{v.piece.name}: {PIECE_STATE[v.state].label.charAt(0).toLowerCase() + PIECE_STATE[v.state].label.slice(1)}</Pill>)}</span>
+                    <span className="min-w-0 flex-[999_1_220px] text-sm font-medium text-slate-800 dark:text-slate-100">{p.projects?.project_name?.trim()}<span className="block text-xs font-normal text-slate-500">{vs.length} pieces{vs.length ? ` · ${finished} QC passed` : ''}</span></span>
+                    <span className="flex flex-wrap gap-1">{vs.filter(v => v.state !== 'done').slice(0, 4).map(v => <Pill key={v.piece.id} tone={PIECE_STATE[v.state].tone}>{v.piece.name}: {PIECE_STATE[v.state].label.charAt(0).toLowerCase() + PIECE_STATE[v.state].label.slice(1)}</Pill>)}</span>
                   </Link></li>
                 )
               })}

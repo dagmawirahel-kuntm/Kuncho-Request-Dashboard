@@ -3,13 +3,14 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 
 // A project's work plan (606; first called the workshop package, the name its
-// tables keep): the pieces being made or built and, for each,
-// its stages. Every work order is one stage, given to the lead for that
-// trade; QC and delivery are signed on the piece. "Waits for" is a flag,
-// never a block.
+// tables keep): the pieces being made or built and, for each, its stages:
+// Fabrication → Finishing → Delivery → Install → QC (607); a piece built on
+// site goes Install → Finishing → QC. Every work order is one stage, given to the
+// lead for that trade; delivery and QC are signed on the piece, and a piece
+// marks any stage it doesn't need. "Waits for" is a flag, never a block.
 
-export type PackageStage = 'fabrication' | 'finishing'
-export const STAGE_LABEL: Record<PackageStage, string> = { fabrication: 'Fabrication', finishing: 'Finishing' }
+export type PackageStage = 'fabrication' | 'finishing' | 'install'
+export const STAGE_LABEL: Record<PackageStage, string> = { fabrication: 'Fabrication', finishing: 'Finishing', install: 'Install' }
 
 export interface WorkshopPackage {
   id: string
@@ -28,8 +29,13 @@ export interface WorkshopPiece {
   name: string
   quantity: number | null
   sort_order: number
+  /** No fabrication work order: made before this system, or built on site. */
   made_before: boolean
   no_finishing: boolean
+  /** Built where it stays (site work): nothing to deliver. */
+  no_delivery: boolean
+  /** Delivered ready to use: nothing to install. */
+  no_install: boolean
   qc_signed_at: string | null
   qc_signed_by_name: string | null
   qc_note: string | null
@@ -130,11 +136,12 @@ export function waitingOn(w: StageOrder, byId: Map<string, StageOrder>): StageOr
   return a && !done(a) && a.status !== 'cancelled' ? a : null
 }
 
-export type PieceState = 'delivered' | 'to_deliver' | 'qc' | 'finishing' | 'fabrication' | 'not_started' | 'empty'
+export type PieceState = 'done' | 'qc' | 'install' | 'to_deliver' | 'finishing' | 'fabrication' | 'not_started' | 'empty'
 export const PIECE_STATE: Record<PieceState, { label: string; tone: 'green' | 'amber' | 'red' | 'slate' | 'blue' }> = {
-  delivered: { label: 'Delivered', tone: 'green' },
-  to_deliver: { label: 'QC passed, to deliver', tone: 'blue' },
+  done: { label: 'QC passed', tone: 'green' },
   qc: { label: 'Ready for QC', tone: 'green' },
+  install: { label: 'Being installed', tone: 'amber' },
+  to_deliver: { label: 'To deliver', tone: 'blue' },
   finishing: { label: 'In finishing', tone: 'amber' },
   fabrication: { label: 'In fabrication', tone: 'amber' },
   not_started: { label: 'Not started', tone: 'red' },
@@ -145,8 +152,13 @@ export interface PieceView {
   piece: WorkshopPiece
   fabrication: StageOrder[]
   finishing: StageOrder[]
+  install: StageOrder[]
   state: PieceState
-  /** Every stage it needs has its orders done. */
+  /** Made: fabrication and finishing done or not needed. */
+  made: boolean
+  /** Delivered, or nothing to deliver. */
+  delivered: boolean
+  /** Every stage it needs is done: QC can sign it off. */
   readyForQc: boolean
 }
 
@@ -155,25 +167,36 @@ export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[]): Piece
     const mine = orders.filter(w => w.package_piece_id === piece.id && live(w))
     const fabrication = mine.filter(w => w.package_stage === 'fabrication')
     const finishing = mine.filter(w => w.package_stage === 'finishing')
-    const fabDone = piece.made_before || (fabrication.length > 0 && fabrication.every(done))
-    const finDone = piece.no_finishing || (finishing.length > 0 && finishing.every(done))
-    const readyForQc = fabDone && finDone && (fabrication.length + finishing.length > 0 || piece.made_before)
+    const install = mine.filter(w => w.package_stage === 'install')
+    const allDone = (l: StageOrder[], skip: boolean) => skip || (l.length > 0 && l.every(done))
+    const fabDone = allDone(fabrication, piece.made_before)
+    const made = fabDone && allDone(finishing, piece.no_finishing)
+    const delivered = piece.no_delivery || !!piece.delivered_at
+    const installed = allDone(install, piece.no_install)
+    const hasWork = mine.length > 0 || piece.made_before
+    const readyForQc = !piece.qc_signed_at && hasWork && made && delivered && installed
+    // Built on site (nothing to deliver): installed first, finished after, as
+    // the paint goes on the gypsum. In the workshop it is made, then delivered
+    // and installed.
+    const onSite = piece.no_delivery
     let state: PieceState
-    if (piece.delivered_at) state = 'delivered'
-    else if (piece.qc_signed_at) state = 'to_deliver'
+    if (piece.qc_signed_at) state = 'done'
     else if (readyForQc) state = 'qc'
-    else if (!mine.length) state = 'empty'
+    else if (!hasWork) state = 'empty'
+    else if (onSite && fabDone) state = installed ? 'finishing' : 'install'
+    else if (made && delivered) state = 'install'
+    else if (made) state = 'to_deliver'
     else if (fabDone) state = 'finishing'
     else if (mine.some(w => w.status !== 'requested' || Number(w.current_progress_pct ?? 0) > 0)) state = 'fabrication'
     else state = 'not_started'
-    return { piece, fabrication, finishing, state, readyForQc }
+    return { piece, fabrication, finishing, install, state, made, delivered, readyForQc }
   })
 }
 
-export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'straight_to_qc' | 'add_finishing' | 'add_fabrication' | 'not_started' }
+export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'skip_finishing' | 'add_finishing' | 'add_fabrication' | 'add_install' | 'not_started' }
 
 // Work that is its own last step: upholstery (a sofa, cushions, curtains),
-// where the fabric is the finish. Such a piece usually goes straight to QC.
+// where the fabric is the finish. Such a piece usually needs no finishing.
 const SELF_FINISHED = /uphol|sofa|cushion|curtain|mattress|fabric|leather|ኩሽን|ሶፋ/i
 export function finishesItself(w: Pick<StageOrder, 'title' | 'scope_of_work'>, leadTrade?: string | null) {
   return SELF_FINISHED.test(`${woName(w)} ${leadTrade ?? ''}`)
@@ -183,22 +206,24 @@ export function finishesItself(w: Pick<StageOrder, 'title' | 'scope_of_work'>, l
 export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, leadName: (id: string | null) => string, leadTrade: (id: string | null) => string | null = () => null): NextStep[] {
   const out: NextStep[] = []
   for (const v of views) {
-    const name = pieceLabel(v.piece)
-    if (v.state === 'qc') out.push({ kind: 'qc', tone: 'green', pieceId: v.piece.id, text: `${name}: every stage is done. QC is next.`, sub: 'Check it and sign it off, then book the delivery' })
-    if (v.state === 'to_deliver') out.push({ kind: 'deliver', tone: 'green', pieceId: v.piece.id, text: `${name}: QC passed, waiting to be delivered.`, sub: `Signed off by ${v.piece.qc_signed_by_name ?? 'someone'}` })
-    if (v.piece.delivered_at) continue
-    for (const w of [...v.fabrication, ...v.finishing]) {
+    const p = v.piece
+    const name = pieceLabel(p)
+    if (p.qc_signed_at) continue
+    if (v.state === 'qc') out.push({ kind: 'qc', tone: 'green', pieceId: p.id, text: `${name}: every stage is done. QC is next.`, sub: 'Check it and sign it off' })
+    if (v.state === 'to_deliver') out.push({ kind: 'deliver', tone: 'green', pieceId: p.id, text: `${name}: made, ready to deliver.`, sub: 'Book the trip, or mark it delivered' })
+    for (const w of [...v.fabrication, ...v.finishing, ...v.install]) {
       const a = waitingOn(w, byId)
       if (a) out.push({ kind: 'waiting', tone: 'red', orderId: w.id, text: `${name}: ${leadName(w.assigned_lead_staff_id)} is waiting on ${leadName(a.assigned_lead_staff_id)}.`, sub: `${w.code ?? 'This order'} comes after ${a.code ?? 'another order'}, which ${a.status === 'requested' ? 'has not started' : `is at ${Math.round(Number(a.current_progress_pct ?? 0))}%`}` })
     }
-    if (!v.piece.made_before && !v.fabrication.length && !v.piece.qc_signed_at) out.push({ kind: 'add_fabrication', tone: 'amber', pieceId: v.piece.id, text: `${name} has no fabrication work order.`, sub: 'Add one, or mark it made before this system' })
-    if (v.fabrication.length && !v.finishing.length && !v.piece.no_finishing && !v.piece.qc_signed_at) {
-      if (v.fabrication.every(w => finishesItself(w, leadTrade(w.assigned_lead_staff_id)))) out.push({ kind: 'straight_to_qc', tone: 'amber', pieceId: v.piece.id, text: `${name}: does it go straight to QC?`, sub: 'Upholstery is usually its own last step, with nothing to paint or lacquer after it' })
-      else out.push({ kind: 'add_finishing', tone: 'amber', pieceId: v.piece.id, text: `${name} has no finishing stage after it.`, sub: 'Add a finishing work order so the finisher knows it is coming, or send it straight to QC' })
+    if (!p.made_before && !v.fabrication.length) out.push({ kind: 'add_fabrication', tone: 'amber', pieceId: p.id, text: `${name} has no fabrication work order.`, sub: 'Add one, or mark it not needed (made before this system, or built on site)' })
+    if (v.fabrication.length && !v.finishing.length && !p.no_finishing) {
+      if (v.fabrication.every(w => finishesItself(w, leadTrade(w.assigned_lead_staff_id)))) out.push({ kind: 'skip_finishing', tone: 'amber', pieceId: p.id, text: `${name}: does it need finishing?`, sub: 'Upholstery is usually its own last step, with nothing to paint or lacquer after it' })
+      else out.push({ kind: 'add_finishing', tone: 'amber', pieceId: p.id, text: `${name} has no finishing stage after it.`, sub: 'Add a finishing work order so the finisher knows it is coming, or mark finishing not needed' })
     }
-    for (const w of v.fabrication) if (w.status === 'requested' && !Number(w.current_progress_pct ?? 0)) out.push({ kind: 'not_started', tone: 'slate', orderId: w.id, text: `${name}: ${w.code ?? ''} ${woName(w)} has not started.`, sub: `Lead: ${leadName(w.assigned_lead_staff_id)}` })
+    if (((v.made && v.delivered) || (p.no_delivery && p.made_before)) && !p.no_install && !v.install.length) out.push({ kind: 'add_install', tone: 'amber', pieceId: p.id, text: `${name}: is it installed on site?`, sub: 'Add the install work order, or mark install not needed' })
+    for (const w of [...v.fabrication, ...v.install]) if (w.status === 'requested' && !Number(w.current_progress_pct ?? 0) && !waitingOn(w, byId)) out.push({ kind: 'not_started', tone: 'slate', orderId: w.id, text: `${name}: ${w.code ?? ''} ${woName(w)} has not started.`, sub: `Lead: ${leadName(w.assigned_lead_staff_id)}` })
   }
-  const order = { waiting: 0, qc: 1, deliver: 2, straight_to_qc: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
+  const order = { waiting: 0, qc: 1, deliver: 2, add_install: 3, skip_finishing: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
   return out.sort((a, b) => order[a.kind] - order[b.kind])
 }
 
