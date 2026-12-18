@@ -24,7 +24,7 @@ const addDays = (n: number) => { const d = new Date(addisToday() + 'T00:00:00');
  */
 export default function WorkshopJobPage() {
   const navigate = useNavigate()
-  // From a workshop package (606): the project, and the piece and stage it is for.
+  // From a work plan (606): the project, and the piece and stage it is for.
   const [params] = useSearchParams()
   const forPiece = params.get('piece')
   const forStage = params.get('stage')
