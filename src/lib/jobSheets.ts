@@ -2,7 +2,7 @@
 // and the store sheet that goes to the store with it. Both carry the job's
 // code so what is written on them can be typed back against the job.
 import { COMPANY_NAME } from '@/lib/documentTheme'
-import { toEthiopian, ETHIOPIAN_MONTHS } from '@/lib/ethiopianCalendar'
+import { BI_CSS, PAPER_FONT, bi, biInline, ecAm } from '@/lib/paperAmharic'
 import { addisToday } from '@/lib/attendance'
 
 export type JobForPrint = { ref: string | null; title: string; project: string; due: string; lead: string; note: string; crew: string[] }
@@ -10,7 +10,9 @@ export type JobForPrint = { ref: string | null; title: string; project: string; 
 function esc(s: string) {
   return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 }
-const ec = (d: string) => { const e = toEthiopian(d); return `${e.day} ${ETHIOPIAN_MONTHS[e.month - 1]} ${e.year}` }
+const greg = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB')
+/** Ethiopian date first, the Gregorian one small. */
+const dual = (d: string) => `${ecAm(d)} <span class="en-i">${greg(d)}</span>`
 
 /**
  * The job card for the lead: the job, the note explaining it, the crew (each
@@ -22,26 +24,26 @@ function jobCardSection(j: JobForPrint) {
   const box = '<span class="cb"></span>'
   const names = [...j.crew, '', '']
   const half = Math.ceil(names.length / 2)
-  const table = (list: string[], start: number) => `<table><thead><tr><th class="num">#</th><th>Crew</th><th class="sig">Signature</th></tr></thead>
-    <tbody>${list.map((n, i) => `<tr><td class="num">${start + i + 1}</td><td>${n ? esc(n) : '<span class="faint">Name</span>'}</td><td></td></tr>`).join('')}</tbody></table>`
+  const table = (list: string[], start: number) => `<table><thead><tr><th class="num">${bi('ተ.ቁ', '#')}</th><th>${bi('ሰራተኞች', 'Crew')}</th><th class="sig">${bi('ፊርማ', 'Signature')}</th></tr></thead>
+    <tbody>${list.map((n, i) => `<tr><td class="num">${start + i + 1}</td><td>${n ? esc(n) : '<span class="faint">ስም · Name</span>'}</td><td></td></tr>`).join('')}</tbody></table>`
   return `<section class="card">
     <header>
-      <div><b>${COMPANY_NAME}</b><br><span class="t">Workshop job card</span></div>
-      <div class="right">${j.ref ? `<b>${esc(j.ref)}</b><br>` : ''}Printed ${new Date(addisToday() + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(addisToday())}</div>
+      <div><b>${COMPANY_NAME}</b><br><span class="t">${bi('የስራ ካርድ', 'Job card')}</span></div>
+      <div class="right">${j.ref ? `<b>${esc(j.ref)}</b><br>` : ''}${biInline('የታተመበት', 'Printed')} ${dual(addisToday())}</div>
     </header>
     <div class="grid">
-      <div><label>Job</label><div class="field">${esc(j.title)}</div></div>
-      <div><label>Project</label><div class="field">${esc(j.project)}</div></div>
-      <div><label>Due</label><div class="field">${j.due ? `${new Date(j.due + 'T00:00:00').toLocaleDateString('en-GB')}` : ''}</div></div>
-      <div><label>Lead</label><div class="field">${esc(j.lead)}</div></div>
+      <div><label>${bi('ስራ', 'Job')}</label><div class="field">${esc(j.title)}</div></div>
+      <div><label>${bi('ፕሮጀክት', 'Project')}</label><div class="field">${esc(j.project)}</div></div>
+      <div><label>${bi('የሚያልቅበት ቀን', 'Due')}</label><div class="field">${j.due ? dual(j.due) : ''}</div></div>
+      <div><label>${bi('የቡድን መሪ', 'Lead')}</label><div class="field">${esc(j.lead)}</div></div>
     </div>
-    <div class="note"><label>Note: the work</label><div class="field">${esc(j.note)}</div></div>
-    <h3>Crew</h3>
+    <div class="note"><label>${bi('ማስታወሻ፡ የስራው ዝርዝር', 'Note: the work')}</label><div class="field">${esc(j.note)}</div></div>
+    <h3>${biInline('ሰራተኞች', 'Crew')}</h3>
     <div class="two">${table(names.slice(0, half), 0)}${table(names.slice(half), half)}</div>
-    <h3>End of each day: the lead ticks how it stands and writes what was done, or what is holding it up</h3>
-    <table class="days"><thead><tr><th class="d">Date</th><th class="st">How it stands</th><th>Note: done today / holding it up</th><th class="ls">Lead signature</th></tr></thead>
-      <tbody>${Array.from({ length: 8 }).map(() => `<tr><td></td><td class="st">${box}Started ${box}Going ${box}Finished ${box}Held up</td><td></td><td></td></tr>`).join('')}</tbody></table>
-    <footer>Keep the card with the job. The office types each day's line into the Workshop Day Sheet; the card goes back to the office when the job is finished.</footer>
+    <h3>${bi('በየቀኑ መጨረሻ፡ የቡድን መሪው የስራውን ሁኔታ ምልክት ያደርጋል፤ የተሰራውን ወይም ስራውን ያቆመውን ነገር ይጽፋል', 'End of each day: the lead ticks how it stands and writes what was done, or what is holding it up')}</h3>
+    <table class="days"><thead><tr><th class="d">${bi('ቀን', 'Date')}</th><th class="st">${bi('የስራው ሁኔታ', 'How it stands')}</th><th>${bi('ማስታወሻ፡ ዛሬ የተሰራው / ስራውን ያቆመው', 'Note: done today / holding it up')}</th><th class="ls">${bi('የቡድን መሪ ፊርማ', 'Lead signature')}</th></tr></thead>
+      <tbody>${Array.from({ length: 8 }).map(() => `<tr><td></td><td class="st">${box}ተጀመረ ${box}በሂደት ላይ ${box}ተጠናቀቀ ${box}ቆሟል<span class="en">Started · Going · Finished · Held up</span></td><td></td><td></td></tr>`).join('')}</tbody></table>
+    <footer>${biInline('ካርዱ ከስራው ጋር ይቀመጥ። ቢሮው የየቀኑን መስመር ወደ ሲስተሙ ያስገባል፤ ስራው ሲጠናቀቅ ካርዱ ወደ ቢሮ ይመለሳል።', "Keep the card with the job. The office types each day's line into the Workshop Day Sheet; the card goes back to the office when the job is finished.")}</footer>
   </section>`
 }
 
@@ -53,35 +55,35 @@ const rows = (n: number, cols: number) => Array.from({ length: n }).map((_, i) =
  * parts: materials from the store, tools from the store, items returned.
  */
 function storeSheetSection(j: JobForPrint) {
-  const printed = `${new Date(addisToday() + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(addisToday())}`
+  const printed = dual(addisToday())
   return `<section class="store">
     <header>
-      <div><b>${COMPANY_NAME}</b><br><span class="t">Store sheet</span></div>
-      <div class="right">${j.ref ? `<b>Job ${esc(j.ref)}</b><br>` : 'Job no.: ____________<br>'}Printed ${printed}</div>
+      <div><b>${COMPANY_NAME}</b><br><span class="t">${bi('የስቶር መዝገብ', 'Store sheet')}</span></div>
+      <div class="right">${j.ref ? `<b>${esc(j.ref)}</b><br>` : `${biInline('የስራ ትዕዛዝ ቁ.', 'Job no.')}: ____________<br>`}${biInline('የታተመበት', 'Printed')} ${printed}</div>
     </header>
     <div class="grid">
-      <div><label>Job</label><div class="field">${esc(j.title)}</div></div>
-      <div><label>Project</label><div class="field">${esc(j.project)}</div></div>
-      <div><label>Due</label><div class="field">${j.due ? new Date(j.due + 'T00:00:00').toLocaleDateString('en-GB') : ''}</div></div>
-      <div><label>Lead</label><div class="field">${esc(j.lead)}</div></div>
+      <div><label>${bi('ስራ', 'Job')}</label><div class="field">${esc(j.title)}</div></div>
+      <div><label>${bi('ፕሮጀክት', 'Project')}</label><div class="field">${esc(j.project)}</div></div>
+      <div><label>${bi('የሚያልቅበት ቀን', 'Due')}</label><div class="field">${j.due ? dual(j.due) : ''}</div></div>
+      <div><label>${bi('የቡድን መሪ', 'Lead')}</label><div class="field">${esc(j.lead)}</div></div>
     </div>
-    <p class="hint">Everything the store gives out for this job, and everything brought back from projects, is written here and signed. Write the job number on every store slip. The store keeps this sheet.</p>
+    <p class="hint">${biInline('ስቶሩ ለዚህ ስራ የሚሰጠው ሁሉ እና ከፕሮጀክቶች የሚመለሰው ሁሉ እዚህ ተጽፎ ይፈረማል። በእያንዳንዱ የስቶር ወረቀት ላይ የስራ ትዕዛዝ ቁጥሩን ይጻፉ። ይህን መዝገብ ስቶሩ ይይዛል።', 'Everything the store gives out for this job, and everything brought back from projects, is written here and signed. Write the job number on every store slip. The store keeps this sheet.')}</p>
 
-    <h3><span class="sec">1</span> Materials from the store</h3>
-    <table><thead><tr><th class="num">#</th><th class="d">Date</th><th>Item</th><th class="u">Unit</th><th class="q">Qty asked</th><th class="q">Qty given</th><th class="nm">Asked by</th><th class="sg">Given by (store)</th><th class="sg">Received by</th></tr></thead>
+    <h3><span class="sec">1</span> ${biInline('ከስቶር የወጡ ማቴሪያሎች', 'Materials from the store')}</h3>
+    <table><thead><tr><th class="num">${bi('ተ.ቁ', '#')}</th><th class="d">${bi('ቀን', 'Date')}</th><th>${bi('ዕቃ', 'Item')}</th><th class="u">${bi('መለኪያ', 'Unit')}</th><th class="q">${bi('የተጠየቀ ብዛት', 'Qty asked')}</th><th class="q">${bi('የተሰጠ ብዛት', 'Qty given')}</th><th class="nm">${bi('የጠየቀው', 'Asked by')}</th><th class="sg">${bi('የሰጠው (ስቶር)', 'Given by (store)')}</th><th class="sg">${bi('የተቀበለው', 'Received by')}</th></tr></thead>
       <tbody>${rows(12, 8)}</tbody></table>
 
-    <h3><span class="sec">2</span> Tools from the store <span class="sub">(to come back)</span></h3>
-    <table><thead><tr><th class="num">#</th><th class="d">Date out</th><th>Tool</th><th class="u">Tag / No.</th><th class="nm">Taken by</th><th class="sg">Signature</th><th class="d">Date back</th><th class="u">Condition</th><th class="sg">Store</th></tr></thead>
+    <h3><span class="sec">2</span> ${biInline('ከስቶር የወጡ መሳሪያዎች', 'Tools from the store')} <span class="sub">(የሚመለሱ · to come back)</span></h3>
+    <table><thead><tr><th class="num">${bi('ተ.ቁ', '#')}</th><th class="d">${bi('የወጣበት ቀን', 'Date out')}</th><th>${bi('መሳሪያ', 'Tool')}</th><th class="u">${bi('መለያ ቁ.', 'Tag / No.')}</th><th class="nm">${bi('የወሰደው', 'Taken by')}</th><th class="sg">${bi('ፊርማ', 'Signature')}</th><th class="d">${bi('የተመለሰበት ቀን', 'Date back')}</th><th class="u">${bi('ሁኔታ', 'Condition')}</th><th class="sg">${bi('ስቶር', 'Store')}</th></tr></thead>
       <tbody>${rows(7, 8)}</tbody></table>
 
-    <h3><span class="sec">3</span> Items returned from projects</h3>
-    <table><thead><tr><th class="num">#</th><th class="d">Date</th><th>Item</th><th class="q">Qty</th><th class="u">Condition</th><th class="nm">From project / site</th><th class="nm">Returned by</th><th class="sg">Received (store)</th></tr></thead>
+    <h3><span class="sec">3</span> ${biInline('ከፕሮጀክቶች የተመለሱ ዕቃዎች', 'Items returned from projects')}</h3>
+    <table><thead><tr><th class="num">${bi('ተ.ቁ', '#')}</th><th class="d">${bi('ቀን', 'Date')}</th><th>${bi('ዕቃ', 'Item')}</th><th class="q">${bi('ብዛት', 'Qty')}</th><th class="u">${bi('ሁኔታ', 'Condition')}</th><th class="nm">${bi('ከየትኛው ፕሮጀክት / ሳይት', 'From project / site')}</th><th class="nm">${bi('የመለሰው', 'Returned by')}</th><th class="sg">${bi('የተቀበለው (ስቶር)', 'Received (store)')}</th></tr></thead>
       <tbody>${rows(7, 7)}</tbody></table>
 
     <footer class="sign">
-      <span>Store keeper: ______________________ Signature: ____________</span>
-      <span>Lead: ______________________ Signature: ____________</span>
+      <span>${biInline('የስቶር ኃላፊ', 'Store keeper')}: ______________________ ${biInline('ፊርማ', 'Signature')}: ____________</span>
+      <span>${biInline('የቡድን መሪ', 'Lead')}: ______________________ ${biInline('ፊርማ', 'Signature')}: ____________</span>
     </footer>
   </section>`
 }
@@ -92,10 +94,11 @@ export function jobPrintHtml(j: JobForPrint, what: { card?: boolean; store?: boo
   return `<!doctype html><html><head><meta charset="utf-8"><title>${j.ref ? esc(j.ref) + ' · ' : ''}${esc(j.title)}</title>
   <style>
     @page { size: A4 portrait; margin: 10mm; }
-    body { font-family: Arial, "Noto Sans Ethiopic", sans-serif; color: #111; margin: 0; }
+    body { font-family: ${PAPER_FONT}; color: #111; margin: 0; }
+    ${BI_CSS}
     header { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 10px; }
     header .t { font-size: 16px; font-weight: bold; } .right { text-align: right; }
-    label { display: block; font-size: 9px; color: #555; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+    label { display: block; font-size: 10px; color: #333; font-weight: 600; margin-bottom: 2px; }
     .field { border: 1px solid #555; min-height: 24px; padding: 4px 6px; font-size: 12px; box-sizing: border-box; }
     .grid { display: grid; grid-template-columns: 1fr 1fr 130px 170px; gap: 8px; }
     .note { margin-top: 8px; } .note .field { min-height: 70px; white-space: pre-wrap; }

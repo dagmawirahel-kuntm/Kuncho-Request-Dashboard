@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { addDays } from '@/lib/labour'
+import { AM_DAYS, BI_CSS, PAPER_FONT, bi, biInline, ecAm, ecDay } from '@/lib/paperAmharic'
 
 // The site week sheet (608): each Monday the office or the PM prints one per
 // site, with the names of the people who work there and a Monday-to-Saturday
@@ -23,7 +24,6 @@ export interface SiteSheetStatus {
 }
 
 export const SHEET_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const AM_DAYS = ['ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ']
 // Room for a few people the list doesn't have; a long list keeps to one page.
 const blankRows = (n: number) => Math.max(4, Math.min(8, 34 - n))
 
@@ -65,33 +65,37 @@ export function siteSheetHtml(sheets: SheetPage[]) {
     const dates = SHEET_DAYS.map((_, i) => addDays(s.week, i))
     const blanks = s.job ? 2 : blankRows(s.names.length)
     const tight = s.names.length + blanks > 26
-    const rows = [...s.names.map(n => ({ name: n.name, note: n.kind === 'staff' ? (s.job ? (n.trade ?? '') : 'Kuncho staff') : (n.trade ?? '') })), ...Array.from({ length: blanks }, () => ({ name: '', note: '' }))]
-    const kind = s.job ? 'Job order attendance sheet · የስራ ትዕዛዝ የመገኘት መዝገብ' : 'Site week sheet · Tier 2 · የሳምንቱ የሳይት መዝገብ'
+    const rows = [...s.names.map(n => ({ name: n.name, note: n.kind === 'staff' ? (s.job ? (n.trade ?? '') : 'የኩንቾ ሰራተኛ · Kuncho staff') : (n.trade ?? '') })), ...Array.from({ length: blanks }, () => ({ name: '', note: '' }))]
+    const kind = s.job ? bi('የስራ ትዕዛዝ የመገኘት መዝገብ', 'Job order attendance sheet') : bi('የሳምንቱ የሳይት መዝገብ', 'Site week sheet · Tier 2')
+    const sameMonth = ecAm(dates[0], false).split(' ')[1] === ecAm(dates[5], false).split(' ')[1]
+    const range = sameMonth ? `${ecDay(dates[0])} – ${ecAm(dates[5])}` : `${ecAm(dates[0], false)} – ${ecAm(dates[5])}`
     return `<section class="page${tight ? ' tight' : ''}">
       <header>
-        <div><b>KUNCHO</b> · ${kind}</div>
+        <div class="kind"><b>KUNCHO</b><br>${kind}</div>
         <div class="site">${s.job ? `${esc(s.job.code ?? '')} ${esc(s.job.title)}` : esc(s.project)}</div>
-        <div>${s.job ? `${esc(s.project)} · ` : ''}Week ${esc(short(dates[0]))} – ${esc(short(dates[5]))}${s.pm ? ` · PM ${esc(s.pm)}` : ''}</div>
+        <div class="right">${s.job ? `${esc(s.project)}<br>` : ''}ሳምንት ${range} <span class="en-i">Week ${esc(short(dates[0]))} – ${esc(short(dates[5]))}</span>${s.pm ? `<br>የፕሮጀክት ኃላፊ ${esc(s.pm)} <span class="en-i">PM</span>` : ''}</div>
       </header>
       <table>
         <thead>
-          <tr><th rowspan="2" class="num">#</th><th rowspan="2" class="name">Name · ስም</th>${dates.map((d, i) => `<th colspan="2">${SHEET_DAYS[i]} ${esc(short(d))}<br><span class="am">${AM_DAYS[i]}</span></th>`).join('')}<th rowspan="2" class="tot">Days</th></tr>
-          <tr>${dates.map(() => '<th class="half">AM</th><th class="half">PM</th>').join('')}</tr>
+          <tr><th rowspan="2" class="num">${bi('ተ.ቁ', '#')}</th><th rowspan="2" class="name">${bi('ስም', 'Name')}</th>${dates.map((d, i) => `<th colspan="2">${AM_DAYS[i]} ${ecDay(d)}<span class="en">${SHEET_DAYS[i]} ${esc(short(d))}</span></th>`).join('')}<th rowspan="2" class="tot">${bi('ቀናት', 'Days')}</th></tr>
+          <tr>${dates.map(() => `<th class="half">${bi('ጠዋት', 'AM')}</th><th class="half">${bi('ከሰዓት', 'PM')}</th>`).join('')}</tr>
         </thead>
         <tbody>
           ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td class="name">${esc(r.name)}${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}</td>${dates.map(() => '<td></td><td></td>').join('')}<td></td></tr>`).join('')}
         </tbody>
       </table>
       ${s.job
-        ? `<p class="rule">Tick ✓ each half day the person worked on this job order on site. A day counts as on site only once the PM has signed this sheet. · በዚህ መዝገብ ላይ ያልተመዘገበ ቀን በሳይት እንደተገኘ አይቆጠርም።</p>
-      <footer><span>Signed by the PM: ______________________</span><span>Signature: ______________</span><span>Date: ____________</span></footer>`
-        : `<p class="rule">Tick ✓ each half day the person was on this site. Days not on this sheet are not paid. · የስራ ቀኑ በዚህ መዝገብ ላይ ካልተመዘገበ አይከፈልም።</p>
-      <footer><span>Filled by (PM): ______________________</span><span>Signature: ______________</span><span>Date: ____________</span></footer>`}
+        ? `<p class="rule"><b>ሰራተኛው በዚህ የስራ ትዕዛዝ በሳይት የሰራበትን እያንዳንዱን ግማሽ ቀን ✓ ምልክት ያድርጉ። የፕሮጀክት ኃላፊው ይህን መዝገብ እስካልፈረመ ድረስ ቀኑ በሳይት እንደተገኘ አይቆጠርም።</b><span class="en">Tick ✓ each half day the person worked on this job order on site. A day counts as on site only once the PM has signed this sheet.</span></p>
+      <footer><span>${biInline('የፈረመው የፕሮጀክት ኃላፊ', 'Signed by the PM')}: ______________________</span><span>${biInline('ፊርማ', 'Signature')}: ______________</span><span>${biInline('ቀን', 'Date')}: ____________</span></footer>`
+        : `<p class="rule"><b>ሰራተኛው በዚህ ሳይት የተገኘበትን እያንዳንዱን ግማሽ ቀን ✓ ምልክት ያድርጉ። በዚህ መዝገብ ላይ ያልተመዘገበ የስራ ቀን አይከፈልም።</b><span class="en">Tick ✓ each half day the person was on this site. Days not on this sheet are not paid.</span></p>
+      <footer><span>${biInline('የሞላው (የፕሮጀክት ኃላፊ)', 'Filled by (PM)')}: ______________________</span><span>${biInline('ፊርማ', 'Signature')}: ______________</span><span>${biInline('ቀን', 'Date')}: ____________</span></footer>`}
     </section>`
   }
   return `<!doctype html><html><head><meta charset="utf-8"><title>Site week sheets</title><style>
     @page { size: A4 landscape; margin: 10mm; }
-    body { font-family: 'Noto Sans Ethiopic', Arial, sans-serif; color: #111; margin: 0; }
+    body { font-family: ${PAPER_FONT}; color: #111; margin: 0; }
+    ${BI_CSS}
+    header .right { text-align: right; } header .kind { font-size: 12px; }
     .page { page-break-after: always; } .page:last-child { page-break-after: auto; }
     header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 11px; margin-bottom: 6px; }
     header .site { font-size: 16px; font-weight: 700; }
@@ -99,7 +103,6 @@ export function siteSheetHtml(sheets: SheetPage[]) {
     th, td { border: 1px solid #555; padding: 0 3px; height: 22px; }
     .tight td { height: 15px; font-size: 10px; }
     th { background: #eee; font-weight: 600; font-size: 10px; text-align: center; }
-    .am { font-weight: 400; font-size: 9px; }
     .num { width: 18px; text-align: center; } .name { width: 190px; text-align: left; } .half { width: 26px; } .tot { width: 34px; }
     .note { margin-left: 6px; color: #666; font-size: 9px; }
     .rule { font-size: 10px; margin: 6px 0 0; }

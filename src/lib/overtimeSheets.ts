@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { COMPANY_NAME } from '@/lib/documentTheme'
-import { toEthiopian, ETHIOPIAN_MONTHS } from '@/lib/ethiopianCalendar'
+import { BI_CSS, PAPER_FONT, bi, biInline, ecAm } from '@/lib/paperAmharic'
 
 export type OtStatus = 'draft' | 'submitted' | 'decided'
 export type OtKind = 'morning' | 'evening' | 'night' | 'sunday' | 'holiday'
@@ -107,7 +107,6 @@ export function useOvertimeLines(opts: { staffId?: string; sheetId?: string; fro
 function esc(s: string) {
   return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 }
-const ec = (d: string) => { const e = toEthiopian(d); return `${e.day} ${ETHIOPIAN_MONTHS[e.month - 1]} ${e.year}` }
 
 export type OtRates = { day: number; night: number; rest: number; holiday: number; starts: string; ends: string }
 const DEFAULT_RATES: OtRates = { day: 1.5, night: 1.75, rest: 2, holiday: 2.5, starts: '08:30', ends: '17:30' }
@@ -144,6 +143,20 @@ export function otKindInfo(k: OtKind, r: OtRates = DEFAULT_RATES): string {
   }
 }
 
+/** The kinds of time in Amharic, for the paper form. */
+const OT_KIND_AM: Record<OtKind, string> = { morning: 'ጠዋት', evening: 'ምሽት', night: 'ሌሊት', sunday: 'እሁድ', holiday: 'በዓል' }
+
+/** What each kind of time means, in Amharic, for the paper form. */
+function otKindInfoAm(k: OtKind, r: OtRates): string {
+  switch (k) {
+    case 'morning': return `በስራ ቀን ስራ ከመጀመሩ በፊት የሚሰራ ተጨማሪ ሰዓት፡ ከ06:00 እስከ ${r.starts}። ክፍያ ×${r.day}።`
+    case 'evening': return `በስራ ቀን ስራ ካለቀ በኋላ የሚሰራ ተጨማሪ ሰዓት፡ ከ${r.ends} እስከ 22:00። ክፍያ ×${r.day}።`
+    case 'night': return `ከ22:00 እስከ 06:00 የሚሰራ ተጨማሪ ሰዓት። በዚህ ቡድን ያሉ ሰዓቶች በሙሉ እንደ ሌሊት ሰዓት ይቆጠራሉ። ክፍያ ×${r.night}።`
+    case 'sunday': return `በእሁድ (የሳምንቱ የእረፍት ቀን) የሚሰራ ስራ፡ እያንዳንዱ ሰዓት ይቆጠራል። ክፍያ ×${r.rest}።`
+    case 'holiday': return `በኩባንያው የቀን መቁጠሪያ ላይ ባለ የህዝብ በዓል የሚሰራ ስራ፡ እያንዳንዱ ሰዓት ይቆጠራል። ክፍያ ×${r.holiday}።`
+  }
+}
+
 export type CrewMember = { id: string; employee_name: string; role: string | null; staff_type: string | null }
 
 /**
@@ -175,7 +188,7 @@ export type PrintJob = { code: string | null; title: string; project: string }
  */
 export function overtimeFormHtml(sheet: { ref: string; written_by: string } | null, groups: PrintGroup[] | null, crew: string[] = [], rates: OtRates = DEFAULT_RATES, forJob: PrintJob | null = null) {
   const box = (on: boolean) => `<span class="cb">${on ? '✓' : ''}</span>`
-  const fmt = (d: string) => `${new Date(d + 'T00:00:00').toLocaleDateString('en-GB')} · ${ec(d)}`
+  const fmt = (d: string) => `${ecAm(d)} <span class="en-i">${new Date(d + 'T00:00:00').toLocaleDateString('en-GB')}</span>`
   const blocks: (PrintGroup & { blank: boolean })[] = groups?.length
     ? groups.map(g => ({ ...g, blank: false }))
     : [{ work_date: '', project: forJob?.project ?? '', kinds: [], hours: 0, task: '', names: crew, blank: true, job: forJob ? [forJob.code, forJob.title].filter(Boolean).join(' · ') : '' }]
@@ -184,45 +197,49 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
     const half = Math.ceil(names.length / 2)
     const cols = [names.slice(0, half), names.slice(half)]
     const table = (list: string[], start: number) => `
-      <table><thead><tr><th class="num">#</th>${g.blank ? '<th class="tick">✓</th>' : ''}<th>Worker</th><th class="sig">Signature</th>${g.blank ? '' : '<th class="hr">HR</th>'}</tr></thead>
-      <tbody>${list.map((n, j) => `<tr><td class="num">${start + j + 1}</td>${g.blank ? `<td class="tick">${box(false)}</td>` : ''}<td>${n ? esc(n) : '<span class="faint">Name</span>'}</td><td></td>${g.blank ? '' : '<td></td>'}</tr>`).join('')}</tbody></table>`
+      <table><thead><tr><th class="num">${bi('ተ.ቁ', '#')}</th>${g.blank ? '<th class="tick">✓</th>' : ''}<th>${bi('ሰራተኛ', 'Worker')}</th><th class="sig">${bi('ፊርማ', 'Signature')}</th>${g.blank ? '' : '<th class="hr">HR</th>'}</tr></thead>
+      <tbody>${list.map((n, j) => `<tr><td class="num">${start + j + 1}</td>${g.blank ? `<td class="tick">${box(false)}</td>` : ''}<td>${n ? esc(n) : '<span class="faint">ስም · Name</span>'}</td><td></td>${g.blank ? '' : '<td></td>'}</tr>`).join('')}</tbody></table>`
     return `
     <section>
       <header>
-        <div><b>${COMPANY_NAME}</b><br><span class="t">Overtime sheet</span></div>
-        <div class="right">${sheet ? `<b>${esc(sheet.ref)}</b>` : 'Sheet no. (office): ____________'}<br>${forJob ? `For job <b>${esc(forJob.code ?? forJob.title)}</b>` : `Group ${i + 1} of ${blocks.length}`}</div>
+        <div><b>${COMPANY_NAME}</b><br><span class="t">${bi('የትርፍ ሰዓት ስራ መዝገብ', 'Overtime sheet')}</span></div>
+        <div class="right">${sheet ? `<b>${esc(sheet.ref)}</b>` : `${biInline('የመዝገብ ቁ. (ቢሮ)', 'Sheet no. (office)')}: ____________`}<br>${forJob ? `${biInline('ለስራ ትዕዛዝ', 'For job')} <b>${esc(forJob.code ?? forJob.title)}</b>` : biInline(`ቡድን ${i + 1} ከ${blocks.length}`, `Group ${i + 1} of ${blocks.length}`)}</div>
       </header>
       <div class="grid">
-        <div><label>Date</label><div class="field">${g.work_date ? fmt(g.work_date) : ''}</div></div>
-        <div class="wide"><label>Project</label><div class="field">${esc(g.project)}</div></div>
-        <div class="wide"><label>Job order${forJob || g.job ? '' : ' (if any)'}</label><div class="field${forJob ? ' job' : ''}">${esc(g.job ?? '')}</div></div>
-        <div><label>Hours</label><div class="field hours">${g.hours || ''}</div></div>
+        <div><label>${bi('ቀን', 'Date')}</label><div class="field">${g.work_date ? fmt(g.work_date) : ''}</div></div>
+        <div class="wide"><label>${bi('ፕሮጀክት', 'Project')}</label><div class="field">${esc(g.project)}</div></div>
+        <div class="wide"><label>${forJob || g.job ? bi('የስራ ትዕዛዝ', 'Job order') : bi('የስራ ትዕዛዝ (ካለ)', 'Job order (if any)')}</label><div class="field${forJob ? ' job' : ''}">${esc(g.job ?? '')}</div></div>
+        <div><label>${bi('ሰዓት', 'Hours')}</label><div class="field hours">${g.hours || ''}</div></div>
       </div>
-      <div class="kinds"><label>Time</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${k.label}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
-      <div class="info"><b>Which box to tick</b>${OT_KINDS.map(k => `<div><b>${k.label}:</b> ${esc(otKindInfo(k.value, rates))}</div>`).join('')}
-        <div>Evening that runs past 22:00: put the hours after 22:00 in another group with Night. Tick Night together with Sunday or Holiday when the work ran into the night on those days. Different hours or projects: use another group.</div></div>
-      <div class="task"><label>Work done</label><div class="field">${esc(g.task)}</div></div>
-      <p class="hint">${g.blank && forJob ? 'The crew of this job is listed: tick everyone who worked this overtime; each signs their own line. Someone new to the job: write their name on a spare line, and why they joined in Work done.' : g.blank ? 'Tick everyone who worked this overtime; each signs their own line.' : `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`}</p>
+      <div class="kinds"><label>${bi('የሰዓቱ አይነት', 'Time')}</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${OT_KIND_AM[k.value]} <span class="en-i">${k.label}</span>`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+      <div class="info"><b>${biInline('የትኛውን ሳጥን ምልክት ማድረግ', 'Which box to tick')}</b>${OT_KINDS.map(k => `<div><b>${OT_KIND_AM[k.value]}:</b> ${esc(otKindInfoAm(k.value, rates))}</div>`).join('')}
+        <div>ምሽቱ ከ22:00 በላይ ከቀጠለ፡ ከ22:00 በኋላ ያሉትን ሰዓቶች በሌላ ቡድን «ሌሊት» ብለው ይጻፉ። በእሁድ ወይም በበዓል ስራው እስከ ሌሊት ከቀጠለ «ሌሊት»ን ከ«እሁድ» ወይም ከ«በዓል» ጋር ምልክት ያድርጉ። ሰዓቱ ወይም ፕሮጀክቱ ከተለየ ሌላ ቡድን ይጠቀሙ።</div></div>
+      <div class="task"><label>${bi('የተሰራው ስራ', 'Work done')}</label><div class="field">${esc(g.task)}</div></div>
+      <p class="hint">${g.blank && forJob
+        ? biInline('የዚህ ስራ ሰራተኞች ተዘርዝረዋል፡ ይህን ትርፍ ሰዓት የሰሩትን ሁሉ ምልክት ያድርጉ፤ እያንዳንዱ በራሱ መስመር ይፈርማል። ለስራው አዲስ የሆነ ሰው ካለ ስሙን ባዶ መስመር ላይ ይጻፉ፤ ለምን እንደተቀላቀለ «የተሰራው ስራ» ላይ ይጻፉ።', 'The crew of this job is listed: tick everyone who worked this overtime; each signs their own line. Someone new to the job: write their name on a spare line, and why they joined in Work done.')
+        : g.blank ? biInline('ይህን ትርፍ ሰዓት የሰሩትን ሁሉ ምልክት ያድርጉ፤ እያንዳንዱ በራሱ መስመር ይፈርማል።', 'Tick everyone who worked this overtime; each signs their own line.')
+        : biInline(`${g.names.length} ሰራተኛ፤ እያንዳንዱ በራሱ መስመር ይፈርማል።`, `${g.names.length} worker${g.names.length === 1 ? '' : 's'}; each signs their own line.`)}</p>
       <div class="two">${table(cols[0], 0)}${cols[1].length ? table(cols[1], half) : '<div></div>'}</div>
       <footer>
-        <span>Written by (PM / workshop lead): <b>${sheet ? esc(sheet.written_by) : '______________________'}</b> &nbsp; Signature: ______________</span>
-        <span>HR: approved by ______________ date ________ signature ________</span>
+        <span>${biInline('የጻፈው (የፕሮጀክት ኃላፊ / የወርክሾፕ የቡድን መሪ)', 'Written by (PM / workshop lead)')}: <b>${sheet ? esc(sheet.written_by) : '______________________'}</b> &nbsp; ${biInline('ፊርማ', 'Signature')}: ______________</span>
+        <span>${biInline('የሰው ሃብት፡ ያጸደቀው', 'HR: approved by')} ______________ ${biInline('ቀን', 'date')} ________ ${biInline('ፊርማ', 'signature')} ________</span>
       </footer>
     </section>`
   }
   return `<!doctype html><html><head><meta charset="utf-8"><title>${sheet ? esc(sheet.ref) : 'Overtime sheet'}</title>
   <style>
     @page { size: A4 portrait; margin: 10mm; }
-    body { font-family: Arial, "Noto Sans Ethiopic", sans-serif; color: #111; margin: 0; }
+    body { font-family: ${PAPER_FONT}; color: #111; margin: 0; }
+    ${BI_CSS}
     section { page-break-after: always; }
     header { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 10px; }
     header .t { font-size: 16px; font-weight: bold; } .right { text-align: right; }
-    label { display: block; font-size: 9px; color: #555; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+    label { display: block; font-size: 10px; color: #333; font-weight: 600; margin-bottom: 2px; }
     .field { border: 1px solid #555; min-height: 24px; padding: 4px 6px; font-size: 12px; box-sizing: border-box; }
     .grid { display: grid; grid-template-columns: 150px 1fr 1fr 70px; gap: 8px; }
     .field.job { font-weight: bold; }
     .hours { text-align: center; font-weight: bold; font-size: 14px; }
-    .kinds { margin-top: 8px; font-size: 12px; } .kinds label { display: inline-block; margin-right: 10px; }
+    .kinds { margin-top: 8px; font-size: 12px; } .kinds label { display: inline-block; margin-right: 10px; vertical-align: middle; }
     .cb { display: inline-block; width: 13px; height: 13px; border: 1.3px solid #333; text-align: center; line-height: 13px; font-size: 11px; vertical-align: -2px; }
     .task { margin-top: 8px; } .task .field { min-height: 34px; }
     .info { margin-top: 6px; border: 1px solid #999; background: #f6f6f6; padding: 5px 8px; font-size: 9px; line-height: 1.45; }
@@ -234,7 +251,7 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
     th { height: auto; padding: 3px; background: #f3f3f3; }
     .num { width: 20px; text-align: center; } .tick { width: 22px; text-align: center; } .sig { width: 80px; } .hr { width: 30px; }
     .faint { color: #aaa; font-size: 9px; }
-    footer { display: flex; justify-content: space-between; font-size: 9px; margin-top: 10px; }
+    footer { display: flex; flex-direction: column; gap: 10px; font-size: 10px; margin-top: 12px; }
   </style></head><body>${blocks.map(block).join('')}</body></html>`
 }
 
