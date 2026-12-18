@@ -227,11 +227,49 @@ export function useLogSurveyPrice() {
 export function useInvalidateSurveyData() {
   const qc = useQueryClient()
   return () => {
-    for (const k of ['market-survey-items', 'market-survey-quotes', 'market-latest-prices', 'market-vendor-items',
+    for (const k of ['market-survey-items', 'market-survey-quotes', 'market-survey-vendor-summary', 'market-survey-vendor-fit', 'market-latest-prices', 'market-vendor-items',
       'market-check-requests', 'market-check-requests-open-item-ids', 'market-vendor-scorecard', 'item-variants', 'price-review-queue']) {
       qc.invalidateQueries({ queryKey: [k] })
     }
   }
+}
+
+/** How well a shop matches a survey item: sold it before, its trade sells it, similar shops sell it, or nothing suggests it. */
+export type SurveyFit = 'sold' | 'trade' | 'similar' | 'none'
+export interface SurveyVendorSummary { vendor_id: string; vendor_name: string; category: string | null; sold: number; likely: number; quoted: number }
+export interface SurveyVendorFitRow {
+  vendor_id: string; stock_item_id: string; fit: SurveyFit
+  /** The trade for 'trade', the number of similar shops for 'similar'. */
+  reason: string | null
+  last_price: number | null; last_unit: string | null; last_at: string | null; times: number | null
+}
+
+/** Every active vendor with how many still-needed survey items they have sold before or likely carry. */
+export function useSurveyVendorSummary(surveyId: string | undefined) {
+  return useQuery({
+    enabled: !!surveyId,
+    queryKey: ['market-survey-vendor-summary', surveyId],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('market_survey_vendor_summary', { p_survey_id: surveyId! })
+      if (error) throw error
+      return (data ?? []) as SurveyVendorSummary[]
+    },
+  })
+}
+
+/** For one vendor, each survey item and why they might (or might not) carry it. */
+export function useSurveyVendorFit(vendorId: string | null) {
+  return useQuery({
+    enabled: !!vendorId,
+    queryKey: ['market-survey-vendor-fit', vendorId],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('market_survey_vendor_fit', { p_vendor_id: vendorId! })
+      if (error) throw error
+      return ((data ?? []) as SurveyVendorFitRow[]).map(r => ({ ...r, last_price: r.last_price == null ? null : Number(r.last_price) }))
+    },
+  })
 }
 
 export function useSurveyBasket() {

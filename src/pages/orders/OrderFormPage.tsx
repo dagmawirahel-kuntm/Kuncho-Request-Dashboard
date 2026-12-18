@@ -672,6 +672,25 @@ function PurchaseRequestFormBody({
 
   function setHdr(key: keyof OrderInsert, value: unknown) { setHeader(h => ({ ...h, [key]: value })) }
 
+  // Which site job it is for (605), optional: what arrives on site for it
+  // then counts on that job. Opened from a job (?work_order=), it's chosen.
+  const [jobId, setJobId] = useState<string | null>(() =>
+    (record as (Order & { work_order_id?: string | null }) | null | undefined)?.work_order_id
+      ?? new URLSearchParams(window.location.search).get('work_order'))
+  const { data: projectJobs = [] } = useQuery({
+    queryKey: ['order-form-project-jobs', header.project_id],
+    enabled: !!header.project_id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, status')
+        .eq('project_id', header.project_id!).in('status', ['requested', 'in_progress']).order('created_at', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as { id: string; code: string | null; title: string | null; scope_of_work: string; status: string }[]
+    },
+  })
+  const jobOptions = useMemo(() => projectJobs.map(j => ({ id: j.id, label: `${j.code ? `${j.code} · ` : ''}${j.title || j.scope_of_work}` })), [projectJobs])
+  // A job on another project can't be kept when the project changes.
+  const jobOk = !jobId || !header.project_id || projectJobs.length === 0 || projectJobs.some(j => j.id === jobId)
+
   const updateLine = useCallback((idx: number, patch: Partial<LineItem>) => {
     setLines(ls => ls.map((l, i) => i === idx ? { ...l, ...patch } : l))
   }, [])
@@ -792,8 +811,8 @@ function PurchaseRequestFormBody({
     setError(''); setSaving(true)
 
     const op = isEdit
-      ? supabase.from('orders').update(header as any).eq('id', id!)
-      : supabase.from('orders').insert([header as any]).select().single()
+      ? supabase.from('orders').update({ ...header, work_order_id: jobOk ? jobId : null } as any).eq('id', id!)
+      : supabase.from('orders').insert([{ ...header, work_order_id: jobOk ? jobId : null } as any]).select().single()
     const { data: saved, error: err } = await op
     if (err) { setSaving(false); setError(err.message); toast(err.message, 'error'); return }
     const orderId = isEdit ? id! : (saved as any).id
@@ -944,6 +963,12 @@ function PurchaseRequestFormBody({
                     onChange={e => setHdr('required_by_date', e.target.value || null)} />
                 </Field>
               </div>
+              {header.project_id && (jobOptions.length > 0 || jobId) && (
+                <Field label="For which job? (optional)">
+                  <SearchableSelect value={jobOk ? jobId : null} onChange={setJobId} options={jobOptions} placeholder="A site job on this project…" />
+                  <p className="mt-1 text-[11px] text-slate-400">What arrives on site for this request then counts on that job's cost.</p>
+                </Field>
+              )}
               <Field label="How urgent">
                 <Segmented value={(header.priority ?? 'normal') as OrderPriority} onChange={v => setHdr('priority', v)} ariaLabel="How urgent"
                   options={[

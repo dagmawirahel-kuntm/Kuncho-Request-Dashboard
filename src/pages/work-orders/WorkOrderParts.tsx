@@ -21,7 +21,7 @@ function refreshAll(qc: ReturnType<typeof useQueryClient>, id: string) {
 }
 
 // ── What it's made of ────────────────────────────────────────────────
-export function ItemsCard({ wo, canUpdate, canEdit, onUpdate }: { wo: WorkOrder; canUpdate: boolean; canEdit: boolean; onUpdate: () => void }) {
+export function ItemsCard({ wo, canUpdate, canEdit, onUpdate, updateLabel = 'Update progress' }: { wo: WorkOrder; canUpdate: boolean; canEdit: boolean; onUpdate: () => void; updateLabel?: string }) {
   const { data: items = [], isLoading } = useWorkOrderItems(wo.id)
   const blockedItems = useBlockedItems(wo.id)
   const subbed = useSubcontractedParts(wo.id)
@@ -31,7 +31,7 @@ export function ItemsCard({ wo, canUpdate, canEdit, onUpdate }: { wo: WorkOrder;
       <div className="flex items-center justify-between border-b px-4 py-3 dark:border-slate-700">
         <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">What it's made of</h2>
         {canUpdate && open && (
-          <button onClick={onUpdate} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white"><TrendingUp className="h-3.5 w-3.5" /> Update progress</button>
+          <button onClick={onUpdate} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white"><TrendingUp className="h-3.5 w-3.5" /> {updateLabel}</button>
         )}
       </div>
       {isLoading ? <p className="p-6 text-center text-sm text-slate-400">Loading…</p> : items.length === 0 ? (

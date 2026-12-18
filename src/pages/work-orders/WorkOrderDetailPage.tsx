@@ -22,9 +22,10 @@ import { blockerEffect } from '@/lib/workOrderBlockers'
 import { BlockersCard } from './WorkOrderBlockers'
 import { ItemsCard, StatusActions, SubcontractedCard, UpdateProgressSheet, UpdatesTimeline } from './WorkOrderParts'
 import { WorkOrderPeopleCard } from './WorkOrderPeople'
+import { FinishBanner, JobCostCard, JobDaySheet, JobDaysCard, JobMaterialsCard } from './JobDays'
 import { SUBCONTRACT_WRITE_ROLES, useWorkOrderSubcontracts } from '@/lib/subcontracts'
 import type { WorkOrder, WorkOrderCostRow, LaborAllocation, StockIssue, SiteMaterialReceipt } from '@/types/database'
-import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera, Printer } from 'lucide-react'
+import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera, Printer, CalendarCheck } from 'lucide-react'
 
 type WorkOrderDetail = WorkOrder & {
   projects: { project_name: string } | null
@@ -38,6 +39,7 @@ export default function WorkOrderDetailPage() {
   const canWrite = hasRole(...WRITE_ROLES)
   const canSubcontract = hasRole(...SUBCONTRACT_WRITE_ROLES)
   const [updating, setUpdating] = useState(false)
+  const [recordingDay, setRecordingDay] = useState(false)
   const { data: subs = [] } = useWorkOrderSubcontracts(id)
   const subcontracted = subs.filter(s => s.status !== 'terminated').reduce((t, s) => t + s.agreed_amount, 0)
 
@@ -122,9 +124,12 @@ export default function WorkOrderDetailPage() {
             <p className="text-sm text-slate-500">{wo.projects?.project_name ?? '—'}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canRecord && wo.status !== 'completed' && wo.status !== 'cancelled' && (
+            {canRecord && wo.status !== 'completed' && wo.status !== 'cancelled' && (wo.work_type === 'site' ? (
+              // A site job is recorded a day at a time: who came, what got done.
+              <button onClick={() => setRecordingDay(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white"><CalendarCheck className="h-4 w-4" /> Record the day</button>
+            ) : (
               <button onClick={() => setUpdating(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white"><TrendingUp className="h-4 w-4" /> Update progress</button>
-            )}
+            ))}
             <PrintJobPapers wo={wo as WorkOrder & { code?: string | null; projects?: { project_name: string } | null }} leadName={(wo.assigned_lead_staff_id && staffNameById.get(wo.assigned_lead_staff_id)) || ''} />
             {canWrite && (
               <Link to={`/work-orders/${wo.id}/edit`} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300"><Pencil className="h-3.5 w-3.5" /> Edit</Link>
@@ -160,11 +165,15 @@ export default function WorkOrderDetailPage() {
         <div className="mt-4 border-t pt-3 dark:border-slate-700"><StatusActions wo={wo} canUpdate={canUpdate} /></div>
       </div>
 
+      <FinishBanner wo={wo} canUpdate={canUpdate} />
       <BlockersCard wo={wo} board={board} canAct={canRecord} />
-      <ItemsCard wo={wo} canUpdate={canRecord} canEdit={canWrite} onUpdate={() => setUpdating(true)} />
+      <ItemsCard wo={wo} canUpdate={canRecord} canEdit={canWrite} onUpdate={() => (wo.work_type === 'site' ? setRecordingDay(true) : setUpdating(true))} updateLabel={wo.work_type === 'site' ? 'Record the day' : undefined} />
+      {wo.work_type === 'site' && <JobDaysCard wo={wo} canRecord={canRecord} onRecord={() => setRecordingDay(true)} />}
       <WorkOrderPeopleCard workOrderId={wo.id} projectId={wo.project_id} canManage={canUpdate} canAskForLabour={canUpdate} />
+      <JobCostCard wo={wo} cost={cost} />
       <UpdatesTimeline workOrderId={wo.id} />
       <SubcontractedCard wo={wo} canAdd={canSubcontract} />
+      <JobMaterialsCard wo={wo} canLink={canUpdate} />
       <MaterialReceiptsSection workOrderId={wo.id} projectId={wo.project_id} canWrite={canWrite} />
       <PhotosGrid workOrderId={wo.id} />
       {lower(wo.status) === 'completed' && (
@@ -180,6 +189,7 @@ export default function WorkOrderDetailPage() {
       </details>
 
       {updating && <UpdateProgressSheet wo={wo} onClose={() => setUpdating(false)} />}
+      {recordingDay && <JobDaySheet wo={wo} canGoBack={hasRole('admin', 'executive', 'operations_manager')} onClose={() => setRecordingDay(false)} />}
     </div>
   )
 }
