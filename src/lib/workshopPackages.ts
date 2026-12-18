@@ -234,3 +234,18 @@ export function woTone(w: StageOrder, byId: Map<string, StageOrder>): { tone: 'g
   if (w.status === 'requested' && !pct) return { tone: 'slate', label: 'Not started' }
   return { tone: 'amber', label: `${pct}%` }
 }
+
+/**
+ * A piece made from a work order that is one piece on its own: its title for
+ * the name, and the count when the title says one ("Sofa 2pcs" → Sofa, 2).
+ * Site work is built where it stays: no workshop fabrication, nothing to
+ * deliver, and the order is its install stage.
+ */
+export function pieceFromOrder(w: Pick<StageOrder, 'title' | 'scope_of_work' | 'work_type'>): { name: string; quantity: number | null; stage: PackageStage; onSite: boolean } {
+  const title = woName(w)
+  const m = title.match(/[,(\s-]*(\d+(?:\.\d+)?)\s*(?:pcs|pc|pieces|piece|nos|no\.?|units?|sets?)\b\.?\)?/i)
+  const quantity = m ? Number(m[1]) : null
+  const name = (m ? title.replace(m[0], ' ') : title).replace(/\s{2,}/g, ' ').replace(/^[\s,.-]+|[\s,.-]+$/g, '') || title
+  const onSite = w.work_type === 'site'
+  return { name: name.slice(0, 120), quantity: quantity && quantity > 0 ? quantity : null, stage: onSite ? 'install' : 'fabrication', onSite }
+}

@@ -11,7 +11,7 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, nextSteps, pieceLabel, piecesView, usePackage, useCanArrangePackages, waitingOn, woName, woTone,
+  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, nextSteps, pieceFromOrder, pieceLabel, piecesView, usePackage, useCanArrangePackages, waitingOn, woName, woTone,
   type PackageStage, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
@@ -94,6 +94,27 @@ export default function WorkshopPackagePage() {
     p_made_before: stage === 'fabrication' ? on : p.made_before, p_no_finishing: stage === 'finishing' ? on : p.no_finishing,
     p_no_delivery: stage === 'delivery' ? on : p.no_delivery, p_no_install: stage === 'install' ? on : p.no_install,
   }), on ? `${p.name}: no ${stage === 'install' ? 'install' : stage} needed` : `${p.name}: needs ${stage === 'install' ? 'an install' : `a ${stage}`} stage`)
+  // An existing work order that is one piece on its own: a piece named after it, with the
+  // order on it (fabrication; site work is built on site and the order is its install).
+  async function makePiece(w: StageOrder): Promise<boolean> {
+    const f = pieceFromOrder(w)
+    const made = await supabase.rpc('save_workshop_piece', {
+      p_package: pkg.id, p_id: null, p_name: f.name, p_quantity: f.quantity,
+      p_made_before: f.onSite, p_no_finishing: false, p_no_delivery: f.onSite, p_no_install: false,
+    })
+    if (made.error) { toast(made.error.message, 'error'); return false }
+    const placed = await supabase.rpc('place_work_order', { p_wo: w.id, p_piece: made.data as string, p_stage: f.stage, p_after: null })
+    if (placed.error) { toast(`${f.name} was added, but ${w.code ?? 'the order'} was not put on it: ${placed.error.message}`, 'error'); return false }
+    return true
+  }
+  async function makePieces(list: StageOrder[]) {
+    setBusy(true)
+    let ok = 0
+    for (const w of list) { if (await makePiece(w)) ok++; else break }
+    setBusy(false)
+    refresh()
+    if (ok) toast(ok === 1 ? `${pieceFromOrder(list[0]).name} is now a piece` : `${ok} work orders are now pieces`, 'success')
+  }
   const delivered = (p: WorkshopPiece, undo = false) => run(() => supabase.rpc('mark_workshop_piece_delivered', { p_piece: p.id, p_trip: null, p_undo: undo }), undo ? 'Marked not delivered' : `${p.name}: delivered`)
 
   const counts = {
@@ -127,7 +148,7 @@ export default function WorkshopPackagePage() {
           {canArrange && <button onClick={() => setEditing('new')} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200"><Plus className="h-3.5 w-3.5" /> Add a piece</button>}
         </header>
         {views.length === 0 ? (
-          <p className="p-6 text-center text-sm text-slate-500">No pieces yet.{canArrange ? ' Add the pieces being made or built (barstools, a sofa, the gypsum ceiling), then put each work order on its piece.' : ''}</p>
+          <p className="p-6 text-center text-sm text-slate-500">No pieces yet.{canArrange ? (unplaced.length ? ' Make the work orders below pieces in one tap, or add the pieces being made or built (barstools, a sofa, the gypsum ceiling) and put each work order on its piece.' : ' Add the pieces being made or built (barstools, a sofa, the gypsum ceiling), then put each work order on its piece.') : ''}</p>
         ) : (
           <div className="overflow-x-auto">
             <div className="space-y-2 p-4 md:min-w-[1040px]">
@@ -174,7 +195,9 @@ export default function WorkshopPackagePage() {
           </Panel>
 
           {unplaced.length > 0 && (
-            <Panel title="Work orders on this project not on a piece yet" icon={Hammer} count={unplaced.length}>
+            <Panel title="Work orders on this project not on a piece yet" icon={Hammer} count={unplaced.length}
+              action={canArrange && unplaced.length > 1 ? <button disabled={busy} onClick={() => makePieces(unplaced)} className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50">Make each a piece</button> : undefined}>
+              <p className="mb-1 text-xs text-slate-500">A work order that is one thing on its own can become a piece in one tap. If it is a stage of a piece already here, put it on that piece instead.</p>
               <ul className="divide-y dark:divide-slate-700">
                 {unplaced.map(w => (
                   <li key={w.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
@@ -182,7 +205,11 @@ export default function WorkshopPackagePage() {
                       <span className="mr-1.5 font-mono text-xs text-slate-400">{w.code}</span>{woName(w)}
                       <span className="block text-xs text-slate-500">{leadName(w.assigned_lead_staff_id)} · {woTone(w, byId).label}{w.work_type === 'site' ? ' · site work' : ''}</span>
                     </Link>
-                    {canArrange && views.length > 0 && <button onClick={() => setPlacing({ wo: w, pieceId: views[0].piece.id, stage: 'fabrication' })} className="rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">Put on a piece</button>}
+                    {canArrange && <span className="flex flex-wrap gap-2">
+                      <button disabled={busy} onClick={() => makePieces([w])} title={`Adds the piece “${pieceLabel(pieceFromOrder(w))}” with ${w.code ?? 'this order'} as its ${STAGE_LABEL[pieceFromOrder(w).stage].toLowerCase()}`}
+                        className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">Make it a piece</button>
+                      {views.length > 0 && <button onClick={() => setPlacing({ wo: w, pieceId: views[0].piece.id, stage: w.work_type === 'site' ? 'install' : 'fabrication' })} className="rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">Put on a piece</button>}
+                    </span>}
                   </li>
                 ))}
               </ul>
