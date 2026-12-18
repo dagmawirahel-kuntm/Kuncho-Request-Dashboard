@@ -1,0 +1,204 @@
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, Boxes, Plus } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
+import { useToast } from '@/contexts/ToastContext'
+import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
+import { Pill, Panel } from '@/components/record/Record'
+import { ActionDialog } from '@/components/shared/ActionDialog'
+import { Segmented } from '@/components/shared/Segmented'
+import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import {
+  PACKAGE_KEYS, PIECE_STATE, pieceLabel, piecesView, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
+  type StageOrder, type WorkshopPackage, type WorkshopPiece,
+} from '@/lib/workshopPackages'
+
+const NO_PACKAGES: WorkshopPackage[] = []
+const NO_PIECES: WorkshopPiece[] = []
+const NO_ORDERS: StageOrder[] = []
+
+const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
+type View = 'stage' | 'lead'
+interface BoardCard { key: string; href: string; project: string; piece: string; title: string; who: string; tone: 'green' | 'amber' | 'red' | 'slate'; state: string }
+
+/**
+ * Every workshop package (606), and every stage across them: the open work
+ * orders in fabrication and finishing, the pieces ready for QC and the ones
+ * waiting to be delivered. By lead, it is each lead's queue.
+ */
+export default function WorkshopPackagesPage() {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const canArrange = useCanArrangePackages()
+  const { data, isLoading } = useAllPackages()
+  const { data: staff = [] } = useStaffDirectory()
+  const { data: projects = [] } = useProjects()
+  const staffName = useMemo(() => new Map((staff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name])), [staff])
+  const leadName = (sid: string | null) => (sid && staffName.get(sid)) || 'No lead'
+  const [view, setView] = useState<View>('stage')
+  const [starting, setStarting] = useState(false)
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // Open workshop work orders that no package holds yet.
+  const { data: loose = [] } = useQuery({
+    queryKey: ['work-orders', 'workshop-unplaced'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, project_id, assigned_lead_staff_id, projects(project_name)')
+        .eq('work_type', 'workshop').is('package_piece_id', null).in('status', ['requested', 'in_progress'])
+      if (error) throw error
+      return (data ?? []) as unknown as { id: string; code: string | null; title: string | null; scope_of_work: string; project_id: string; assigned_lead_staff_id: string | null; projects: { project_name: string } | null }[]
+    },
+  })
+
+  const packages = data?.packages ?? NO_PACKAGES
+  const orders = data?.orders ?? NO_ORDERS
+  const pieces = data?.pieces ?? NO_PIECES
+  const byId = useMemo(() => new Map(orders.map(w => [w.id, w])), [orders])
+  const pkgOf = useMemo(() => new Map(packages.map(p => [p.id, p])), [packages])
+  const pieceOf = useMemo(() => new Map(pieces.map(p => [p.id, p])), [pieces])
+  const projectOfPiece = (pieceId: string) => pkgOf.get(pieceOf.get(pieceId)?.package_id ?? '')
+  const viewsByPackage = useMemo(() => new Map(packages.map(p => [p.id, piecesView(pieces.filter(c => c.package_id === p.id), orders)])), [packages, pieces, orders])
+  const packageOfProject = useMemo(() => new Map(packages.map(p => [p.project_id, p.id])), [packages])
+
+  const open = orders.filter(w => w.status !== 'completed' && w.status !== 'cancelled')
+  const waiting = open.filter(w => waitingOn(w, byId))
+  const toCard = (w: StageOrder): BoardCard => {
+    const pkg = projectOfPiece(w.package_piece_id!)
+    const t = woTone(w, byId)
+    return { key: w.id, href: `/work-orders/${w.id}`, project: pkg?.projects?.project_name?.trim() ?? '', piece: pieceOf.get(w.package_piece_id!)?.name ?? '', title: `${w.code ?? ''} ${woName(w)}`.trim(), who: leadName(w.assigned_lead_staff_id), tone: t.tone, state: t.label }
+  }
+  const pieceCards = (state: 'qc' | 'to_deliver'): BoardCard[] => packages.flatMap(p => (viewsByPackage.get(p.id) ?? []).filter(v => v.state === state).map(v => ({
+    key: v.piece.id, href: `/workshop/packages/${p.id}`, project: p.projects?.project_name?.trim() ?? '', piece: pieceLabel(v.piece),
+    title: state === 'qc' ? 'Every stage done' : `QC by ${v.piece.qc_signed_by_name ?? 'someone'}`, who: '', tone: 'green' as const, state: PIECE_STATE[state].label,
+  })))
+  const columns: { name: string; cards: BoardCard[] }[] = [
+    { name: 'Fabrication', cards: open.filter(w => w.package_stage === 'fabrication').map(toCard) },
+    { name: 'Finishing', cards: open.filter(w => w.package_stage === 'finishing').map(toCard) },
+    { name: 'QC', cards: pieceCards('qc') },
+    { name: 'Delivery', cards: pieceCards('to_deliver') },
+  ]
+  const byLead = useMemo(() => {
+    const m = new Map<string, StageOrder[]>()
+    for (const w of open) m.set(leadName(w.assigned_lead_staff_id), [...(m.get(leadName(w.assigned_lead_staff_id)) ?? []), w])
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length)
+  }, [open, staffName]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const looseByProject = useMemo(() => {
+    const m = new Map<string, { name: string; n: number }>()
+    for (const w of loose) m.set(w.project_id, { name: w.projects?.project_name?.trim() ?? '', n: (m.get(w.project_id)?.n ?? 0) + 1 })
+    return [...m.entries()].sort((a, b) => b[1].n - a[1].n)
+  }, [loose])
+  const projectOptions = useMemo(() => (projects as { id: string; project_name: string; costing_closed_at: string | null }[])
+    .filter(p => !p.costing_closed_at && !packageOfProject.has(p.id)).map(p => ({ id: p.id, label: p.project_name.trim() })), [projects, packageOfProject])
+
+  async function start(pid: string) {
+    setBusy(true)
+    const { data: id, error } = await supabase.rpc('save_workshop_package', { p_project: pid, p_title: null, p_target: null, p_note: null })
+    setBusy(false)
+    if (error) { toast(error.message, 'error'); return }
+    for (const k of PACKAGE_KEYS) qc.invalidateQueries({ queryKey: [k] })
+    navigate(`/workshop/packages/${id as string}`)
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-[999_1_320px]">
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><Boxes className="h-5 w-5 text-brand" /> Workshop packages</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Each project's workshop work as one package. Every work order is one stage of a piece, given to the lead for that trade.</p>
+        </div>
+        <Segmented value={view} onChange={setView} options={[{ value: 'stage', label: 'By stage' }, { value: 'lead', label: 'By lead' }]} ariaLabel="Group by" />
+        {canArrange && <button onClick={() => setStarting(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Start a package</button>}
+      </div>
+
+      {waiting.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm dark:border-red-800 dark:bg-red-900/20">
+          <strong className="text-red-800 dark:text-red-300">{waiting.length === 1 ? '1 stage is' : `${waiting.length} stages are`} waiting on another</strong>
+          <span className="text-red-700 dark:text-red-300">{waiting.slice(0, 2).map(w => `${leadName(w.assigned_lead_staff_id)}'s ${w.code} waits on ${byId.get(w.after_work_order_id!)?.code}`).join('; ')}{waiting.length > 2 ? '…' : ''}</span>
+        </div>
+      )}
+
+      {isLoading ? <p className="text-sm text-slate-500">Loading…</p> : view === 'stage' ? (
+        <div className="flex flex-wrap items-start gap-2.5">
+          {columns.map(c => (
+            <section key={c.name} className="min-w-0 flex-[1_1_220px] space-y-2 rounded-xl bg-slate-100 p-2.5 dark:bg-slate-900/50">
+              <header className="flex items-center gap-2 px-1"><h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{c.name}</h2><span className="ml-auto rounded-full bg-white px-2 text-xs font-semibold text-slate-500 dark:bg-slate-800">{c.cards.length}</span></header>
+              {c.cards.length === 0 && <p className="px-1 py-2 text-xs text-slate-500">Nothing here</p>}
+              {c.cards.map(k => (
+                <Link key={k.key} to={k.href} className={`block space-y-1 rounded-lg border bg-white px-3 py-2.5 hover:shadow-sm dark:bg-slate-800 ${k.tone === 'red' ? 'border-red-300 dark:border-red-800' : 'border-transparent'}`}>
+                  <span className="block text-[11px] text-slate-500">{k.project} · {k.piece}</span>
+                  <span className="block text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{k.title}</span>
+                  {k.who && <span className="block text-xs text-slate-500">{k.who}</span>}
+                  <Pill tone={k.tone}>{k.state}</Pill>
+                </Link>
+              ))}
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))]">
+          {byLead.length === 0 && <p className="text-sm text-slate-500">No open work orders on a package.</p>}
+          {byLead.map(([name, list]) => (
+            <Panel key={name} title={name} count={list.length}>
+              <ul className="divide-y dark:divide-slate-700">
+                {list.map(w => { const k = toCard(w); return (
+                  <li key={w.id} className="py-2"><Link to={k.href} className="block hover:text-brand">
+                    <span className="block text-[11px] text-slate-500">{k.project} · {k.piece} · {w.package_stage === 'finishing' ? 'Finishing' : 'Fabrication'}</span>
+                    <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">{k.title}</span>
+                    <Pill tone={k.tone}>{k.state}</Pill>
+                  </Link></li>
+                ) })}
+              </ul>
+            </Panel>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-start gap-4">
+        <section className={`${card} min-w-0 flex-[999_1_480px] overflow-hidden`}>
+          <header className="border-b px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">Packages</header>
+          {packages.length === 0 ? <p className="p-5 text-sm text-slate-500">No workshop packages yet.</p> : (
+            <ul className="divide-y dark:divide-slate-700">
+              {packages.map(p => {
+                const vs = viewsByPackage.get(p.id) ?? []
+                const delivered = vs.filter(v => v.state === 'delivered').length
+                return (
+                  <li key={p.id}><Link to={`/workshop/packages/${p.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                    <span className="min-w-0 flex-[999_1_220px] text-sm font-medium text-slate-800 dark:text-slate-100">{p.projects?.project_name?.trim()}<span className="block text-xs font-normal text-slate-500">{vs.length} pieces{vs.length ? ` · ${delivered} delivered` : ''}</span></span>
+                    <span className="flex flex-wrap gap-1">{vs.filter(v => v.state !== 'delivered').slice(0, 4).map(v => <Pill key={v.piece.id} tone={PIECE_STATE[v.state].tone}>{v.piece.name}: {PIECE_STATE[v.state].label.charAt(0).toLowerCase() + PIECE_STATE[v.state].label.slice(1)}</Pill>)}</span>
+                  </Link></li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+
+        {looseByProject.length > 0 && (
+          <section className={`${card} min-w-0 flex-[1_1_300px] overflow-hidden`}>
+            <header className="flex items-center gap-2 border-b px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"><AlertTriangle className="h-4 w-4 text-amber-500" /> Workshop work orders not on a package</header>
+            <ul className="divide-y dark:divide-slate-700">
+              {looseByProject.map(([pid, r]) => (
+                <li key={pid} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 text-slate-700 dark:text-slate-200">{r.name}<span className="block text-xs text-slate-500">{r.n} open</span></span>
+                  {packageOfProject.has(pid)
+                    ? <Link to={`/workshop/packages/${packageOfProject.get(pid)}`} className="text-xs font-semibold text-blue-700 hover:underline">Place them</Link>
+                    : canArrange && <button disabled={busy} onClick={() => start(pid)} className="text-xs font-semibold text-blue-700 hover:underline">Start its package</button>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      {starting && (
+        <ActionDialog title="Start a workshop package" description="One per project. Add its pieces next, then put each work order on its piece."
+          confirmLabel="Start" busy={busy} canConfirm={!!projectId} onConfirm={() => projectId && start(projectId)} onClose={() => setStarting(false)}>
+          <SearchableSelect value={projectId} onChange={setProjectId} options={projectOptions} placeholder="Which project?" />
+        </ActionDialog>
+      )}
+    </div>
+  )
+}

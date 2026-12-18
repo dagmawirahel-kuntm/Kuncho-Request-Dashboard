@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Hammer, Loader2, Printer, Save } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
@@ -24,13 +24,17 @@ const addDays = (n: number) => { const d = new Date(addisToday() + 'T00:00:00');
  */
 export default function WorkshopJobPage() {
   const navigate = useNavigate()
+  // From a workshop package (606): the project, and the piece and stage it is for.
+  const [params] = useSearchParams()
+  const forPiece = params.get('piece')
+  const forStage = params.get('stage')
   const qc = useQueryClient()
   const { toast } = useToast()
   const { data: projects = [] } = useProjects()
   const { data: crew = [] } = useOtCrew()
 
   const [title, setTitle] = useState('')
-  const [projectId, setProjectId] = useState<string | null>(null)
+  const [projectId, setProjectId] = useState<string | null>(params.get('project'))
   const [due, setDue] = useState('')
   const [lead, setLead] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -60,6 +64,11 @@ export default function WorkshopJobPage() {
     setSaving(false)
     if (error) { toast(error.message, 'error'); return }
     const { id: woId, code } = data as { id: string; code: string | null }
+    if (forPiece && (forStage === 'fabrication' || forStage === 'finishing')) {
+      const placed = await supabase.rpc('place_work_order', { p_wo: woId, p_piece: forPiece, p_stage: forStage, p_after: null })
+      if (placed.error) toast(`Registered, but not put on the piece: ${placed.error.message}`, 'error')
+      for (const k of ['workshop-packages', 'workshop-package']) qc.invalidateQueries({ queryKey: [k] })
+    }
     for (const k of ['work-orders', 'work-order-board', 'work-order-crew', 'open-work-orders']) qc.invalidateQueries({ queryKey: [k] })
     toast(`Workshop job ${code ?? ''} registered`, 'success')
     if (andPrint && !printHtml(card(code))) toast('Allow pop-ups to print the job card and store sheet', 'error')

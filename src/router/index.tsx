@@ -145,6 +145,8 @@ const AttendancePage = lazyPage(() => import('@/pages/attendance/AttendancePage'
 const OvertimeSheetsPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetsPage'))
 const OvertimeSheetPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetPage'))
 const WorkshopJobPage = lazyPage(() => import('@/pages/workshop/WorkshopJobPage'))
+const WorkshopPackagesPage = lazyPage(() => import('@/pages/workshop/WorkshopPackagesPage'))
+const WorkshopPackagePage = lazyPage(() => import('@/pages/workshop/WorkshopPackagePage'))
 const CashAdvancesPage = lazyPage(() => import('@/pages/cash-advances/CashAdvancesPage'))
 const CashAdvanceFormPage = lazyPage(() => import('@/pages/cash-advances/CashAdvanceFormPage'))
 const TaxesPage = lazyPage(() => import('@/pages/taxes/TaxesPage'))
@@ -941,6 +943,10 @@ export const router = createBrowserRouter([
           // work_orders/work_order_labor/work_order_materials RLS (128).
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'workshop/sheet', element: <WorkshopDaySheetPage /> },
+          // A project's workshop work as one package, its work orders as stages (606): read for
+          // everyone; arranging is gated in-page and in the functions to PMs and operations.
+          { path: 'workshop/packages', element: <WorkshopPackagesPage /> },
+          { path: 'workshop/packages/:id', element: <WorkshopPackagePage /> },
           { path: 'work-orders/:id', element: <WorkOrderDetailPage /> },
           {
             // Labour cost per unit of work (605): the roles that see job costs (can_see_job_costs()).
