@@ -1,4 +1,5 @@
 import { useParams, Link } from 'react-router-dom'
+import { PackageStageLine } from '@/components/workshop/PackageStageLine'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -122,6 +123,7 @@ export default function WorkOrderDetailPage() {
             </div>
             <h1 className="mt-1 text-xl font-bold text-slate-800 dark:text-slate-100">{(wo as { code?: string | null }).code && <span className="mr-2 font-mono text-base text-slate-400">{(wo as { code?: string | null }).code}</span>}{wo.title || wo.scope_of_work}</h1>
             <p className="text-sm text-slate-500">{wo.projects?.project_name ?? '—'}</p>
+            <PackageStageLine wo={wo} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canRecord && wo.status !== 'completed' && wo.status !== 'cancelled' && (wo.work_type === 'site' ? (
