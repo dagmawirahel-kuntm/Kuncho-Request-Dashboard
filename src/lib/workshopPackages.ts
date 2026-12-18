@@ -169,10 +169,17 @@ export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[]): Piece
   })
 }
 
-export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'add_finishing' | 'add_fabrication' | 'not_started' }
+export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'straight_to_qc' | 'add_finishing' | 'add_fabrication' | 'not_started' }
+
+// Work that is its own last step: upholstery (a sofa, cushions, curtains),
+// where the fabric is the finish. Such a piece usually goes straight to QC.
+const SELF_FINISHED = /uphol|sofa|cushion|curtain|mattress|fabric|leather|ኩሽን|ሶፋ/i
+export function finishesItself(w: Pick<StageOrder, 'title' | 'scope_of_work'>, leadTrade?: string | null) {
+  return SELF_FINISHED.test(`${woName(w)} ${leadTrade ?? ''}`)
+}
 
 /** What the page says should happen next, most useful first. */
-export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, leadName: (id: string | null) => string): NextStep[] {
+export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, leadName: (id: string | null) => string, leadTrade: (id: string | null) => string | null = () => null): NextStep[] {
   const out: NextStep[] = []
   for (const v of views) {
     const name = pieceLabel(v.piece)
@@ -183,11 +190,14 @@ export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, lea
       const a = waitingOn(w, byId)
       if (a) out.push({ kind: 'waiting', tone: 'red', orderId: w.id, text: `${name}: ${leadName(w.assigned_lead_staff_id)} is waiting on ${leadName(a.assigned_lead_staff_id)}.`, sub: `${w.code ?? 'This order'} comes after ${a.code ?? 'another order'}, which ${a.status === 'requested' ? 'has not started' : `is at ${Math.round(Number(a.current_progress_pct ?? 0))}%`}` })
     }
-    if (!v.piece.made_before && !v.fabrication.length && !v.piece.qc_signed_at) out.push({ kind: 'add_fabrication', tone: 'amber', pieceId: v.piece.id, text: `${name} has no fabrication work order.`, sub: 'Add one, or mark it made before the system' })
-    if (v.fabrication.length && !v.finishing.length && !v.piece.no_finishing && !v.piece.qc_signed_at) out.push({ kind: 'add_finishing', tone: 'amber', pieceId: v.piece.id, text: `${name} has no finishing stage after it.`, sub: 'Add a finishing work order so the finisher knows it is coming, or mark none needed' })
+    if (!v.piece.made_before && !v.fabrication.length && !v.piece.qc_signed_at) out.push({ kind: 'add_fabrication', tone: 'amber', pieceId: v.piece.id, text: `${name} has no fabrication work order.`, sub: 'Add one, or mark it made before this system' })
+    if (v.fabrication.length && !v.finishing.length && !v.piece.no_finishing && !v.piece.qc_signed_at) {
+      if (v.fabrication.every(w => finishesItself(w, leadTrade(w.assigned_lead_staff_id)))) out.push({ kind: 'straight_to_qc', tone: 'amber', pieceId: v.piece.id, text: `${name}: does it go straight to QC?`, sub: 'Upholstery is usually its own last step, with nothing to paint or lacquer after it' })
+      else out.push({ kind: 'add_finishing', tone: 'amber', pieceId: v.piece.id, text: `${name} has no finishing stage after it.`, sub: 'Add a finishing work order so the finisher knows it is coming, or send it straight to QC' })
+    }
     for (const w of v.fabrication) if (w.status === 'requested' && !Number(w.current_progress_pct ?? 0)) out.push({ kind: 'not_started', tone: 'slate', orderId: w.id, text: `${name}: ${w.code ?? ''} ${woName(w)} has not started.`, sub: `Lead: ${leadName(w.assigned_lead_staff_id)}` })
   }
-  const order = { waiting: 0, qc: 1, deliver: 2, add_finishing: 3, add_fabrication: 4, not_started: 5 }
+  const order = { waiting: 0, qc: 1, deliver: 2, straight_to_qc: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
   return out.sort((a, b) => order[a.kind] - order[b.kind])
 }
 
