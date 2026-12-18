@@ -149,6 +149,8 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'On site', label: 'Record Labour', to: '/labour/record', icon: Clock, roles: [], showIfSiteForeman: true },
       { subgroup: 'On site', label: 'Worker Details', to: '/labour/workers', icon: IdCard, roles: [], showIfSiteForeman: true },
       { subgroup: 'My sites', label: 'Worker Details', to: '/labour/workers', icon: IdCard, roles: ['project_manager', 'operations_manager'], showIfAssignedProjectManager: true },
+      // Monday print, Saturday back filled (608): the PM keeps their sites' sheets.
+      { subgroup: 'My sites', label: 'Site Week Sheets', to: '/labour/site-sheets', icon: ClipboardList, roles: ['project_manager', 'operations_manager'], showIfAssignedProjectManager: true },
       { subgroup: 'On site', label: 'Log Material Receipt', to: '/site-foreman/log-material-receipt', icon: Package, roles: [], showIfSiteForeman: true },
       { subgroup: 'On site', label: 'My Site Float Request', to: '/site-foreman/float-request', icon: Wallet, roles: [], showIfSiteForeman: true },
       { subgroup: 'On site', label: 'Materials Requested', to: '/site-foreman/materials', icon: Package, roles: [], showIfSiteForeman: true },
@@ -274,6 +276,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Pay & time', label: 'Attendance', to: '/timesheet', icon: Clock },
       { subgroup: 'Pay & time', label: 'Overtime Sheets', to: '/overtime-sheets', icon: Clock },
       { subgroup: 'Pay & time', label: 'Labour', to: '/labour', icon: HardHat },
+      { subgroup: 'Pay & time', label: 'Site Week Sheets', to: '/labour/site-sheets', icon: ClipboardList, roles: ['admin', 'executive', 'hr_officer', 'operations_manager', 'finance'] },
       { subgroup: 'Skills', label: 'Competency Hub', to: '/hr/competency-hub', icon: Award, roles: ['admin', 'executive', 'hr_officer', 'operations_manager', 'project_manager'] },
       { subgroup: 'Skills', label: 'Tier 2 Candidates', to: '/hr/tier2-candidates', icon: UserCheck, roles: ['admin', 'executive', 'hr_officer'] },
       { subgroup: 'Skills', label: 'Trade Catalog', to: '/hr/trades', icon: Layers, roles: ['admin', 'executive', 'hr_officer'] },

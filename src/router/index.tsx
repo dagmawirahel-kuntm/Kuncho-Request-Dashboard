@@ -245,6 +245,7 @@ const LabourRatesPage = lazyPage(() => import('@/pages/labour/LabourRatesPage'))
 const LabourDayRequestsPage = lazyPage(() => import('@/pages/labour/LabourDayRequestsPage'))
 const LabourDaysReviewPage = lazyPage(() => import('@/pages/labour/LabourDaysReviewPage'))
 const LabourWeekSheetPage = lazyPage(() => import('@/pages/labour/LabourWeekSheetPage'))
+const SiteSheetsPage = lazyPage(() => import('@/pages/labour/SiteSheetsPage'))
 const LabourSiteStaffPage = lazyPage(() => import('@/pages/labour/LabourSiteStaffPage'))
 const SubcontractsPage = lazyPage(() => import('@/pages/subcontracts/SubcontractsPage'))
 const SubcontractFormPage = lazyPage(() => import('@/pages/subcontracts/SubcontractFormPage'))
@@ -906,6 +907,8 @@ export const router = createBrowserRouter([
           { path: 'labour/crew/workers', element: <LabourPmWorkersPage /> },
           { path: 'labour/rates', element: <LabourRatesPage /> },
           { path: 'labour/week-sheet', element: <LabourWeekSheetPage /> },
+          // Each site's paper week sheet: printed Monday, back filled Saturday (608).
+          { path: 'labour/site-sheets', element: <SiteSheetsPage /> },
           { path: 'labour/site-staff', element: <LabourSiteStaffPage /> },
           { path: 'labour/day-requests', element: <LabourDayRequestsPage /> },
           { path: 'labour/days', element: <LabourDaysReviewPage /> },
