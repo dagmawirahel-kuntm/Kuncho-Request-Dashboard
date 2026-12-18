@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 
-// A project's workshop package (606): the pieces being made and, for each,
+// A project's work plan (606; first called the workshop package, the name its
+// tables keep): the pieces being made or built and, for each,
 // its stages. Every work order is one stage, given to the lead for that
 // trade; QC and delivery are signed on the piece. "Waits for" is a flag,
 // never a block.
@@ -58,7 +59,7 @@ const WO_COLUMNS = 'id, code, title, scope_of_work, status, current_progress_pct
 export const woName = (w: Pick<StageOrder, 'title' | 'scope_of_work'>) => (w.title || w.scope_of_work || '').trim()
 export const pieceLabel = (p: Pick<WorkshopPiece, 'name' | 'quantity'>) => p.quantity ? `${p.name}, ${Number(p.quantity)} pcs` : p.name
 
-/** PMs and operations arrange a package (and admin/executive), as can_arrange_workshop_package(). */
+/** PMs and operations arrange a work plan (and admin/executive), as can_arrange_workshop_package(). */
 export function useCanArrangePackages() {
   const { hasRole, profile } = useAuth()
   return hasRole('admin', 'executive', 'operations_manager', 'project_manager') || !!profile?.is_operations_manager
@@ -102,7 +103,7 @@ export function usePackage(id: string | undefined) {
   })
 }
 
-/** The package of a project, if it has one. */
+/** The work plan of a project, if it has one. */
 export function useProjectPackage(projectId: string | null | undefined) {
   return useQuery({
     queryKey: ['workshop-package-of', projectId],

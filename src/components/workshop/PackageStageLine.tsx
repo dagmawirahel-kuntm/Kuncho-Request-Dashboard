@@ -5,9 +5,9 @@ import { supabase } from '@/lib/supabase'
 import { STAGE_LABEL, useProjectPackage, type PackageStage } from '@/lib/workshopPackages'
 
 /**
- * On a work order: which piece of the project's workshop package it is a
+ * On a work order: which piece of the project's work plan it is a
  * stage of (606), and the order it comes after when that one isn't done.
- * A workshop order not on the package yet gets a link to place it.
+ * An order not on the plan yet gets a link to place it.
  */
 export function PackageStageLine({ wo }: { wo: { project_id: string; work_type?: string | null; status: string; package_piece_id?: string | null; package_stage?: string | null; after_work_order_id?: string | null } }) {
   const { data: packageId } = useProjectPackage(wo.project_id)
@@ -24,10 +24,10 @@ export function PackageStageLine({ wo }: { wo: { project_id: string; work_type?:
   })
   if (!packageId) return null
   if (!wo.package_piece_id) {
-    if (wo.work_type !== 'workshop' || wo.status === 'cancelled') return null
+    if (wo.status === 'cancelled' || wo.status === 'completed') return null
     return (
       <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-        <Boxes className="h-3.5 w-3.5" /> Not on this project's workshop package yet. <Link to={`/workshop/packages/${packageId}`} className="font-semibold underline">Place it</Link>
+        <Boxes className="h-3.5 w-3.5" /> Not on this project's work plan yet. <Link to={`/work-plans/${packageId}`} className="font-semibold underline">Place it</Link>
       </p>
     )
   }
@@ -36,10 +36,10 @@ export function PackageStageLine({ wo }: { wo: { project_id: string; work_type?:
   return (
     <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
       <Boxes className="h-3.5 w-3.5" />
-      <Link to={`/workshop/packages/${packageId}`} className="font-medium text-slate-700 hover:text-brand hover:underline dark:text-slate-200">
+      <Link to={`/work-plans/${packageId}`} className="font-medium text-slate-700 hover:text-brand hover:underline dark:text-slate-200">
         {STAGE_LABEL[(wo.package_stage ?? 'fabrication') as PackageStage]} stage of {data?.piece ?? 'a piece'}
       </Link>
-      <span>in the workshop package</span>
+      <span>in the work plan</span>
       {waiting && <span className="font-semibold text-red-600">· waits for <Link to={`/work-orders/${after.id}`} className="underline">{after.code ?? 'another order'}</Link>, {after.status === 'requested' ? 'not started yet' : `at ${Math.round(Number(after.current_progress_pct ?? 0))}%`}</span>}
     </p>
   )

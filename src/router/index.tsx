@@ -4,6 +4,7 @@ import { LandingRedirect } from './LandingRedirect'
 import { ToTaxMonth } from './ToTaxMonth'
 import { AppShell } from '@/components/layout/AppShell'
 import { lazyPage } from './lazyPage'
+import OldPackageLink from '@/pages/workshop/OldPackageLink'
 
 // Each page loads when it is first opened, so the app starts with only
 // the shell (see AppShell's Suspense); lazyPage reloads once after a deploy.
@@ -943,10 +944,13 @@ export const router = createBrowserRouter([
           // work_orders/work_order_labor/work_order_materials RLS (128).
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'workshop/sheet', element: <WorkshopDaySheetPage /> },
-          // A project's workshop work as one package, its work orders as stages (606): read for
-          // everyone; arranging is gated in-page and in the functions to PMs and operations.
-          { path: 'workshop/packages', element: <WorkshopPackagesPage /> },
-          { path: 'workshop/packages/:id', element: <WorkshopPackagePage /> },
+          // A project's work plan, its work orders as stages (606): read for everyone;
+          // arranging is gated in-page and in the functions to PMs and operations.
+          { path: 'work-plans', element: <WorkshopPackagesPage /> },
+          { path: 'work-plans/:id', element: <WorkshopPackagePage /> },
+          // First called workshop packages: old links still land.
+          { path: 'workshop/packages', element: <Navigate to="/work-plans" replace /> },
+          { path: 'workshop/packages/:id', element: <OldPackageLink /> },
           { path: 'work-orders/:id', element: <WorkOrderDetailPage /> },
           {
             // Labour cost per unit of work (605): the roles that see job costs (can_see_job_costs()).

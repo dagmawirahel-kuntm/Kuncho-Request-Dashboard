@@ -32,7 +32,7 @@ const NO_PIECES: WorkshopPiece[] = []
 type Placing = { wo: StageOrder | null; pieceId: string | null; stage: PackageStage }
 
 /**
- * A project's workshop package (606): one row per piece, one column per
+ * A project's work plan (606): one row per piece, one column per
  * stage. Each work order is one stage of a piece, given to the lead for its
  * trade; QC and delivery are signed on the piece. PMs and operations arrange
  * it; everyone can read it.
@@ -74,7 +74,7 @@ export default function WorkshopPackagePage() {
 
   if (isLoading) return <p className="p-6 text-sm text-slate-500">Loading…</p>
   if (error) return <p className="p-6 text-sm text-red-600">{(error as Error).message}</p>
-  if (!data) return <p className="p-6 text-sm text-slate-500">This workshop package was not found.</p>
+  if (!data) return <p className="p-6 text-sm text-slate-500">This work plan was not found.</p>
   const { pkg } = data
   const project = pkg.projects?.project_name?.trim() ?? 'Project'
 
@@ -103,12 +103,12 @@ export default function WorkshopPackagePage() {
 
   return (
     <div className="space-y-4">
-      <Link to="/workshop/packages" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-brand"><ArrowLeft className="h-3.5 w-3.5" /> Workshop packages</Link>
+      <Link to="/work-plans" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-brand"><ArrowLeft className="h-3.5 w-3.5" /> Work plans</Link>
 
       <section className={`${card} flex flex-wrap items-end gap-4 p-5`}>
         <div className="min-w-0 flex-[999_1_420px]">
           <p className="text-xs text-slate-500">{views.length} pieces · {placed.length} work orders · {leads.length} leads{pkg.target_date ? ` · due ${formatDate(pkg.target_date)}` : ''}</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-800 dark:text-slate-100">{project}: workshop package</h1>
+          <h1 className="mt-1 text-2xl font-bold text-slate-800 dark:text-slate-100">{project}: work plan</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Each work order is one stage of a piece, given to the lead for that trade. A piece moves right as each stage is done.</p>
         </div>
         <div className="grid flex-[1_1_460px] grid-cols-2 gap-2 sm:grid-cols-4">
@@ -186,7 +186,7 @@ export default function WorkshopPackagePage() {
         </div>
 
         <div className="min-w-0 flex-[1_1_300px]">
-          <Panel title="Leads on this package" icon={Users} count={leads.length || null}>
+          <Panel title="Leads on this plan" icon={Users} count={leads.length || null}>
             {leads.length === 0 ? <p className="text-sm text-slate-500">No work orders placed yet.</p> : (
               <ul className="divide-y dark:divide-slate-700">
                 {leads.map(l => (
@@ -348,7 +348,7 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
         <SearchableSelect value={after} onChange={setAfter} options={afterChoices} placeholder="Nothing: it can start any time" />
         {suggested && after !== suggested.id && <button onClick={() => setAfter(suggested.id)} className="mt-1 text-xs font-semibold text-blue-700 hover:underline">After {suggested.code} {woName(suggested)}?</button>}
       </div>
-      {placing.wo?.package_piece_id && <button disabled={busy} onClick={() => save(true)} className="text-xs font-semibold text-red-600 hover:underline">Take it off the package</button>}
+      {placing.wo?.package_piece_id && <button disabled={busy} onClick={() => save(true)} className="text-xs font-semibold text-red-600 hover:underline">Take it off the plan</button>}
     </ActionDialog>
   )
 }
