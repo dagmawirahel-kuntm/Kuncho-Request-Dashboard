@@ -265,6 +265,7 @@ const NoDepartmentPage = lazyPage(() => import('@/pages/dashboard/NoDepartmentPa
 const RentPage = lazyPage(() => import('@/pages/properties/RentPage'))
 const PropertyFormPage = lazyPage(() => import('@/pages/properties/PropertyFormPage'))
 const WorkOrdersPage = lazyPage(() => import('@/pages/work-orders/WorkOrdersPage'))
+const WorkOrderUnitCostsPage = lazyPage(() => import('@/pages/work-orders/WorkOrderUnitCostsPage'))
 const WorkshopDaySheetPage = lazyPage(() => import('@/pages/workshop/WorkshopDaySheetPage'))
 const WorkOrderFormPage = lazyPage(() => import('@/pages/work-orders/WorkOrderFormPage'))
 const WorkOrderDetailPage = lazyPage(() => import('@/pages/work-orders/WorkOrderDetailPage'))
@@ -941,6 +942,11 @@ export const router = createBrowserRouter([
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'workshop/sheet', element: <WorkshopDaySheetPage /> },
           { path: 'work-orders/:id', element: <WorkOrderDetailPage /> },
+          {
+            // Labour cost per unit of work (605): the roles that see job costs (can_see_job_costs()).
+            element: <ProtectedRoute allowedRoles={['admin', 'executive', 'operations_manager', 'project_manager', 'finance']} />,
+            children: [{ path: 'work-orders/unit-costs', element: <WorkOrderUnitCostsPage /> }],
+          },
           {
             element: <ProtectedRoute allowedRoles={['admin', 'executive', 'operations_manager', 'project_manager']} />,
             children: [
