@@ -1,22 +1,25 @@
 import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Eye, Printer } from 'lucide-react'
+import { Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ClipboardSignature, Eye, Printer } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { Pill } from '@/components/record/Record'
 import { addDays, isoDay } from '@/lib/labour'
 import { printHtml } from '@/lib/overtimeSheets'
-import { sheetNames, siteSheetHtml, useSiteSheetsStatus, type SiteSheetStatus } from '@/lib/siteWeekSheets'
+import { sheetNames, siteSheetHtml, useJoSheetsStatus, useSiteSheetsStatus, type JoSheetStatus, type SiteSheetStatus } from '@/lib/siteWeekSheets'
+import { printWoAttendance } from '@/lib/woAttendance'
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 const mondayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return addDays(iso, -((d.getDay() + 6) % 7)) }
 const short = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 
 /**
- * The site week sheets (608): every site with people on it this week, its
- * paper sheet to print on Monday, and on Saturday the photo of it filled in
- * and the week entered on the week sheet. The office prints them all at once;
+ * The week's paper sheets for site work. Our staff: one attendance sheet per
+ * site job order with them on its crew (609), printed on Monday and signed by
+ * the PM on the job order's page; a day counts on site only from a signed
+ * sheet. Tier 2 workers: the optional site week sheet (608), its photo, and
+ * the week entered on the week sheet. The office prints them all at once;
  * each PM sees their own sites.
  */
 export default function SiteSheetsPage() {
@@ -27,6 +30,7 @@ export default function SiteSheetsPage() {
   const week = mondayOf(params.get('week') ?? today)
   const setWeek = (w: string) => setParams(p => { const n = new URLSearchParams(p); n.set('week', w); return n }, { replace: true })
   const { data: sites = [], isLoading, error } = useSiteSheetsStatus(week)
+  const { data: jos = [], isLoading: josLoading, error: josError } = useJoSheetsStatus(week)
   const [busy, setBusy] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [photoFor, setPhotoFor] = useState<SiteSheetStatus | null>(null)
@@ -41,6 +45,17 @@ export default function SiteSheetsPage() {
       if (!printHtml(siteSheetHtml(sheets))) { toast('Allow pop-ups to print the sheets', 'error'); return }
       await Promise.all(list.filter(s => !s.printed_at).map(s => supabase.rpc('mark_site_week_sheet', { p_project: s.project_id, p_week: week, p_event: 'printed', p_photo: null })))
       refresh()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally { setBusy(null) }
+  }
+
+  async function printJos(list: JoSheetStatus[]) {
+    if (!list.length) return
+    setBusy(list.length === 1 ? list[0].work_order_id : 'all-jo')
+    try {
+      const ok = await printWoAttendance(list.map(j => ({ id: j.work_order_id, code: j.code, title: j.title, project: j.project_name, pm: j.pm_name })), week)
+      if (!ok) toast('Allow pop-ups to print the sheets', 'error')
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally { setBusy(null) }
@@ -68,6 +83,7 @@ export default function SiteSheetsPage() {
     window.open(data.signedUrl, '_blank')
   }
 
+  const signed = jos.filter(j => j.signed_at).length
   const back = sites.filter(s => s.returned_at).length
   const printed = sites.filter(s => s.printed_at).length
 
@@ -76,26 +92,60 @@ export default function SiteSheetsPage() {
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-[999_1_320px]">
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><ClipboardList className="h-5 w-5 text-brand" /> Site week sheets</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Monday: print each site's sheet and send it to the site. Saturday: it comes back filled; the PM enters the week and adds a photo of the sheet. Days not on the sheet aren't paid.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Monday: print the sheets and send them to the sites. Our staff are on a site only through a job order: its attendance sheet comes back signed by the PM, who enters it on the job order. Tier 2 workers can go on the site's week sheet.</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border bg-white px-1 dark:border-slate-700 dark:bg-slate-800">
           <button onClick={() => setWeek(addDays(week, -7))} aria-label="Week before" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"><ChevronLeft className="h-4 w-4" /></button>
           <span className="px-2 text-sm font-medium text-slate-700 dark:text-slate-200">{short(week)} – {short(addDays(week, 5))}</span>
           <button onClick={() => setWeek(addDays(week, 7))} aria-label="Week after" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"><ChevronRight className="h-4 w-4" /></button>
         </div>
-        <button disabled={!sites.length || busy !== null} onClick={() => print(sites)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
-          <Printer className="h-4 w-4" /> {busy === 'all' ? 'Preparing…' : `Print all ${sites.length || ''} sheets`}
-        </button>
       </div>
 
-      {sites.length > 0 && (
-        <div className="flex flex-wrap gap-2 text-sm">
-          <Pill tone={printed === sites.length ? 'green' : 'amber'}>{printed} of {sites.length} printed</Pill>
-          <Pill tone={back === sites.length ? 'green' : back ? 'amber' : 'red'}>{back} of {sites.length} back</Pill>
-        </div>
-      )}
+      <section className={`${card} overflow-hidden`}>
+        <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
+          <ClipboardSignature className="h-4 w-4 text-slate-400" />
+          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Our staff · job order attendance</h2>
+          {jos.length > 0 && <Pill tone={signed === jos.length ? 'green' : signed ? 'amber' : 'red'}>{signed} of {jos.length} signed</Pill>}
+          <button disabled={!jos.length || busy !== null} onClick={() => printJos(jos)} className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
+            <Printer className="h-4 w-4" /> {busy === 'all-jo' ? 'Preparing…' : `Print all ${jos.length || ''}`}
+          </button>
+        </header>
+        {josLoading ? <p className="p-5 text-sm text-slate-500">Loading…</p>
+          : josError ? <p className="p-5 text-sm text-red-600">{(josError as Error).message}</p>
+          : jos.length === 0 ? <p className="p-5 text-sm text-slate-500">No site job order has our staff on its crew this week. Put them on the crew of the site's job order; until then their site days don't count.</p> : (
+          <ul className="divide-y dark:divide-slate-700">
+            {jos.map(j => (
+              <li key={j.work_order_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                <div className="min-w-0 flex-[999_1_240px]">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{j.code ? `${j.code} · ` : ''}{j.title}</p>
+                  <p className="text-xs text-slate-500">{j.project_name} · {j.pm_name ? `PM ${j.pm_name}` : 'No PM set'} · {j.staff_on_crew} of our staff on the crew</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {j.signed_at
+                    ? <Pill tone={j.skipped ? 'amber' : 'green'} icon={CheckCircle2}>Signed {short(j.signed_at.slice(0, 10))}{j.signed_by_name ? ` · ${j.signed_by_name}` : ''}{j.skipped ? ` · ${j.skipped} skipped` : ''}</Pill>
+                    : <Pill tone="slate">Not signed</Pill>}
+                  <button disabled={busy !== null} onClick={() => printJos([j])} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"><Printer className="h-3.5 w-3.5" /> {busy === j.work_order_id ? 'Preparing…' : 'Print'}</button>
+                  <Link to={`/work-orders/${j.work_order_id}`} className="inline-flex items-center rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white dark:bg-slate-600">{j.signed_at ? 'Open' : 'Sign the week'}</Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className={`${card} overflow-hidden`}>
+        <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
+          <ClipboardList className="h-4 w-4 text-slate-400" />
+          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Tier 2 workers · site week sheet</h2>
+          <span className="text-xs text-slate-500">Optional. If a site uses it, days not on the sheet aren't paid.</span>
+          {sites.length > 0 && <>
+            <Pill tone={printed === sites.length ? 'green' : 'amber'}>{printed} of {sites.length} printed</Pill>
+            <Pill tone={back === sites.length ? 'green' : back ? 'amber' : 'slate'}>{back} of {sites.length} back</Pill>
+          </>}
+          <button disabled={!sites.length || busy !== null} onClick={() => print(sites)} className="ml-auto inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200">
+            <Printer className="h-4 w-4" /> {busy === 'all' ? 'Preparing…' : `Print all ${sites.length || ''}`}
+          </button>
+        </header>
         {isLoading ? <p className="p-5 text-sm text-slate-500">Loading…</p>
           : error ? <p className="p-5 text-sm text-red-600">{(error as Error).message}</p>
           : sites.length === 0 ? <p className="p-5 text-sm text-slate-500">No sites with people on them this week.</p> : (

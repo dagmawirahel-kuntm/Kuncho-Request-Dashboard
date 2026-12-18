@@ -24,6 +24,8 @@ import { BlockersCard } from './WorkOrderBlockers'
 import { ItemsCard, StatusActions, SubcontractedCard, UpdateProgressSheet, UpdatesTimeline } from './WorkOrderParts'
 import { WorkOrderPeopleCard } from './WorkOrderPeople'
 import { FinishBanner, JobCostCard, JobDaySheet, JobDaysCard, JobMaterialsCard } from './JobDays'
+import { WoAttendanceCard } from './WoAttendanceSheet'
+import { printWoAttendance, thisMonday } from '@/lib/woAttendance'
 import { SUBCONTRACT_WRITE_ROLES, useWorkOrderSubcontracts } from '@/lib/subcontracts'
 import type { WorkOrder, WorkOrderCostRow, LaborAllocation, StockIssue, SiteMaterialReceipt } from '@/types/database'
 import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera, Printer, CalendarCheck } from 'lucide-react'
@@ -172,6 +174,8 @@ export default function WorkOrderDetailPage() {
       <ItemsCard wo={wo} canUpdate={canRecord} canEdit={canWrite} onUpdate={() => (wo.work_type === 'site' ? setRecordingDay(true) : setUpdating(true))} updateLabel={wo.work_type === 'site' ? 'Record the day' : undefined} />
       {wo.work_type === 'site' && <JobDaysCard wo={wo} canRecord={canRecord} onRecord={() => setRecordingDay(true)} />}
       <WorkOrderPeopleCard workOrderId={wo.id} projectId={wo.project_id} canManage={canUpdate} canAskForLabour={canUpdate} />
+      {/* Our staff on site go through a site job order: its week's attendance, signed by the PM (609). */}
+      {wo.work_type === 'site' && wo.status !== 'cancelled' && <WoAttendanceCard wo={wo} />}
       <JobCostCard wo={wo} cost={cost} />
       <UpdatesTimeline workOrderId={wo.id} />
       <SubcontractedCard wo={wo} canAdd={canSubcontract} />
@@ -889,12 +893,20 @@ function PrintJobPapers({ wo, leadName }: { wo: WorkOrder & { code?: string | nu
     crew: (data?.people ?? []).filter(p => p.on_crew && !p.is_lead).map(p => p.name),
   })
   const go = (what: { card?: boolean; store?: boolean }) => { if (!printHtml(jobPrintHtml(job(), what))) toast('Allow pop-ups to print', 'error') }
+  // This week's attendance sheet for our staff on the crew, to sign as the PM (609).
+  const attendance = async () => {
+    try {
+      const ok = await printWoAttendance({ id: wo.id, code: wo.code ?? null, title: wo.title || wo.scope_of_work || '', project: wo.projects?.project_name ?? '', pm: null }, thisMonday())
+      if (!ok) toast('Allow pop-ups to print', 'error')
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
   const btn = 'inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300'
   return (
     <>
       <button onClick={() => go({ card: true, store: false })} className={btn} title="For the lead: the job, the crew, and a row for each day's progress"><Printer className="h-3.5 w-3.5" /> Job card</button>
       <button onClick={() => go({ card: false, store: true })} className={btn} title="For the store: materials and tools given out for this job, and items returned from projects"><Printer className="h-3.5 w-3.5" /> Store sheet</button>
       <button onClick={overtime} className={btn} title="The overtime form for this job: its code, project and crew filled in, to tick and sign"><Printer className="h-3.5 w-3.5" /> Overtime sheet</button>
+      {wo.work_type === 'site' && <button onClick={attendance} className={btn} title="This week's attendance sheet: our staff on the crew, morning and afternoon, to be signed by the PM"><Printer className="h-3.5 w-3.5" /> Attendance sheet</button>}
     </>
   )
 }
