@@ -302,6 +302,22 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
       return { ...f, vendor_id: vid }
     })
   }
+  // Which job it is for (610), optional. Opened from a job (?work_order=), it's chosen.
+  const [jobId, setJobId] = useState<string | null>(() =>
+    (record as (TransportationRequest & { work_order_id?: string | null }) | undefined)?.work_order_id ?? searchParams.get('work_order'))
+  const { data: projectJobs = [] } = useQuery({
+    queryKey: ['transport-form-project-jobs', form.project_id],
+    enabled: !!form.project_id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work')
+        .eq('project_id', form.project_id!).in('status', ['requested', 'in_progress']).order('created_at', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as { id: string; code: string | null; title: string | null; scope_of_work: string }[]
+    },
+  })
+  const jobOptions = useMemo(() => projectJobs.map(j => ({ id: j.id, label: `${j.code ? `${j.code} · ` : ''}${j.title || j.scope_of_work}` })), [projectJobs])
+  // A job on another project can't be kept when the project changes.
+  const jobOk = !jobId || !form.project_id || projectJobs.length === 0 || projectJobs.some(j => j.id === jobId)
   function setProject(pid: string | null) {
     setForm(f => {
       const place = pid ? projectPlace.get(pid) : undefined
@@ -381,7 +397,7 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
       setError('One of our vehicles is free that day — say why we hire (one tap)'); return
     }
     setError(''); setSaving(true)
-    const payload: Record<string, unknown> = { ...form, pickup_location_id: pickupId ?? null }
+    const payload: Record<string, unknown> = { ...form, pickup_location_id: pickupId ?? null, work_order_id: form.project_id && jobOk ? jobId : null }
     if (payload.transport_mode !== 'hired') Object.assign(payload, { round_trip: false, waiting_hours: null, waiting_amount: null, hire_reason: null })
     // Who asked: it's how people find their own requests, and what lets staff save one at all.
     if (!isEdit) payload.requested_by_id = user?.id ?? null
@@ -662,6 +678,11 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
         <Field label="Project">
           <SearchableSelect value={form.project_id ?? null} onChange={setProject} options={projectOptions} placeholder="Select project…" />
         </Field>
+        {form.project_id && (jobOptions.length > 0 || jobId) && (
+          <Field label="Job (optional)">
+            <SearchableSelect value={jobOk ? jobId : null} onChange={setJobId} options={jobOptions} placeholder="Which job is this trip for…" />
+          </Field>
+        )}
         {!selfHire && (
           <Field label={isMoneyJob ? 'Estimated Cost (ETB)' : 'Cost (ETB, if any)'}>
             <input type="number" step="0.01" className={inputCls} value={form.amount ?? ''} onChange={e => set('amount', e.target.value ? parseFloat(e.target.value) : null)} />
