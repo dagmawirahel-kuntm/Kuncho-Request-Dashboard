@@ -9,6 +9,8 @@ import { Pill, Panel } from '@/components/record/Record'
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import { FoldButton, FoldedColumn } from '@/components/shared/FoldedColumn'
+import { useFolded } from '@/lib/useFolded'
 import {
   PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, pieceLabel, piecesView, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
   type StageOrder, type WorkshopPackage, type WorkshopPiece,
@@ -38,6 +40,7 @@ export default function WorkshopPackagesPage() {
   const staffName = useMemo(() => new Map((staff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name])), [staff])
   const leadName = (sid: string | null) => (sid && staffName.get(sid)) || 'No lead'
   const [view, setView] = useState<View>('stage')
+  const { isFolded, toggle } = useFolded('work-plans-stages')
   const [starting, setStarting] = useState(false)
   const [projectId, setProjectId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -123,10 +126,10 @@ export default function WorkshopPackagesPage() {
       )}
 
       {isLoading ? <p className="text-sm text-slate-500">Loading…</p> : view === 'stage' ? (
-        <div className="flex flex-wrap items-start gap-2.5">
-          {columns.map(c => (
-            <section key={c.name} className="min-w-0 flex-[1_1_180px] space-y-2 rounded-xl bg-slate-100 p-2.5 dark:bg-slate-900/50">
-              <header className="flex items-center gap-2 px-1"><h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{c.name}</h2><span className="ml-auto rounded-full bg-white px-2 text-xs font-semibold text-slate-500 dark:bg-slate-800">{c.cards.length}</span></header>
+        <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-start">
+          {columns.map(c => isFolded(c.name) ? <FoldedColumn key={c.name} title={c.name} count={c.cards.length} onOpen={() => toggle(c.name)} /> : (
+            <section key={c.name} className="min-w-0 space-y-2 rounded-xl bg-slate-100 p-2.5 md:flex-[1_1_180px] dark:bg-slate-900/50">
+              <header className="flex items-center gap-2 px-1"><h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{c.name}</h2><span className="ml-auto rounded-full bg-white px-2 text-xs font-semibold text-slate-500 dark:bg-slate-800">{c.cards.length}</span><FoldButton title={c.name} onFold={() => toggle(c.name)} /></header>
               {c.cards.length === 0 && <p className="px-1 py-2 text-xs text-slate-500">Nothing here</p>}
               {c.cards.map(k => (
                 <Link key={k.key} to={k.href} className={`block space-y-1 rounded-lg border bg-white px-3 py-2.5 hover:shadow-sm dark:bg-slate-800 ${k.tone === 'red' ? 'border-red-300 dark:border-red-800' : 'border-transparent'}`}>

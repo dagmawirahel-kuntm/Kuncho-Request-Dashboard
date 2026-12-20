@@ -9,6 +9,8 @@ import { DAYS, prepareWeekPay, setAutoPrepare, usePayPipeline, usePayWeek, type 
 import { usePayableDrafts, usePayRequestList, type RequestRow } from '@/lib/labourPayRequests'
 import { PIPELINE_STAGES, daysSince } from '@/lib/labourDesk'
 import type { Unpaid } from '@/components/labour/ConfirmPay'
+import { FoldButton, FoldedColumn } from '@/components/shared/FoldedColumn'
+import { useFolded } from '@/lib/useFolded'
 
 const FINANCE = ['admin', 'executive', 'finance']
 const clock = (h: number) => `${h % 12 || 12}${h < 12 ? ' am' : ' pm'}`
@@ -58,6 +60,7 @@ export function PipelineBoard({ onConfirm }: { onConfirm: (id: string) => void }
   const { data: mine = [] } = usePayRequestList('mine')
   const { data: queue = [] } = usePayRequestList('finance', finance)
   const { data: drafts = [] } = usePayableDrafts()
+  const { isFolded, toggle } = useFolded('labour-pay-pipeline')
   const { data: unpaid = [] } = useQuery({
     queryKey: ['labour-unpaid'],
     queryFn: async () => {
@@ -93,7 +96,8 @@ export function PipelineBoard({ onConfirm }: { onConfirm: (id: string) => void }
       </p>
 
       <div>
-        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {/* Columns fold away to a strip; the open ones share the width. */}
+        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start xl:flex-nowrap">
           {COLS.map(c => {
             const rows = stages.filter(s => c.keys.includes(s.key))
             const items: ReactNode[] = []
@@ -106,12 +110,14 @@ export function PipelineBoard({ onConfirm }: { onConfirm: (id: string) => void }
                 meta={`${d.period_start && d.period_end ? `${dayLabel(d.period_start)} – ${dayLabel(d.period_end)} · ` : ''}${d.workers} worker${d.workers === 1 ? '' : 's'} · not in a request${d.held ? ' · held' : ''}`} />)
             items.push(...reqsIn(c.n).map(reqCard))
             const total = sum(rows)
+            if (isFolded(c.title)) return <FoldedColumn key={c.n} title={c.title} count={rows.length + items.length} sub={fmtMoney(total)} onOpen={() => toggle(c.title)} />
             return (
-              <section key={c.n} className="overflow-hidden rounded-2xl border bg-white dark:border-slate-700 dark:bg-slate-800">
+              <section key={c.n} className="min-w-0 overflow-hidden rounded-2xl border bg-white md:flex-[1_1_calc(50%-0.75rem)] xl:flex-1 dark:border-slate-700 dark:bg-slate-800">
                 <header className="border-b px-3.5 py-3 dark:border-slate-700">
                   <div className="flex items-center gap-2">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-brand-foreground">{c.n}</span>
                     <h2 className="flex-1 text-sm font-bold text-slate-800 dark:text-slate-100">{c.title}</h2>
+                    <FoldButton title={c.title} onFold={() => toggle(c.title)} />
                   </div>
                   <p className="mt-2 text-xl font-bold tabular-nums text-slate-800 dark:text-slate-100">{fmtMoney(total)}</p>
                   <p className="text-xs text-slate-500">{c.who}</p>
