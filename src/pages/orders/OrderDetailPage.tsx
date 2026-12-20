@@ -102,21 +102,6 @@ export default function OrderDetailPage() {
     enabled: !!id,
   })
 
-  // The jobs it is charged to: the request's, and each line's when split (611).
-  const jobIds = useMemo(() => [...new Set([
-    (order as (Order & { work_order_id?: string | null }) | undefined)?.work_order_id,
-    ...items.map(i => (i as { work_order_id?: string | null }).work_order_id),
-  ].filter((v): v is string => !!v))], [order, items])
-  const { data: jobs = [] } = useQuery({
-    queryKey: ['order-jobs', jobIds],
-    enabled: jobIds.length > 0,
-    queryFn: async () => {
-      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work').in('id', jobIds)
-      if (error) throw error
-      return (data ?? []) as { id: string; code: string | null; title: string | null; scope_of_work: string }[]
-    },
-  })
-  const jobById = useMemo(() => new Map(jobs.map(j => [j.id, j])), [jobs])
 
   if (isLoading) return (
     <div className="py-24 text-center text-sm text-slate-400">Loading request…</div>
@@ -145,6 +130,21 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
   const { data: projects = [] }     = useProjects()
   const { data: staff = [] }        = useStaff()
   const { data: userProfiles = [] } = useUserProfiles()
+  // The jobs it is charged to: the request's, and each line's when split (611).
+  const jobIds = useMemo(() => [...new Set([
+    (order as Order & { work_order_id?: string | null }).work_order_id,
+    ...items.map(i => (i as { work_order_id?: string | null }).work_order_id),
+  ].filter((v): v is string => !!v))], [order, items])
+  const { data: jobs = [] } = useQuery({
+    queryKey: ['order-jobs', jobIds],
+    enabled: jobIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work').in('id', jobIds)
+      if (error) throw error
+      return (data ?? []) as { id: string; code: string | null; title: string | null; scope_of_work: string }[]
+    },
+  })
+  const jobById = useMemo(() => new Map(jobs.map(j => [j.id, j])), [jobs])
   // The letterhead for the printed request.
   useCompanyProfile()
 
