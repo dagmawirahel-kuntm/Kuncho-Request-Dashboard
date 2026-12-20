@@ -130,10 +130,12 @@ export default function LabourPayRequestPage() {
   }
 
   async function cancel() {
-    if (!confirm(`Cancel ${req!.code}? Its pay sheets go back to “not requested yet”.`)) return
+    if (!confirm(`Cancel ${req!.code}? Its pay sheets go back to “not requested yet”: find the week under Pay by week to put it on a new request, or undo it to correct the days.`)) return
     const { error } = await supabase.rpc('cancel_labour_pay_request', { p_request: id })
     if (error) { toast(error.message, 'error'); return }
-    toast(`${req!.code} cancelled`, 'success'); refresh(); navigate('/labour/requests?view=mine')
+    toast(`${req!.code} cancelled — its week is under Pay by week, to send again or correct`, 'success'); refresh()
+    // To the week it was for, where it can be sent again or undone.
+    navigate((req as { week_of?: string | null }).week_of ? '/labour/pay#pay-by-week' : '/labour/requests?view=mine')
   }
 
   return (

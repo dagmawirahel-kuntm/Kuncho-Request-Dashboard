@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -84,11 +84,17 @@ export function WeekPay() {
     refresh()
   }
 
+  // Sent here after cancelling a request (#pay-by-week): show the weeks.
+  const loaded = !isLoading
+  useEffect(() => {
+    if (loaded && window.location.hash === '#pay-by-week') document.getElementById('pay-by-week')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [loaded])
+
   const byWeek = new Map<string, WeekRow[]>()
   for (const w of weeks) byWeek.set(w.week_of, [...(byWeek.get(w.week_of) ?? []), w])
 
   return (
-    <section className={card}>
+    <section id="pay-by-week" className={`${card} scroll-mt-4`}>
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100"><CalendarDays className="h-4 w-4 text-brand" /> Pay by week</h2>
@@ -108,10 +114,13 @@ export function WeekPay() {
                   const st = STAGE[w.stage]
                   const req = w.requests.find(r => r.status === 'draft' || r.status === 'returned') ?? w.requests[0]
                   const notLocked = w.days_open + w.days_review
-                  const canUndo = approver && w.requests.length > 0 && (w.stage === 'send' || w.stage === 'prepare')
+                  // Pay made but on no live request: its request was cancelled. It
+                  // can go on a new request, or be undone to correct the days.
+                  const orphan = w.stage === 'send' && !req
+                  const canUndo = approver && (w.stage === 'send' || (w.stage === 'prepare' && (w.requests.length > 0 || !!w.run_from)))
                   return (
-                    <li key={key(w)} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-                      <div className="min-w-0 flex-1">
+                    <li key={key(w)} id={`week-${w.project_id}-${w.week_of}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+                      <div className="min-w-0 flex-1 basis-full sm:basis-0">
                         <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                           {w.project_name} <span className="tabular-nums">· {fmtMoney(Number(w.amount))}</span>{w.pm_name && <span className="font-normal text-slate-500"> · {w.pm_name}</span>}
                         </p>
@@ -122,19 +131,20 @@ export function WeekPay() {
                           {w.stage === 'days' && <>{plural(notLocked, 'day')} not locked yet{w.days_review ? ` (${w.days_review} waiting for review)` : ''}</>}
                           {w.stage === 'prepare' && <>{fmtMoney(Number(w.to_prepare))} locked and not in a request yet</>}
                           {w.stage === 'send' && req && <>{req.code} — the PM attaches the signed attendance sheet and sends it</>}
+                          {orphan && <span className="text-amber-700 dark:text-amber-400">Its request was cancelled — put the pay on a new request{approver ? ', or undo it to correct the days' : ''}</span>}
                           {w.stage === 'finance' && <>{w.requests.map(r => r.code).join(', ')} with finance</>}
                           {w.stage === 'paid' && <>{w.requests.map(r => r.code).join(', ')} paid</>}
                         </p>
                       </div>
-                      <Pill tone={st.tone}>{st.label}</Pill>
+                      <Pill tone={orphan ? 'amber' : st.tone}>{orphan ? 'Request cancelled' : st.label}</Pill>
                       {w.stage === 'days' && (
                         <Link to={approver ? '/labour/days' : `/labour/week-sheet?week=${w.week_of}&project=${w.project_id}`} className="text-xs font-medium text-brand hover:underline">
                           {approver ? 'Review days' : 'Week sheet'}
                         </Link>
                       )}
-                      {w.stage === 'prepare' && canRun(w) && (
+                      {(w.stage === 'prepare' || orphan) && canRun(w) && (
                         <button onClick={() => prepare(w)} disabled={busy === key(w)} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
-                          {busy === key(w) ? 'Preparing…' : 'Prepare pay'}
+                          {busy === key(w) ? 'Preparing…' : orphan ? 'Make a new request' : 'Prepare pay'}
                         </button>
                       )}
                       {req && w.stage !== 'prepare' && w.stage !== 'days' && (
