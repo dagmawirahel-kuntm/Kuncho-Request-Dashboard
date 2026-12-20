@@ -102,6 +102,7 @@ export default function OrderDetailPage() {
     enabled: !!id,
   })
 
+
   if (isLoading) return (
     <div className="py-24 text-center text-sm text-slate-400">Loading request…</div>
   )
@@ -129,6 +130,21 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
   const { data: projects = [] }     = useProjects()
   const { data: staff = [] }        = useStaff()
   const { data: userProfiles = [] } = useUserProfiles()
+  // The jobs it is charged to: the request's, and each line's when split (611).
+  const jobIds = useMemo(() => [...new Set([
+    (order as Order & { work_order_id?: string | null }).work_order_id,
+    ...items.map(i => (i as { work_order_id?: string | null }).work_order_id),
+  ].filter((v): v is string => !!v))], [order, items])
+  const { data: jobs = [] } = useQuery({
+    queryKey: ['order-jobs', jobIds],
+    enabled: jobIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work').in('id', jobIds)
+      if (error) throw error
+      return (data ?? []) as { id: string; code: string | null; title: string | null; scope_of_work: string }[]
+    },
+  })
+  const jobById = useMemo(() => new Map(jobs.map(j => [j.id, j])), [jobs])
   // The letterhead for the printed request.
   useCompanyProfile()
 
@@ -373,7 +389,7 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
                       const st = ITEM_S[item.status] ?? ITEM_S.pending
                       const isExpanded = expanded.has(item.id)
                       const cancelled = item.status === 'cancelled'
-                      const ext = item as OrderItem & { requested_for_staff_id?: string | null; used_for?: string | null; used_for_project_id?: string | null }
+                      const ext = item as OrderItem & { requested_for_staff_id?: string | null; used_for?: string | null; used_for_project_id?: string | null; work_order_id?: string | null }
                       return (
                         <li key={item.id} className={`border-l-4 ${st.border}`}>
                           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_6rem_7rem_9rem] sm:items-center">
@@ -385,6 +401,9 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
                               <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
                                 {ext.requested_for_staff_id && (
                                   <span className="inline-flex items-center gap-0.5 text-slate-500"><UserRound className="h-3 w-3" />for {lookupName(staff, ext.requested_for_staff_id, 'employee_name')}</span>
+                                )}
+                                {ext.work_order_id && jobById.get(ext.work_order_id) && (
+                                  <Link to={`/work-orders/${ext.work_order_id}`} className="text-brand hover:underline">for {jobById.get(ext.work_order_id)!.code ?? 'its job'}</Link>
                                 )}
                                 {ext.used_for && (
                                   <span className="text-slate-500">Used for {USED_FOR_LABEL[ext.used_for] ?? ext.used_for}{ext.used_for_project_id ? `: ${lookupName(projects, ext.used_for_project_id, 'project_name')}` : ''}</span>
@@ -522,6 +541,14 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
             <Panel title="Details" icon={ClipboardList}>
               <FactList facts={[
                 { label: 'Project', value: order.project_id ? <Link to={`/projects/${order.project_id}`} className="text-brand hover:underline">{projectName}</Link> : '—' },
+                { label: 'Bought for', value: (() => {
+                  const o = order as Order & { for_stock?: boolean; work_order_id?: string | null }
+                  if (o.for_stock) return 'Stock for the store'
+                  const j = o.work_order_id ? jobById.get(o.work_order_id) : undefined
+                  if (j) return <Link to={`/work-orders/${j.id}`} className="text-brand hover:underline">{j.code ? `${j.code} · ` : ''}{j.title || j.scope_of_work}</Link>
+                  const n = new Set(items.map(i => (i as { work_order_id?: string | null }).work_order_id).filter(Boolean)).size
+                  return n ? `Split across ${n} job${n === 1 ? '' : 's'}` : 'No job'
+                })() },
                 { label: 'Needed by', value: order.required_by_date ? formatDate(order.required_by_date) : '—', hint: dueText ?? undefined, tone: dueTone },
                 { label: 'Priority', value: order.priority ? order.priority[0].toUpperCase() + order.priority.slice(1) : 'Normal', tone: order.priority === 'critical' ? 'red' : order.priority && order.priority !== 'normal' ? 'amber' : undefined },
                 { label: 'Requested by', value: requestedByName ?? '—' },
