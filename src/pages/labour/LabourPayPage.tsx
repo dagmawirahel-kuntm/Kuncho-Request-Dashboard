@@ -1,229 +1,152 @@
-import { useState } from 'react'
+import { useCallback, useEffect, type ElementType } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
-import { Pill } from '@/components/record/Record'
-import type { PayLine } from '@/lib/documents/labourPay'
-import { BASIS_LABEL, dayLabel, financeStatus, financeTone, fmtMoney, isoDay, useLabourSites, type PayBasis } from '@/lib/labour'
+import { useLabourSites } from '@/lib/labour'
+import { mondayOf, thisMonday, useAttention } from '@/lib/labourDesk'
 import { WeekPay } from '@/components/labour/WeekPay'
 import { PayWeekSettings } from '@/components/labour/LabourGives'
-import { PayPipeline, ReadyToSend } from '@/components/labour/PayPipeline'
-import { ArrowLeft, CheckCircle2, ChevronRight, Wallet } from 'lucide-react'
+import { ConfirmPay, type Unpaid } from '@/components/labour/ConfirmPay'
+import { PipelineBoard } from './pay/PipelineBoard'
+import { PayRequestsPanel } from './LabourPayRequestsPage'
+import { BoardTab } from './desk/BoardTab'
+import { WorkersTab } from './desk/WorkersTab'
+import { AttentionTab } from './desk/AttentionTab'
+import { JobsTab } from './desk/JobsTab'
+import { CashTab } from './desk/CashTab'
+import { AttendanceTab } from './desk/AttendanceTab'
+import { AlertTriangle, ArrowLeft, Banknote, CalendarDays, FileCheck2, Hammer, LayoutGrid, RefreshCw, Users, Wallet, Workflow } from 'lucide-react'
 
-type Unpaid = {
-  labor_requisition_id: string; project_id: string; project_name: string | null; role_needed: string
-  payment_basis: PayBasis; payment_model: string; pay_cycle: string; end_date: string | null
-  first_day: string; last_day: string; days_recorded: number; workers: number; ready: boolean; suggested_to: string
-}
-type Sheet = {
-  id: string; code: string; labor_requisition_id: string | null; day_pay_run_id: string | null; period_start: string; period_end: string; total: number; confirmed_at: string
-  labor_requisitions: { role_needed: string; projects: { project_name: string } | null } | null
-  projects: { project_name: string } | null
-  expenses: { approval_status: string; payment_state: string } | null
-}
+// Tab ids keep the labour pay desk's (552), so its old links open the same view.
+type TabId = 'pipeline' | 'attention' | 'requests' | 'board' | 'workers' | 'cash' | 'jobs' | 'attendance'
+const TABS: { id: TabId; label: string; icon: ElementType; hint: string; desk?: boolean }[] = [
+  { id: 'pipeline', label: 'Pipeline', icon: Workflow, hint: 'Where each week’s pay is: to confirm, to request, with finance, sent for payment' },
+  { id: 'attention', label: 'Needs attention', icon: AlertTriangle, hint: 'What is wrong or stuck: pay that could go out twice or wrong first', desk: true },
+  { id: 'requests', label: 'Requests', icon: FileCheck2, hint: 'Make and send payment requests; finance approves them here' },
+  { id: 'board', label: 'By site', icon: LayoutGrid, hint: 'Each site’s week and where its pay is', desk: true },
+  { id: 'workers', label: 'By person', icon: Users, hint: 'Each person’s pay', desk: true },
+  { id: 'cash', label: 'Cashier', icon: Banknote, hint: 'Batches with the cashier, and the sheet to pay from', desk: true },
+  { id: 'jobs', label: 'Piece work', icon: Hammer, hint: 'Jobs, estimates and crews', desk: true },
+  { id: 'attendance', label: 'Day by day', icon: CalendarDays, hint: 'A site’s week, worker by day', desk: true },
+]
 
-const input = 'w-full rounded-lg border px-3 py-2.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
-const card = 'rounded-2xl border bg-white dark:border-slate-700 dark:bg-slate-800'
-
-// Where the pay is, and what is waiting for a signature. Confirming is no
-// longer a step: locked days become one pay request per site manager at the
-// weekly cut-off (516). The by-hand steps stay, folded away.
+/**
+ * Labour pay in one place: the Pay page, the payment requests and the labour
+ * pay desk together. The Pipeline and Requests tabs are ordinary pages; the
+ * desk's views keep their fixed desk screen from a tablet up, with panes that
+ * scroll on their own. Keys 1–8 switch tabs.
+ */
 export default function LabourPayPage() {
   const qc = useQueryClient()
   const { toast } = useToast()
   const { hasRole } = useAuth()
   const { managedIds } = useLabourSites()
   const [params, setParams] = useSearchParams()
+  const tab = (TABS.some(t => t.id === params.get('tab')) ? params.get('tab') : 'pipeline') as TabId
+  const desk = TABS.find(t => t.id === tab)?.desk ?? false
+  const week = mondayOf(params.get('week') ?? thisMonday())
+  const project = params.get('project')
   const selected = params.get('req')
-  const select = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('req', id); else n.delete('req'); return n }, { replace: true })
+  const { data: attention = [] } = useAttention()
+  const high = attention.filter(a => a.severity === 'high').length
 
-  const { data: unpaid = [], isLoading } = useQuery({
+  const set = useCallback((patch: Record<string, string | null>) => setParams(p => {
+    const n = new URLSearchParams(p)
+    for (const [k, v] of Object.entries(patch)) { if (v == null) n.delete(k); else n.set(k, v) }
+    return n
+  }, { replace: true }), [setParams])
+  const goTo = useCallback((t: string, extra: Record<string, string> = {}) => set({ tab: t, req: null, ...extra }), [set])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (e.metaKey || e.ctrlKey || e.altKey || (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))) return
+      const i = Number(e.key) - 1
+      if (i >= 0 && i < TABS.length) set({ tab: TABS[i].id, req: null })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [set])
+
+  // Crew-leader work to confirm, opened from a Pipeline card or a request's "Confirm" link.
+  const { data: unpaid = [] } = useQuery({
     queryKey: ['labour-unpaid'],
+    enabled: !!selected,
     queryFn: async () => {
       const { data, error } = await supabase.from('v_labour_unpaid').select('*').order('first_day')
       if (error) throw error
       return (data ?? []) as Unpaid[]
     },
   })
-  const { data: sheets = [] } = useQuery({
-    queryKey: ['labour-pay-sheets-recent'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('labour_pay_sheets')
-        .select('id, code, labor_requisition_id, day_pay_run_id, period_start, period_end, total, confirmed_at, labor_requisitions(role_needed, projects(project_name)), projects(project_name), expenses(approval_status, payment_state)')
-        .order('confirmed_at', { ascending: false }).limit(20)
-      if (error) throw error
-      return (data ?? []) as unknown as Sheet[]
-    },
-  })
+  const current = selected ? unpaid.find(u => u.labor_requisition_id === selected) ?? null : null
 
-  const current = unpaid.find(u => u.labor_requisition_id === selected) ?? null
-  const canConfirm = (u: Unpaid) => hasRole('admin', 'operations_manager') || managedIds.has(u.project_id)
+  const refresh = () => ['labour-pay-weeks', 'labour-pay-pipeline', 'labour-desk-workers', 'labour-desk-attention', 'labour-desk-jobs', 'labour-desk-cash', 'labour-desk-attendance', 'labour-pay-requests', 'labour-payable-drafts', 'labour-unpaid']
+    .forEach(k => qc.invalidateQueries({ queryKey: [k] }))
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 pb-10">
-      <Link to="/labour" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand"><ArrowLeft className="h-4 w-4" /> Labour</Link>
-      <div>
-        <h1 className="flex items-center gap-2 text-lg font-bold text-slate-800 dark:text-slate-100"><Wallet className="h-5 w-5 text-brand" /> Pay</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Each PM's week (Monday to Sunday) becomes its own pay request once its days are locked. The PM attaches the signed attendance sheet and sends it; finance pays.</p>
-      </div>
-      <PayWeekSettings canEdit={hasRole('admin', 'operations_manager')} />
+    <div className={desk ? 'flex flex-col gap-3 pb-6 md:absolute md:inset-0 md:overflow-hidden md:p-5 md:pb-5 lg:p-6' : 'mx-auto max-w-6xl space-y-4 pb-10'}>
+      <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="mr-auto min-w-0">
+          <Link to="/labour" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-brand"><ArrowLeft className="h-3.5 w-3.5" /> Labour</Link>
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><Wallet className="h-5 w-5 text-brand" /> Pay</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{TABS.find(t => t.id === tab)?.hint}</p>
+        </div>
+        <button onClick={refresh} className="btn btn-ghost btn-sm" title="Reload everything"><RefreshCw className="h-4 w-4" /> Refresh</button>
+      </header>
 
-      {current ? (
-        <Confirm key={current.labor_requisition_id} u={current} allowed={canConfirm(current)} onBack={() => select(null)}
-          onDone={() => { select(null); qc.invalidateQueries({ queryKey: ['labour-unpaid'] }); qc.invalidateQueries({ queryKey: ['labour-pay-sheets-recent'] }); qc.invalidateQueries({ queryKey: ['labour-request-sheets', current.labor_requisition_id] }); qc.invalidateQueries({ queryKey: ['labour-request-events', current.labor_requisition_id] }) }}
-          toast={toast} />
-      ) : (
-        <>
-        <ReadyToSend />
-        <WeekPay />
-        <PayPipeline canPrepare={hasRole('admin', 'operations_manager')} />
-        {/* Day work recorded on a request (crew-leader jobs, and work from before day sheets). */}
-        <details className="group">
-          <summary className="cursor-pointer list-none text-center text-xs font-medium text-slate-500 hover:text-brand">
-            <span className="group-open:hidden">Older pay recorded on a request</span><span className="hidden group-open:inline">Hide</span>
-          </summary>
-          <div className="mt-4 space-y-4">
-        <section className={card}>
-          <h2 className="border-b px-4 py-3 font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-100">One request at a time<span className="block text-xs font-normal text-slate-500">To check or change the lines before confirming.</span></h2>
-          {isLoading ? <p className="p-6 text-center text-sm text-slate-400">Loading…</p> : unpaid.length === 0 ? (
-            <p className="flex items-center justify-center gap-2 p-6 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing waiting — all recorded work is confirmed.</p>
-          ) : (
-            <ul className="divide-y dark:divide-slate-700">
-              {unpaid.map(u => (
-                <li key={u.labor_requisition_id}>
-                  <button onClick={() => select(u.labor_requisition_id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{u.role_needed} <span className="font-normal text-slate-500">· {u.project_name}</span></p>
-                      <p className="text-xs text-slate-500">{u.days_recorded} day{u.days_recorded === 1 ? '' : 's'} · {dayLabel(u.first_day)} – {dayLabel(u.last_day)} · {BASIS_LABEL[u.payment_basis]}</p>
-                    </div>
-                    {u.ready ? <Pill tone="amber">Due</Pill> : <Pill>This week</Pill>}
-                    <ChevronRight className="h-4 w-4 text-slate-300" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      <nav role="tablist" aria-label="Labour pay"
+        className="-mx-4 flex shrink-0 gap-1 overflow-x-auto border-b px-4 pb-px md:mx-0 md:px-0 dark:border-slate-700">
+        {TABS.map((t, i) => {
+          const on = t.id === tab
+          return (
+            <button key={t.id} role="tab" aria-selected={on} onClick={() => set({ tab: t.id, req: null })} title={`${t.hint} (${i + 1})`}
+              // The app's base stylesheet colours every border, so the idle underline is cleared here.
+              style={{ borderBottomColor: on ? 'var(--color-brand)' : 'transparent' }}
+              className={`relative -mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition ${on
+                ? 'text-brand' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}>
+              <t.icon className="h-4 w-4" />{t.label}
+              {t.id === 'attention' && attention.length > 0 && (
+                <span className={`rounded-full px-1.5 text-[10px] font-bold leading-4 text-white ${high > 0 ? 'bg-red-500' : 'bg-amber-500'}`}>{attention.length}</span>
+              )}
+              <kbd className="ml-1 hidden rounded border px-1 text-[10px] font-normal text-slate-400 xl:inline dark:border-slate-600">{i + 1}</kbd>
+            </button>
+          )
+        })}
+      </nav>
+
+      <div className={desk ? 'flex flex-col md:min-h-0 md:flex-1' : ''}>
+        {tab === 'pipeline' && (current ? (
+          <div className="mx-auto max-w-2xl">
+            <ConfirmPay key={current.labor_requisition_id} u={current} allowed={hasRole('admin', 'operations_manager') || managedIds.has(current.project_id)}
+              onBack={() => set({ req: null })} toast={toast}
+              onDone={() => {
+                set({ req: null })
+                for (const k of ['labour-unpaid', 'labour-pay-sheets-recent', 'labour-payable-drafts', 'labour-pay-pipeline']) qc.invalidateQueries({ queryKey: [k] })
+                qc.invalidateQueries({ queryKey: ['labour-request-sheets', current.labor_requisition_id] })
+                qc.invalidateQueries({ queryKey: ['labour-request-events', current.labor_requisition_id] })
+              }} />
           </div>
-        </details>
-        </>
-      )}
-
-      <section className={card}>
-        <h2 className="border-b px-4 py-3 font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-100">Recently confirmed</h2>
-        {sheets.length === 0 ? <p className="p-6 text-center text-sm text-slate-400">None yet.</p> : (
-          <ul className="divide-y dark:divide-slate-700">
-            {sheets.map(s => {
-              const fs = financeStatus(s.expenses)
-              return (
-                <li key={s.id}>
-                  {/* Day-sheet pay sheets belong to a pay run, not a request. */}
-                  <Link to={s.labor_requisition_id ? `/labour/${s.labor_requisition_id}` : '/labour/requests?view=mine'} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{s.code} · {s.labor_requisitions?.role_needed ?? 'Day sheets'}</p>
-                      <p className="truncate text-xs text-slate-500">{s.labor_requisitions?.projects?.project_name ?? s.projects?.project_name} · {dayLabel(s.period_start)} – {dayLabel(s.period_end)}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-semibold">{fmtMoney(s.total)}</p>
-                      <Pill tone={financeTone(fs)}>{fs}</Pill>
-                    </div>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
+        ) : selected && unpaid.length > 0 ? (
+          <p className="rounded-xl border bg-white p-5 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800">
+            Nothing is waiting to be confirmed on that request. <button onClick={() => set({ req: null })} className="font-medium text-brand">Back to the pipeline</button>
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <PipelineBoard onConfirm={id => set({ req: id })} />
+            <WeekPay />
+            <PayWeekSettings canEdit={hasRole('admin', 'operations_manager')} />
+          </div>
+        ))}
+        {tab === 'requests' && <PayRequestsPanel />}
+        {tab === 'board' && <BoardTab goTo={goTo} />}
+        {tab === 'attention' && <AttentionTab />}
+        {tab === 'workers' && <WorkersTab week={week} setWeek={w => set({ week: w })} />}
+        {tab === 'jobs' && <JobsTab />}
+        {tab === 'cash' && <CashTab />}
+        {tab === 'attendance' && <AttendanceTab week={week} setWeek={w => set({ week: w })} project={project} setProject={p => set({ project: p })} />}
+      </div>
     </div>
-  )
-}
-
-function Confirm({ u, allowed, onBack, onDone, toast }: {
-  u: Unpaid; allowed: boolean; onBack: () => void; onDone: () => void; toast: ReturnType<typeof useToast>['toast']
-}) {
-  const today = isoDay(new Date())
-  const [to, setTo] = useState(u.ready ? u.suggested_to : u.last_day)
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const { data: lines = [], isLoading } = useQuery({
-    queryKey: ['labour-pay-lines', u.labor_requisition_id, to],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('labour_pay_lines', { p_req: u.labor_requisition_id, p_to: to })
-      if (error) throw error
-      return (data ?? []) as PayLine[]
-    },
-  })
-  const total = lines.reduce((s, l) => s + Number(l.amount || 0), 0)
-  // How each worker's overtime was priced, day by day (migration 458).
-  const { data: otByStaff = {} } = useQuery({
-    queryKey: ['labour-pay-lines', u.labor_requisition_id, to, 'overtime'],
-    enabled: u.payment_basis === 'per_day',
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('labour_overtime_lines', { p_req: u.labor_requisition_id, p_to: to })
-      if (error) throw error
-      const m: Record<string, { work_date: string; basis: string; amount: number }[]> = {}
-      for (const o of (data ?? []) as { staff_id: string; work_date: string; basis: string; amount: number }[]) (m[o.staff_id] ??= []).push(o)
-      return m
-    },
-  })
-
-  async function confirm() {
-    setBusy(true)
-    const { error } = await supabase.rpc('confirm_labour_pay', { p_req: u.labor_requisition_id, p_to: to, p_note: note.trim() || null })
-    setBusy(false)
-    if (error) { toast(error.message, 'error'); return }
-    toast(`${fmtMoney(total)} confirmed — put it in a payment request for finance`, 'success')
-    onDone()
-  }
-
-  return (
-    <section className={card}>
-      <div className="border-b px-4 py-3 dark:border-slate-700">
-        <button onClick={onBack} className="mb-1 text-xs text-slate-500 hover:text-brand">← All waiting</button>
-        <p className="font-semibold text-slate-800 dark:text-slate-100">{u.role_needed} · {u.project_name}</p>
-        <Link to={`/labour/${u.labor_requisition_id}`} className="text-xs text-brand">Open the request</Link>
-      </div>
-      <div className="flex items-center gap-2 px-4 py-3 text-sm">
-        <span className="text-slate-500">Pay work up to</span>
-        <input type="date" className={`${input} w-auto`} value={to} min={u.first_day} max={today} onChange={e => setTo(e.target.value || u.last_day)} />
-      </div>
-      {isLoading ? <p className="p-6 text-center text-sm text-slate-400">Working it out…</p> : lines.length === 0 ? (
-        <p className="p-6 text-center text-sm text-slate-500">Nothing recorded up to {dayLabel(to)}.</p>
-      ) : (
-        <ul className="divide-y border-y dark:divide-slate-700 dark:border-slate-700">
-          {lines.map((l, i) => (
-            <li key={l.staff_id ?? `crew-${i}`} className="flex items-center gap-3 px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{l.worker_name}</p>
-                <p className="text-xs text-slate-500">
-                  {u.payment_basis === 'per_day' ? `${Number(l.days ?? 0).toLocaleString()} day${Number(l.days) === 1 ? '' : 's'} (${Number(l.hours ?? 0)} h)${l.overtime_hours ? ` + ${Number(l.overtime_hours)} h overtime` : ''} × ${fmtMoney(l.rate)}`
-                    : u.payment_basis === 'per_volume' ? `${Number(l.quantity ?? 0).toLocaleString()} × ${fmtMoney(l.rate)}`
-                    : `${Number(l.percent_done ?? 0)}% of ${fmtMoney(l.rate)}`}
-                </p>
-                {(otByStaff[l.staff_id ?? ''] ?? []).map(o => (
-                  <p key={o.work_date} className="text-[11px] text-slate-400">Overtime {dayLabel(o.work_date)} · {o.basis} · {fmtMoney(o.amount)}</p>
-                ))}
-              </div>
-              <p className="text-sm font-semibold">{fmtMoney(l.amount)}</p>
-            </li>
-          ))}
-          <li className="flex items-center justify-between px-4 py-3 font-bold"><span>Total</span><span>{fmtMoney(total)}</span></li>
-        </ul>
-      )}
-      <div className="space-y-3 p-4">
-        {!allowed ? (
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">The project manager of {u.project_name} confirms this.</p>
-        ) : lines.length > 0 && <>
-          <textarea className={input} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="Note for finance (optional)" />
-          <button onClick={confirm} disabled={busy || total <= 0} className="w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white disabled:opacity-40">
-            {busy ? 'Confirming…' : `Confirm ${fmtMoney(total)}`}
-          </button>
-          <p className="text-center text-xs text-slate-400">You can take it back until finance acts on it.</p>
-        </>}
-      </div>
-    </section>
   )
 }

@@ -258,11 +258,11 @@ export function useAttendance(project: string | null, week: string) {
 export const PIPELINE_STAGES: { key: string; label: string; hint: string; tone: Tone; to: string }[] = [
   { key: 'open', label: 'Recorded', hint: 'Day sheets still open', tone: 'amber', to: '/labour/days' },
   { key: 'review', label: 'With the PM', hint: 'Sent for approval', tone: 'amber', to: '/labour/days' },
-  { key: 'locked', label: 'Locked', hint: 'Not on a pay sheet yet', tone: 'blue', to: '/labour/pay' },
-  { key: 'to_send', label: 'To send', hint: 'Confirmed, not sent to finance', tone: 'violet', to: '/labour/requests?view=mine' },
-  { key: 'with_finance', label: 'With finance', hint: 'Waiting for approval', tone: 'violet', to: '/labour/requests' },
+  { key: 'locked', label: 'Locked', hint: 'Not on a pay sheet yet', tone: 'blue', to: '/labour/pay?tab=pipeline' },
+  { key: 'to_send', label: 'To send', hint: 'Confirmed, not sent to finance', tone: 'violet', to: '/labour/pay?tab=requests&view=mine' },
+  { key: 'with_finance', label: 'With finance', hint: 'Waiting for approval', tone: 'violet', to: '/labour/pay?tab=requests' },
   { key: 'approved', label: 'Approved', hint: 'Not with the cashier yet', tone: 'brand', to: '/finance/labor-expense-drafts' },
-  { key: 'sent', label: 'With the cashier', hint: 'Sent, not marked paid', tone: 'blue', to: '/labour/pay-desk?tab=cash' },
-  { key: 'held', label: 'Held', hint: 'Waiting for HR to verify', tone: 'red', to: '/labour/pay-desk?tab=attention' },
+  { key: 'sent', label: 'With the cashier', hint: 'Sent, not marked paid', tone: 'blue', to: '/labour/pay?tab=cash' },
+  { key: 'held', label: 'Held', hint: 'Waiting for HR to verify', tone: 'red', to: '/labour/pay?tab=attention' },
   { key: 'paid', label: 'Paid', hint: 'Done', tone: 'green', to: '/finance/labor-expense-drafts' },
 ]

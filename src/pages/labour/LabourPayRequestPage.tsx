@@ -135,12 +135,12 @@ export default function LabourPayRequestPage() {
     if (error) { toast(error.message, 'error'); return }
     toast(`${req!.code} cancelled — its week is under Pay by week, to send again or correct`, 'success'); refresh()
     // To the week it was for, where it can be sent again or undone.
-    navigate((req as { week_of?: string | null }).week_of ? '/labour/pay#pay-by-week' : '/labour/requests?view=mine')
+    navigate((req as { week_of?: string | null }).week_of ? '/labour/pay#pay-by-week' : '/labour/pay?tab=requests&view=mine')
   }
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 pb-10">
-      <Link to="/labour/requests" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand"><ArrowLeft className="h-4 w-4" /> Payment requests</Link>
+      <Link to="/labour/pay?tab=requests" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand"><ArrowLeft className="h-4 w-4" /> Payment requests</Link>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="flex items-center gap-2 text-lg font-bold text-slate-800 dark:text-slate-100"><FileCheck2 className="h-5 w-5 text-brand" /> {req.code}</h1>

@@ -318,12 +318,12 @@ export default function LaborExpenseDraftsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100">
-          <HardHat className="h-5 w-5 text-amber-500" /> Labour pay
+          <HardHat className="h-5 w-5 text-amber-500" /> Labour pay approvals
         </h1>
         <p className="max-w-3xl text-sm text-slate-500 dark:text-slate-400">
           Work recorded on site becomes a draft to approve and pay. Draft what is owed, approve it, then pay it on its own or in a batch.
         </p>
-        <Link to="/labour/requests" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand/10 px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand/15">
+        <Link to="/labour/pay?tab=requests" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand/10 px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand/15">
           Payment requests from project managers →
         </Link>
       </div>

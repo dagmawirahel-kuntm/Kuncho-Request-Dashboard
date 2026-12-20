@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -7,7 +7,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { Pill } from '@/components/record/Record'
 import { dayLabel, fmtMoney } from '@/lib/labour'
 import { REQUEST_STATUS, usePayableDrafts, usePayRequestList, type PayableDraft, type RequestRow } from '@/lib/labourPayRequests'
-import { ArrowLeft, CheckCircle2, ChevronRight, FileCheck2, ShieldAlert } from 'lucide-react'
+import { CheckCircle2, ChevronRight, ShieldAlert } from 'lucide-react'
 
 const card = 'rounded-2xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 const FINANCE = ['admin', 'executive', 'finance']
@@ -15,7 +15,15 @@ const FINANCE = ['admin', 'executive', 'finance']
 // The PM's payment requests (479): confirmed pay sheets go to finance
 // together, with each worker's bank account, advances deducted, the signed
 // attendance sheet and the PM's sign-off. Finance works its queue here too.
+// It lives on the Pay page now, as its Requests tab.
 export default function LabourPayRequestsPage() {
+  const [params] = useSearchParams()
+  const view = params.get('view')
+  return <Navigate to={`/labour/pay?tab=requests${view ? `&view=${view}` : ''}`} replace />
+}
+
+/** The Requests tab of the Pay page: finance's queue, or making and sending one's own requests. */
+export function PayRequestsPanel() {
   const { hasRole } = useAuth()
   const finance = hasRole(...FINANCE)
   const [params, setParams] = useSearchParams()
@@ -23,15 +31,11 @@ export default function LabourPayRequestsPage() {
   const setView = (v: 'mine' | 'finance') => setParams(p => { const n = new URLSearchParams(p); n.set('view', v); return n }, { replace: true })
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 pb-10">
-      <Link to="/labour" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand"><ArrowLeft className="h-4 w-4" /> Labour</Link>
-      <div>
-        <h1 className="flex items-center gap-2 text-lg font-bold text-slate-800 dark:text-slate-100"><FileCheck2 className="h-5 w-5 text-brand" /> Payment requests</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          {view === 'finance' ? 'Requests from project managers: check, approve or send back, then pay as one batch.'
-            : 'Put confirmed pay sheets into one request for finance — with bank accounts, advances, the signed attendance sheet and your sign-off.'}
-        </p>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-4">
+      <p className="text-sm text-slate-500 dark:text-slate-400">
+        {view === 'finance' ? 'Requests from project managers: check, approve or send back, then pay as one batch.'
+          : 'Put confirmed pay sheets into one request for finance, with bank accounts, advances, the signed attendance sheet and your sign-off.'}
+      </p>
       {finance && (
         <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm dark:bg-slate-900/40">
           {(['finance', 'mine'] as const).map(v => (
@@ -97,7 +101,7 @@ function Mine() {
     <section className={card}>
       <h2 className="border-b px-4 py-3 font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-100">Confirmed pay, not requested yet</h2>
       {isLoading ? <p className="p-6 text-center text-sm text-slate-400">Loading…</p> : drafts.length === 0 ? (
-        <p className="flex items-center justify-center gap-2 p-6 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing waiting. Confirm pay first on <Link to="/labour/pay" className="text-brand">Confirm pay</Link>.</p>
+        <p className="flex items-center justify-center gap-2 p-6 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing waiting. Confirm pay first, on the <Link to="/labour/pay" className="text-brand">Pipeline</Link>.</p>
       ) : byProject.map(([pid, g]) => (
         <div key={pid} className="border-b last:border-b-0 dark:border-slate-700">
           <button onClick={() => toggleAll(g.rows)} className="flex w-full items-center justify-between bg-slate-50 px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900/30">

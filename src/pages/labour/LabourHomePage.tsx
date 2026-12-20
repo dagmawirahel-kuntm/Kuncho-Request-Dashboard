@@ -184,10 +184,10 @@ export default function LabourHomePage() {
     ...(dayTodo?.days ? [{ key: 'lock', n: dayTodo.days, tone: 'bg-blue-600', label: `${dayTodo.days === 1 ? 'Day sheet' : 'Day sheets'} to review and lock`, why: 'Locked days go to pay', act: 'Open', to: '/labour/days' }] : []),
     ...(dayTodo?.pay ? [{ key: 'daypay', n: dayTodo.pay, tone: 'bg-blue-600', label: 'Locked day sheets to confirm for pay', act: 'Confirm', to: '/labour/pay' }] : []),
     ...(toConfirm.length ? [{ key: 'weeks', n: toConfirm.length, tone: 'bg-blue-600', label: `${toConfirm.length === 1 ? 'Week' : 'Weeks'} to confirm for pay`, why: 'Crew-leader work recorded and ready', act: 'Confirm', to: '/labour/pay' }] : []),
-    ...(toRequest.length ? [{ key: 'request', n: toRequest.length, tone: 'bg-blue-600', act: 'Request', to: '/labour/requests?view=mine',
+    ...(toRequest.length ? [{ key: 'request', n: toRequest.length, tone: 'bg-blue-600', act: 'Request', to: '/labour/pay?tab=requests&view=mine',
       label: `${plural(waitingWorkers, 'worker is', 'workers are')} waiting for ${fmtMoney(waitingPay)}`, why: 'Confirmed pay to send in a payment request' }] : []),
-    ...(payReqs?.drafts && !finance ? [{ key: 'drafts', n: payReqs.drafts, tone: 'bg-blue-600', label: 'Payment requests still in draft', why: "Confirmed pay that hasn't gone to finance yet", act: 'Send', to: '/labour/requests?view=mine' }] : []),
-    ...((finance || role === 'admin') && payReqs?.withFinance ? [{ key: 'finance', n: payReqs.withFinance, tone: 'bg-emerald-600', label: 'Payment requests to approve or pay', act: 'Open', to: '/labour/requests' }] : []),
+    ...(payReqs?.drafts && !finance ? [{ key: 'drafts', n: payReqs.drafts, tone: 'bg-blue-600', label: 'Payment requests still in draft', why: "Confirmed pay that hasn't gone to finance yet", act: 'Send', to: '/labour/pay?tab=requests&view=mine' }] : []),
+    ...((finance || role === 'admin') && payReqs?.withFinance ? [{ key: 'finance', n: payReqs.withFinance, tone: 'bg-emerald-600', label: 'Payment requests to approve or pay', act: 'Open', to: '/labour/pay?tab=requests' }] : []),
     ...(detailsMissing ? [{ key: 'missing', n: detailsMissing, tone: 'bg-amber-500', label: 'Workers with details missing', why: 'Their pay waits until the details are in', act: 'Fill in', to: '/labour/workers' }] : []),
     ...(noWorkers.length ? [{ key: 'noworkers', n: noWorkers.length, tone: 'bg-slate-500', label: 'Approved, no workers added yet', act: 'Show', onClick: showTab('active') }] : []),
     ...(canBulkClose && onFinished > 0 ? [{ key: 'finished', n: onFinished, tone: 'bg-amber-500', label: 'Labour still open on finished work orders', why: 'Workers are released; days already recorded can still be paid', act: closing ? 'Ending…' : 'End them', onClick: closeFinished, busy: closing }] : []),
@@ -242,7 +242,7 @@ export default function LabourHomePage() {
       : { n: 2, word: 'Days', does: 'What they worked', main: { to: '/labour/record', label: 'Record today' },
           links: [{ to: '/labour/record/week', label: 'Record a week' }, { to: '/labour/site-sheets', label: 'Site week sheets' }, { to: '/labour/site-staff', label: 'Our staff on site' }, { to: '/labour/overtime', label: 'Overtime' }] },
     { n: 3, word: 'Pay', does: 'What they are owed', main: { to: '/labour/pay', label: 'Send the pay' },
-      links: [{ to: '/labour/requests', label: 'Payment requests', n: (payReqs?.drafts ?? 0) + (payReqs?.withFinance ?? 0) }, ...(hasRole('admin', 'finance', 'operations_manager') ? [{ to: '/labour/pay-desk', label: 'Pay desk' }] : [])] },
+      links: [{ to: '/labour/pay?tab=requests', label: 'Payment requests', n: (payReqs?.drafts ?? 0) + (payReqs?.withFinance ?? 0) }, ...(hasRole('admin', 'finance', 'operations_manager') ? [{ to: '/labour/pay?tab=attention', label: 'Needs attention' }, { to: '/labour/pay?tab=cash', label: 'Cashier' }] : [])] },
   ]
   const recordTo = dayStarted ? '/labour/day' : '/labour/record'
   const monday = addDays(today, -((new Date(`${today}T00:00:00`).getDay() + 6) % 7))
@@ -253,7 +253,7 @@ export default function LabourHomePage() {
     dayStarted
       ? { label: 'Day sheets, last 7 days', n: recentDays, sub: dayTodo?.days ? `${dayTodo.days} to review and lock` : 'none waiting to lock', to: dayApprover ? '/labour/days' : '/labour/day' }
       : { label: 'Weeks to confirm', n: toConfirm.length, sub: 'crew-leader work ready for pay', to: '/labour/pay' },
-    { label: 'Pay', n: payReqs?.withFinance ?? 0, sub: `${payReqs?.withFinance === 1 ? 'request' : 'requests'} with finance${payReqs?.drafts ? ` · ${payReqs.drafts} draft${payReqs.drafts === 1 ? '' : 's'}` : ''}`, to: '/labour/requests' },
+    { label: 'Pay', n: payReqs?.withFinance ?? 0, sub: `${payReqs?.withFinance === 1 ? 'request' : 'requests'} with finance${payReqs?.drafts ? ` · ${payReqs.drafts} draft${payReqs.drafts === 1 ? '' : 's'}` : ''}`, to: '/labour/pay?tab=requests' },
   ]
 
   return (
