@@ -18,9 +18,11 @@ import type { SourcingBundleStatus, TransportJobStatus, VehicleCapacityClass, Su
 import { SDN_STATUS } from '@/lib/siteDeliveries'
 import { useVariantsForItems } from '@/hooks/useItemVariants'
 import { useCategories, useStaff } from '@/hooks/useLookups'
-import { FactList, Panel, Pill, RecordHeader, RecordLayout, StatusSteps, type Tone } from '@/components/record/Record'
+import { ActionButton, FactList, Panel, Pill, RecordHeader, type RecordAction, type Tone } from '@/components/record/Record'
+import { PoTimeline, type TimelineStep } from '@/components/purchasing/PoTimeline'
+import { priceVerdict, usePriceCompare, type PriceVerdict } from '@/lib/poPriceCheck'
 import {
-  Pencil, FileText, Clock, CheckCircle2, Building2, Trash2, ArrowRightCircle,
+  Pencil, FileText, Clock, CheckCircle2, Building2, Trash2,
   Package, TruckIcon, XCircle, Send, Check, AlertCircle, Printer, Receipt, Link2Off, Plus, ClipboardCheck, Undo2, HardHat, Scissors, TrendingUp, PackageCheck
 } from 'lucide-react'
 import { DELIVERY_MODES, deliveryWords, setPoDelivery, type DeliveryMode } from '@/lib/receiving'
@@ -241,6 +243,17 @@ ${renderFooter(bundle.bundle_code, DOCUMENT_GRADIENTS.purchaseOrder.from, bundle
 </html>`
 }
 
+/** A line's price against the best paid lately for the same item (lib/poPriceCheck). */
+function PriceTag({ v, align = 'left' }: { v: PriceVerdict | null; align?: 'left' | 'right' }) {
+  if (!v || v.kind === 'near') return null
+  const cls = `mt-0.5 text-[11px] font-medium ${align === 'right' ? 'text-right' : ''}`
+  return v.kind === 'best'
+    ? <p className={`${cls} text-emerald-600 dark:text-emerald-400`} title={`The lowest of ${v.buys} buys in the last 180 days`}>Best price</p>
+    : <p className={`${cls} text-amber-600 dark:text-amber-400`} title={`${v.vendor} sold it at ${formatCurrency(v.best)}${v.at ? ` on ${formatDate(v.at)}` : ''}`}>
+        {v.pct}% above best · {formatCurrency(v.extra)} more
+      </p>
+}
+
 function ReceivedCell({ r }: { r: BundleLineReceipt | undefined }) {
   if (!r) return <td className="px-4 py-3" />
   const out = Number(r.outstanding)
@@ -439,6 +452,9 @@ export default function PurchaseOrderPage() {
     })
   }, [bundle, grn])
 
+  // Each line against the best price paid for the item lately (v_vendor_price_compare).
+  const { data: priceRows } = usePriceCompare()
+
   if (isLoading) return <div className="py-16 text-center text-sm text-slate-400">Loading…</div>
   if (bundleError) {
     return (
@@ -525,6 +541,12 @@ export default function PurchaseOrderPage() {
   const canCloseAdvance = (isFinance || isAdmin) && !!grn && bundle.expenses?.payment_state === 'advance'
 
   const sortedItems = [...(bundle.sourcing_bundle_items ?? [])].sort((a, b) => a.sort_order - b.sort_order)
+  const verdicts = new Map(sortedItems.map(it => [it.id, priceVerdict({
+    stock_item_id: it.order_items?.stock_item_id, variant_id: (it as { variant_id?: string | null }).variant_id ?? null,
+    unit: it.order_items?.unit, price: it.unit_price_actual, qty: it.quantity_actual,
+  }, bundle.vendor_id, priceRows)]))
+  const dearLines = [...verdicts.values()].filter((v): v is Extract<PriceVerdict, { kind: 'dear' }> => v?.kind === 'dear')
+  const dearExtra = dearLines.reduce((t, v) => t + v.extra, 0)
   // Lines priced well above the request's own estimate (the price check).
   const overByItem = new Map<string, number>()
   for (const it of sortedItems) {
@@ -760,27 +782,9 @@ export default function PurchaseOrderPage() {
         : `Received${bundle.fulfilled_at ? ` on ${formatDate(bundle.fulfilled_at)}` : ''}.`)
     : 'This purchase order was cancelled.'
 
-  return (
-    <div className="pb-20 sm:pb-0">
-
-      <RecordHeader
-        back={{ to: '/sourcing', label: 'Purchase orders' }}
-        code={bundle.bundle_code}
-        title={vendorDisplay}
-        pills={<>
-          {id && <TaxTag item={impactByPo.get(id)} periodLabel={impact?.period.label} size="md" />}
-          <Pill tone={STATUS_TONE[status]}>{status === 'cancelled' ? 'Cancelled' : statusLabel}</Pill>
-          {isPayInAdvance && <Pill tone="amber">Pay in advance</Pill>}
-          {lateDelivery && <Pill tone="red" icon={AlertCircle}>Delivery late</Pill>}
-          {status === 'ordered' && receivedAny && <Pill tone="amber">Part received</Pill>}
-          {bundle.closed_short_at && <Pill tone="amber" icon={Scissors}>Closed short</Pill>}
-        </>}
-        meta={[
-          { icon: Receipt, value: <span className="font-semibold text-slate-700 dark:text-slate-200">{formatCurrency(netPayable)}</span>, label: 'Net' },
-          ...(bundle.expected_delivery_date ? [{ icon: TruckIcon, value: `Delivery ${formatDate(bundle.expected_delivery_date)}`, tone: lateDelivery ? 'red' as const : undefined }] : []),
-          ...(projectNames.length ? [{ icon: Building2, value: projectNames.length === 1 ? projectNames[0] : `${projectNames.length} projects` }] : []),
-        ]}
-        actions={[
+  // The step's own actions go in the timeline, under the step the order is at;
+  // the rest stay in the header and its menu.
+  const allActions: RecordAction[] = [
           { label: 'Submit for approval', icon: Send, primary: true, disabled: transitioning, hidden: !canSubmit,
             onClick: () => linesMissingVariant.length
               ? toast(`Pick which variant was bought for: ${linesMissingVariant.map(i => i.order_items?.item_name ?? 'line').join(', ')} — edit the order`, 'error')
@@ -801,7 +805,74 @@ export default function PurchaseOrderPage() {
           { label: 'Print draft', icon: Printer, onClick: () => printHtml(buildPoHtml({ ...poInput, draft: true }), `${bundle.bundle_code} draft`), hidden: poIssuable },
           { label: 'Cancel purchase order', icon: XCircle, onClick: () => { if (window.confirm('Cancel this purchase order? Its items go back to their requests to be sourced again.')) transition('cancelled') }, danger: true, disabled: transitioning, hidden: !canCancel },
           { label: 'Delete', icon: Trash2, onClick: handleDelete, danger: true, hidden: !((isAdmin || isManager) && status === 'drafting') },
+  ]
+  const STEP_ACTIONS = new Set(['Submit for approval', 'Approve', 'Request changes', 'Mark as ordered', 'Mark collected', 'Send to site', 'Full receipt form', 'Close short'])
+  const stepActions = allActions.filter(a => STEP_ACTIONS.has(a.label) && !a.hidden)
+  const headerActions = allActions.filter(a => !STEP_ACTIONS.has(a.label)).map(a => ({ ...a, primary: false }))
+
+  // The order's story for the timeline. A step is done once it has happened;
+  // the first one that hasn't is where the order is now, and carries the buttons.
+  const pay = bundle.expenses?.payment_state ?? null
+  const paid = pay === 'paid' || pay === 'advance' || pay === 'sent'
+  const daysLate = lateDelivery ? Math.max(1, Math.round((new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00`).getTime() - new Date(`${bundle.expected_delivery_date}T00:00:00`).getTime()) / 86_400_000)) : 0
+  // From the status, not the dates: an order sent back to drafting keeps its old dates.
+  // A cancelled order shows the steps it had reached before it was cancelled.
+  const stepIdx = (k: SourcingBundleStatus) => STATUS_ORDER.indexOf(k)
+  const happened: Record<string, boolean> = Object.fromEntries(STATUS_STEPS.map(st => [st.status,
+    status === 'cancelled' ? !!stepDates[st.status] && st.status !== 'fulfilled'
+      : st.status === 'fulfilled' ? status === 'fulfilled' : stepIdx(st.status) <= statusIdx]))
+  const nowKey = status === 'cancelled' || status === 'fulfilled' ? null : STATUS_STEPS.find(st => !happened[st.status])?.status ?? null
+  const LABEL: Record<string, [string, string]> = {   // [done, now]
+    drafting: ['Drafted', 'Drafting'],
+    submitted: ['Sent for approval', 'To send for approval'],
+    approved: ['Approved', 'Waiting for approval'],
+    ordered: ['Ordered', 'To order from the supplier'],
+    fulfilled: ['Received', receivedAny ? 'Part received' : lateDelivery ? `Received: ${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Waiting for the goods'],
+  }
+  const orderSteps: TimelineStep[] = STATUS_STEPS.map(st => {
+    const now = st.status === nowKey
+    return {
+      key: st.status,
+      label: LABEL[st.status][happened[st.status] ? 0 : 1],
+      when: happened[st.status] && stepDates[st.status] ? formatDate(stepDates[st.status]!)
+        : st.status === 'fulfilled' && bundle.expected_delivery_date && status !== 'cancelled' ? `due ${formatDate(bundle.expected_delivery_date)}` : null,
+      state: happened[st.status] ? 'done' : now ? (st.status === 'fulfilled' && lateDelivery ? 'late' : 'current') : 'todo',
+    }
+  })
+  const payStep: TimelineStep = {
+    key: 'paid',
+    label: paid ? (pay === 'advance' ? 'Paid in advance' : pay === 'sent' ? 'Sent to the bank' : 'Paid')
+      : pay === 'approved_to_pay' ? 'Approved to pay, not paid yet' : isPayInAdvance ? 'To pay in advance' : 'To pay',
+    state: paid ? 'done' : 'todo',
+    note: bundle.expenses ? `${formatCurrency(Number(bundle.expenses.amount_etb ?? netPayable))}${bundle.expenses.in_parts ? `, in parts: ${formatCurrency(Number(bundle.expenses.paid_to_date_etb ?? 0))} paid so far` : ''}`
+      : 'Prepared once the order is approved',
+  }
+  // Paid in advance comes before the goods; otherwise after they are received.
+  const timeline: TimelineStep[] = status === 'cancelled'
+    ? [...orderSteps.filter(st => st.state === 'done'), { key: 'cancelled', label: 'Cancelled', state: 'cancelled' }]
+    : isPayInAdvance ? [...orderSteps.slice(0, 3), payStep, ...orderSteps.slice(3)] : [...orderSteps, payStep]
+
+  return (
+    <div className="pb-20 sm:pb-0">
+
+      <RecordHeader
+        back={{ to: '/sourcing', label: 'Purchase orders' }}
+        code={bundle.bundle_code}
+        title={vendorDisplay}
+        pills={<>
+          {id && <TaxTag item={impactByPo.get(id)} periodLabel={impact?.period.label} size="md" />}
+          <Pill tone={STATUS_TONE[status]}>{status === 'cancelled' ? 'Cancelled' : statusLabel}</Pill>
+          {isPayInAdvance && <Pill tone="amber">Pay in advance</Pill>}
+          {lateDelivery && <Pill tone="red" icon={AlertCircle}>Delivery late</Pill>}
+          {status === 'ordered' && receivedAny && <Pill tone="amber">Part received</Pill>}
+          {bundle.closed_short_at && <Pill tone="amber" icon={Scissors}>Closed short</Pill>}
+        </>}
+        meta={[
+          { icon: Receipt, value: <span className="font-semibold text-slate-700 dark:text-slate-200">{formatCurrency(netPayable)}</span>, label: 'Net' },
+          ...(bundle.expected_delivery_date ? [{ icon: TruckIcon, value: `Delivery ${formatDate(bundle.expected_delivery_date)}`, tone: lateDelivery ? 'red' as const : undefined }] : []),
+          ...(projectNames.length ? [{ icon: Building2, value: projectNames.length === 1 ? projectNames[0] : `${projectNames.length} projects` }] : []),
         ]}
+        actions={headerActions}
       />
 
       {sendBackOpen && (
@@ -832,11 +903,17 @@ export default function PurchaseOrderPage() {
         )}
         <TrainerHintBanner entityType="purchase_order" entityId={bundle.id} hint={bundleHint} />
 
-        <Panel>
-          <StatusSteps current={status === 'cancelled' ? (STATUS_STEPS[Math.max(0, statusIdx - 1)]?.status ?? 'drafting') : status}
-            done={status === 'fulfilled'} cancelled={status === 'cancelled'}
-            steps={STATUS_STEPS.map(s => ({ key: s.status, label: s.label, at: stepDates[s.status] ? formatDate(stepDates[s.status]) : null }))} />
-        </Panel>
+        {dearLines.length > 0 && status !== 'cancelled' && (
+          <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/40 dark:bg-amber-900/10">
+            <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <p className="text-sm text-amber-800 dark:text-amber-300">
+              <b>{dearLines.length === 1 ? '1 line is' : `${dearLines.length} lines are`} above the best price paid lately: {formatCurrency(dearExtra)} more on this order.</b>{' '}
+              {dearLines.length === 1 ? `${dearLines[0].vendor} sold it at ${formatCurrency(dearLines[0].best)}${dearLines[0].at ? ` on ${formatDate(dearLines[0].at)}` : ''}.` : 'Each line says who sold it for less.'}
+              {(status === 'drafting' || status === 'submitted') && ' Worth a word with the supplier before it is approved.'}
+            </p>
+          </div>
+        )}
+
 
         {bundle.finance_notes && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/40 dark:bg-amber-900/10">
@@ -858,152 +935,12 @@ export default function PurchaseOrderPage() {
           </div>
         )}
 
-        <RecordLayout
-          main={<>
-            <Panel title="Lines" icon={Package} count={sortedItems.length} padded={false}>
-              {/* Wide screens: a table */}
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-slate-50 dark:border-slate-700 dark:bg-slate-900/30">
-                      <th className="w-8 px-4 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">#</th>
-                      <th className="px-4 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Item</th>
-                      <th className="hidden px-4 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400 lg:table-cell">Request · project</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Qty</th>
-                      {receivedAny && <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Received</th>}
-                      <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Unit price</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y dark:divide-slate-700">
-                    {sortedItems.map((item, i) => {
-                      const oi = item.order_items
-                      const lineTotal = (item.quantity_actual ?? 0) * (item.unit_price_actual ?? 0)
-                      return (
-                        <tr key={item.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-700/20">
-                          <td className="px-4 py-3 text-xs text-slate-400">{i + 1}</td>
-                          <td className="px-4 py-3">
-                            <p className="font-medium text-slate-800 dark:text-slate-100">{oi?.item_name ?? '—'}</p>
-                            {variantLabel(item) && <p className="mt-0.5 text-xs font-medium text-violet-600 dark:text-violet-400">{variantLabel(item)}</p>}
-                            {oi?.specifications && <p className="mt-0.5 text-xs text-slate-400">{oi.specifications}</p>}
-                            {item.notes && <p className="mt-0.5 text-xs italic text-slate-400">{item.notes}</p>}
-                            {oi?.order_id && <Link to={`/purchase-requests/${oi.order_id}`} className="mt-0.5 block font-mono text-[11px] text-brand hover:underline lg:hidden">{oi.orders?.request_code ?? 'Request'}</Link>}
-                          </td>
-                          <td className="hidden px-4 py-3 lg:table-cell">
-                            {oi?.order_id ? <Link to={`/purchase-requests/${oi.order_id}`} className="font-mono text-xs text-brand hover:underline">{oi.orders?.request_code ?? '—'}</Link> : '—'}
-                            <p className="text-xs text-slate-500 dark:text-slate-400">{oi?.orders?.projects?.project_name ?? ''}</p>
-                          </td>
-                          <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
-                            {item.quantity_actual ?? oi?.quantity ?? '—'} <span className="text-xs text-slate-400">{oi?.unit ?? ''}</span>
-                          </td>
-                          {receivedAny && <ReceivedCell r={receiptByItem.get(item.id)} />}
-                          <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
-                            {item.unit_price_actual != null ? formatCurrency(item.unit_price_actual) : '—'}
-                            {overByItem.has(item.id) && (
-                              <p className="mt-0.5 flex items-center justify-end gap-0.5 whitespace-nowrap text-[11px] font-medium text-amber-600 dark:text-amber-400" title={`The request estimated ${formatCurrency(oi?.unit_price_est ?? 0)} each`}>
-                                <TrendingUp className="h-3 w-3" />{overByItem.get(item.id)}% over estimate
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">{lineTotal > 0 ? formatCurrency(lineTotal) : '—'}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {/* Phones: one card per item */}
-              <ul className="divide-y md:hidden dark:divide-slate-700">
-                {sortedItems.map((item, i) => {
-                  const oi = item.order_items
-                  const qty = item.quantity_actual ?? oi?.quantity
-                  const lineTotal = (item.quantity_actual ?? 0) * (item.unit_price_actual ?? 0)
-                  return (
-                    <li key={item.id} className="px-4 py-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="min-w-0 text-sm font-medium text-slate-800 dark:text-slate-100"><span className="mr-1 text-xs text-slate-400">{i + 1}.</span>{oi?.item_name ?? '—'}{variantLabel(item) && <span className="ml-1 text-xs font-normal text-violet-600 dark:text-violet-400">· {variantLabel(item)}</span>}</p>
-                        <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">{lineTotal > 0 ? formatCurrency(lineTotal) : '—'}</p>
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        {qty ?? '—'} {oi?.unit ?? ''} × {item.unit_price_actual != null ? formatCurrency(item.unit_price_actual) : '—'}
-                        {overByItem.has(item.id) && <span className="font-medium text-amber-600 dark:text-amber-400"> · {overByItem.get(item.id)}% over estimate</span>}
-                        {receivedAny && receiptByItem.get(item.id) && (
-                          <span className={Number(receiptByItem.get(item.id)!.outstanding) > 0 ? ' text-amber-600 dark:text-amber-400' : ' text-emerald-600 dark:text-emerald-400'}>
-                            {' · '}{Number(receiptByItem.get(item.id)!.received)} received{Number(receiptByItem.get(item.id)!.outstanding) > 0 ? `, ${Number(receiptByItem.get(item.id)!.outstanding)} to come` : ''}
-                          </span>
-                        )}
-                      </p>
-                      {oi?.specifications && <p className="mt-0.5 text-xs text-slate-400">{oi.specifications}</p>}
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        {oi?.order_id && <Link to={`/purchase-requests/${oi.order_id}`} className="font-mono text-brand">{oi.orders?.request_code}</Link>}
-                        {oi?.orders?.projects?.project_name ? ` · ${oi.orders.projects.project_name}` : ''}
-                      </p>
-                    </li>
-                  )
-                })}
-              </ul>
-
-              {/* Totals */}
-              <div className="border-t bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/30">
-                <dl className="ml-auto max-w-sm space-y-1 text-sm">
-                  {discountEtb > 0 && (
-                    <>
-                      <div className="flex justify-between text-slate-500 dark:text-slate-400"><dt>Before discount</dt><dd className="tabular-nums">{formatCurrency(itemsSubtotal)}</dd></div>
-                      <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                        <dt>Vendor discount{bundle.discount_kind === 'percent' ? ` (${Number(bundle.discount_value)}%)` : ''}{bundle.discount_reason ? ` — ${bundle.discount_reason}` : ''}</dt>
-                        <dd className="tabular-nums">−{formatCurrency(discountEtb)}</dd>
-                      </div>
-                    </>
-                  )}
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300"><dt>Subtotal</dt><dd className="tabular-nums">{formatCurrency(grandTotal)}</dd></div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300"><dt>VAT (15%)</dt><dd className="tabular-nums">{formatCurrency(vatAmount)}</dd></div>
-                  {whtEligible && (
-                    <>
-                      <div className="flex justify-between font-medium text-slate-700 dark:text-slate-200"><dt>Gross (before WHT)</dt><dd className="tabular-nums">{formatCurrency(grossTotal)}</dd></div>
-                      <div className="flex justify-between text-amber-600 dark:text-amber-400"><dt>WHT (3%, withheld)</dt><dd className="tabular-nums">−{formatCurrency(whtAmount)}</dd></div>
-                    </>
-                  )}
-                  {!whtEligible && bundle.vendors?.wth_eligible && grandTotal <= WHT_SUBTOTAL_THRESHOLD && (
-                    <p className="text-right text-[11px] italic text-slate-400">No WHT — subtotal is at or below the {formatCurrency(WHT_SUBTOTAL_THRESHOLD)} floor.</p>
-                  )}
-                  <div className="flex justify-between border-t pt-1.5 text-base font-bold text-slate-900 dark:border-slate-600 dark:text-slate-50"><dt>Net payable</dt><dd className="tabular-nums">{formatCurrency(netPayable)}</dd></div>
-                </dl>
-              </div>
-            </Panel>
-
-            {/* Payments in parts (migration 430): the bill's parts as they go out. */}
-            {bundle.expenses && (isAdmin || isFinance || bundle.expenses.in_parts) && (
-              <ExpensePaymentsPanel
-                expense={bundle.expenses}
-                baseDocument={null}
-                canAct={isAdmin || isFinance}
-                isAdmin={isAdmin}
-                canIssue={false}
-              />
-            )}
-
-            {Object.keys(projectAllocations).length > 1 && (
-              <Panel title="Split by project" icon={Building2}>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {Object.values(projectAllocations).map(proj => (
-                    <div key={proj.name} className="rounded-lg border px-3 py-2 dark:border-slate-700">
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">{proj.name}</p>
-                      <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">{formatCurrency(proj.total)}</p>
-                      <p className="text-[10px] text-slate-400">{grandTotal > 0 ? Math.round((proj.total / grandTotal) * 100) : 0}% of total</p>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-            )}
-
-            {bundle.notes && (
-              <Panel title="Notes" icon={FileText}>
-                <p className="whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">{bundle.notes}</p>
-              </Panel>
-            )}
-          </>}
-          rail={<>
-            <Panel title="Next step" icon={ArrowRightCircle}>
+        {/* Timeline first: on a wide screen the order's story is on the left with the
+            rest of the side panels under it, and the lines on the right; on a phone
+            the story comes first, then the lines, then the rest. */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+            <PoTimeline steps={timeline}>
               <p className={`text-sm ${lateDelivery ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200'}`}>{nextStep}</p>
 
               {(isFinance || isAdmin || isManager || canApprove) && isPayInAdvance && ['submitted', 'approved', 'ordered'].includes(status) && !bundle.expense_id && (
@@ -1088,7 +1025,159 @@ export default function PurchaseOrderPage() {
               {isStockOrLogistics && !isAdmin && status !== 'ordered' && status !== 'fulfilled' && (
                 <p className="mt-2 text-xs text-slate-400">A GRN can be recorded once this purchase order is marked ordered.</p>
               )}
+              {stepActions.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {stepActions.map(a => <ActionButton key={a.label} a={a} />)}
+                </div>
+              )}
+            </PoTimeline>
+          </div>
+          <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <Panel title="Lines" icon={Package} count={sortedItems.length} padded={false}>
+              {/* Wide screens: a table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-slate-50 dark:border-slate-700 dark:bg-slate-900/30">
+                      <th className="w-8 px-4 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">#</th>
+                      <th className="px-4 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Item</th>
+                      <th className="hidden px-4 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400 lg:table-cell">Request · project</th>
+                      <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Qty</th>
+                      {receivedAny && <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Received</th>}
+                      <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Unit price</th>
+                      <th className="px-4 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y dark:divide-slate-700">
+                    {sortedItems.map((item, i) => {
+                      const oi = item.order_items
+                      const lineTotal = (item.quantity_actual ?? 0) * (item.unit_price_actual ?? 0)
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-700/20">
+                          <td className="px-4 py-3 text-xs text-slate-400">{i + 1}</td>
+                          <td className="px-4 py-3">
+                            <p className="font-medium text-slate-800 dark:text-slate-100">{oi?.item_name ?? '—'}</p>
+                            {variantLabel(item) && <p className="mt-0.5 text-xs font-medium text-violet-600 dark:text-violet-400">{variantLabel(item)}</p>}
+                            {oi?.specifications && <p className="mt-0.5 text-xs text-slate-400">{oi.specifications}</p>}
+                            {item.notes && <p className="mt-0.5 text-xs italic text-slate-400">{item.notes}</p>}
+                            {oi?.order_id && <Link to={`/purchase-requests/${oi.order_id}`} className="mt-0.5 block font-mono text-[11px] text-brand hover:underline lg:hidden">{oi.orders?.request_code ?? 'Request'}</Link>}
+                          </td>
+                          <td className="hidden px-4 py-3 lg:table-cell">
+                            {oi?.order_id ? <Link to={`/purchase-requests/${oi.order_id}`} className="font-mono text-xs text-brand hover:underline">{oi.orders?.request_code ?? '—'}</Link> : '—'}
+                            <p className="text-xs text-slate-500 dark:text-slate-400">{oi?.orders?.projects?.project_name ?? ''}</p>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
+                            {item.quantity_actual ?? oi?.quantity ?? '—'} <span className="text-xs text-slate-400">{oi?.unit ?? ''}</span>
+                          </td>
+                          {receivedAny && <ReceivedCell r={receiptByItem.get(item.id)} />}
+                          <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
+                            {item.unit_price_actual != null ? formatCurrency(item.unit_price_actual) : '—'}
+                            {overByItem.has(item.id) && (
+                              <p className="mt-0.5 flex items-center justify-end gap-0.5 whitespace-nowrap text-[11px] font-medium text-amber-600 dark:text-amber-400" title={`The request estimated ${formatCurrency(oi?.unit_price_est ?? 0)} each`}>
+                                <TrendingUp className="h-3 w-3" />{overByItem.get(item.id)}% over estimate
+                              </p>
+                            )}
+                            <PriceTag v={verdicts.get(item.id) ?? null} align="right" />
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">{lineTotal > 0 ? formatCurrency(lineTotal) : '—'}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {/* Phones: one card per item */}
+              <ul className="divide-y md:hidden dark:divide-slate-700">
+                {sortedItems.map((item, i) => {
+                  const oi = item.order_items
+                  const qty = item.quantity_actual ?? oi?.quantity
+                  const lineTotal = (item.quantity_actual ?? 0) * (item.unit_price_actual ?? 0)
+                  return (
+                    <li key={item.id} className="px-4 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="min-w-0 text-sm font-medium text-slate-800 dark:text-slate-100"><span className="mr-1 text-xs text-slate-400">{i + 1}.</span>{oi?.item_name ?? '—'}{variantLabel(item) && <span className="ml-1 text-xs font-normal text-violet-600 dark:text-violet-400">· {variantLabel(item)}</span>}</p>
+                        <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">{lineTotal > 0 ? formatCurrency(lineTotal) : '—'}</p>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        {qty ?? '—'} {oi?.unit ?? ''} × {item.unit_price_actual != null ? formatCurrency(item.unit_price_actual) : '—'}
+                        {overByItem.has(item.id) && <span className="font-medium text-amber-600 dark:text-amber-400"> · {overByItem.get(item.id)}% over estimate</span>}
+                        {receivedAny && receiptByItem.get(item.id) && (
+                          <span className={Number(receiptByItem.get(item.id)!.outstanding) > 0 ? ' text-amber-600 dark:text-amber-400' : ' text-emerald-600 dark:text-emerald-400'}>
+                            {' · '}{Number(receiptByItem.get(item.id)!.received)} received{Number(receiptByItem.get(item.id)!.outstanding) > 0 ? `, ${Number(receiptByItem.get(item.id)!.outstanding)} to come` : ''}
+                          </span>
+                        )}
+                      </p>
+                      {oi?.specifications && <p className="mt-0.5 text-xs text-slate-400">{oi.specifications}</p>}
+                      <PriceTag v={verdicts.get(item.id) ?? null} />
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {oi?.order_id && <Link to={`/purchase-requests/${oi.order_id}`} className="font-mono text-brand">{oi.orders?.request_code}</Link>}
+                        {oi?.orders?.projects?.project_name ? ` · ${oi.orders.projects.project_name}` : ''}
+                      </p>
+                    </li>
+                  )
+                })}
+              </ul>
+
+              {/* Totals */}
+              <div className="border-t bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/30">
+                <dl className="ml-auto max-w-sm space-y-1 text-sm">
+                  {discountEtb > 0 && (
+                    <>
+                      <div className="flex justify-between text-slate-500 dark:text-slate-400"><dt>Before discount</dt><dd className="tabular-nums">{formatCurrency(itemsSubtotal)}</dd></div>
+                      <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                        <dt>Vendor discount{bundle.discount_kind === 'percent' ? ` (${Number(bundle.discount_value)}%)` : ''}{bundle.discount_reason ? ` — ${bundle.discount_reason}` : ''}</dt>
+                        <dd className="tabular-nums">−{formatCurrency(discountEtb)}</dd>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between text-slate-600 dark:text-slate-300"><dt>Subtotal</dt><dd className="tabular-nums">{formatCurrency(grandTotal)}</dd></div>
+                  <div className="flex justify-between text-slate-600 dark:text-slate-300"><dt>VAT (15%)</dt><dd className="tabular-nums">{formatCurrency(vatAmount)}</dd></div>
+                  {whtEligible && (
+                    <>
+                      <div className="flex justify-between font-medium text-slate-700 dark:text-slate-200"><dt>Gross (before WHT)</dt><dd className="tabular-nums">{formatCurrency(grossTotal)}</dd></div>
+                      <div className="flex justify-between text-amber-600 dark:text-amber-400"><dt>WHT (3%, withheld)</dt><dd className="tabular-nums">−{formatCurrency(whtAmount)}</dd></div>
+                    </>
+                  )}
+                  {!whtEligible && bundle.vendors?.wth_eligible && grandTotal <= WHT_SUBTOTAL_THRESHOLD && (
+                    <p className="text-right text-[11px] italic text-slate-400">No WHT — subtotal is at or below the {formatCurrency(WHT_SUBTOTAL_THRESHOLD)} floor.</p>
+                  )}
+                  <div className="flex justify-between border-t pt-1.5 text-base font-bold text-slate-900 dark:border-slate-600 dark:text-slate-50"><dt>Net payable</dt><dd className="tabular-nums">{formatCurrency(netPayable)}</dd></div>
+                </dl>
+              </div>
             </Panel>
+
+            {/* Payments in parts (migration 430): the bill's parts as they go out. */}
+            {bundle.expenses && (isAdmin || isFinance || bundle.expenses.in_parts) && (
+              <ExpensePaymentsPanel
+                expense={bundle.expenses}
+                baseDocument={null}
+                canAct={isAdmin || isFinance}
+                isAdmin={isAdmin}
+                canIssue={false}
+              />
+            )}
+
+            {Object.keys(projectAllocations).length > 1 && (
+              <Panel title="Split by project" icon={Building2}>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {Object.values(projectAllocations).map(proj => (
+                    <div key={proj.name} className="rounded-lg border px-3 py-2 dark:border-slate-700">
+                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">{proj.name}</p>
+                      <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">{formatCurrency(proj.total)}</p>
+                      <p className="text-[10px] text-slate-400">{grandTotal > 0 ? Math.round((proj.total / grandTotal) * 100) : 0}% of total</p>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            )}
+
+            {bundle.notes && (
+              <Panel title="Notes" icon={FileText}>
+                <p className="whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">{bundle.notes}</p>
+              </Panel>
+            )}
+          </div>
+          <aside className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
             {vatAllowed && id && (vatOn
               ? <PoVatPanel data={vatGoal} poId={id} onHide={() => setVatOn(false)} />
               : (
@@ -1340,8 +1429,8 @@ export default function PurchaseOrderPage() {
                 { label: 'Projects', value: projectNames.length ? projectNames.join(', ') : '—' },
               ]} />
             </Panel>
-          </>}
-        />
+          </aside>
+        </div>
       </div>
     </div>
   )

@@ -40,7 +40,8 @@ export interface RecordAction {
   hidden?: boolean
 }
 
-function ActionButton({ a }: { a: RecordAction }) {
+/** One action as a button (or a link), styled like the record header's. */
+export function ActionButton({ a }: { a: RecordAction }) {
   const cls = a.primary
     ? 'bg-brand text-white hover:bg-brand/90 border border-brand'
     : a.danger
