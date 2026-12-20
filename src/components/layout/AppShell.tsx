@@ -13,7 +13,6 @@ import { NotificationsBell } from './NotificationsBell'
 import { ReturnTrailBar } from './ReturnTrailBar'
 import { AnimatedBackground } from '@/components/shared/AnimatedBackground'
 import { GlassBackdrop } from '@/components/shared/GlassBackdrop'
-import { GlassCat } from '@/components/shared/GlassCat'
 import { SubmitStampHost } from '@/components/shared/SubmitStamp'
 import { NotificationsLive } from '@/components/notifications/NotificationsLive'
 import { WhereAmIButton } from '@/components/location/WhereAmIButton'
@@ -281,7 +280,6 @@ export function AppShell() {
     {theme === 'glass' && <GlassBackdrop />}
     <AnimatedBackground />
     {season?.lights && <FestiveLights />}
-    {canGlass && <GlassCat on={theme === 'glass'} />}
     <div className="relative z-10 flex h-screen overflow-hidden bg-transparent print:block print:h-auto print:overflow-visible" style={accentVars(nav.active.section)}>
       <Sidebar
         nav={nav}
