@@ -182,7 +182,7 @@ export default function LabourHomePage() {
           // Once day sheets have started, day-rate and piece work is recorded there; the job-by-job screen is for crew-leader jobs.
           dayStarted
             ? { word: 'Days', does: "Today's sheet", to: '/labour/day', icon: <ClipboardCheck className="h-5 w-5" />, n: 0,
-                more: [{ to: '/labour/site-staff', label: 'Our staff on site' }, { to: '/labour/week-sheet', label: 'Week sheet' }, { to: '/labour/record', label: 'Crew-leader jobs' },
+                more: [{ to: '/labour/site-staff', label: 'Our staff on site' }, { to: '/labour/week-sheet', label: 'Week sheet' }, { to: '/labour/site-sheets', label: 'Site week sheets' }, { to: '/labour/record', label: 'Crew-leader jobs' },
                   { to: '/labour/days', label: 'Review days' }, { to: '/labour/overtime', label: 'Overtime' }] }
             : { word: 'Days', does: 'Record today', to: '/labour/record', icon: <ClipboardCheck className="h-5 w-5" />, n: 0,
                 more: [{ to: '/labour/site-staff', label: 'Our staff on site' }, { to: '/labour/record/week', label: 'Record a week' }, { to: '/labour/overtime', label: 'Overtime' }] },
