@@ -9,7 +9,7 @@ import { Pill } from '@/components/record/Record'
 import type { WorkOrder } from '@/types/database'
 import { STALE_DAYS, WO_STATUS, daysSince, useMyJobIds, type WorkOrderBoardRow } from '@/lib/workOrders'
 import { BLOCKER_KIND, BlockedIcon, blockerEffect, dayWord, daysBetween, type BlockerKind } from '@/lib/workOrderBlockers'
-import { AlertTriangle, CalendarClock, Hammer, Plus, Search, Wrench, HardHat, CheckCircle2, Ruler } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Hammer, Plus, Search, Wrench, HardHat, CheckCircle2, Ruler, Link2 } from 'lucide-react'
 
 type Row = WorkOrder & { projects: { project_name: string } | null }
 type Tab = 'mine' | 'attention' | 'blocked' | 'in_progress' | 'requested' | 'completed' | 'cancelled'
@@ -101,6 +101,7 @@ export default function WorkOrdersPage() {
         </div>
         {canManage && (
           <div className="flex flex-wrap gap-2">
+          <Link to="/work-orders/tidy-up" className="flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"><Link2 className="h-4 w-4" /> Weekly tidy-up</Link>
           <Link to="/work-orders/unit-costs" className="flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"><Ruler className="h-4 w-4" /> Cost per unit</Link>
           <Link to="/workshop/job/new" className="flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">New workshop job</Link>
           <Link to="/work-orders/new" className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90">

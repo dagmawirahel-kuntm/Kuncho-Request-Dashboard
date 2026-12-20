@@ -25,6 +25,7 @@ import { ItemsCard, StatusActions, SubcontractedCard, UpdateProgressSheet, Updat
 import { WorkOrderPeopleCard } from './WorkOrderPeople'
 import { FinishBanner, JobCostCard, JobDaySheet, JobDaysCard, JobMaterialsCard } from './JobDays'
 import { WoAttendanceCard } from './WoAttendanceSheet'
+import { JobRequestsCard } from './JobRequests'
 import { printWoAttendance, thisMonday } from '@/lib/woAttendance'
 import { SUBCONTRACT_WRITE_ROLES, useWorkOrderSubcontracts } from '@/lib/subcontracts'
 import type { WorkOrder, WorkOrderCostRow, LaborAllocation, StockIssue, SiteMaterialReceipt } from '@/types/database'
@@ -171,6 +172,7 @@ export default function WorkOrderDetailPage() {
 
       <FinishBanner wo={wo} canUpdate={canUpdate} />
       <BlockersCard wo={wo} board={board} canAct={canRecord} />
+      <JobRequestsCard wo={wo} canRequest={canUpdate} />
       <ItemsCard wo={wo} canUpdate={canRecord} canEdit={canWrite} onUpdate={() => (wo.work_type === 'site' ? setRecordingDay(true) : setUpdating(true))} updateLabel={wo.work_type === 'site' ? 'Record the day' : undefined} />
       {wo.work_type === 'site' && <JobDaysCard wo={wo} canRecord={canRecord} onRecord={() => setRecordingDay(true)} />}
       <WorkOrderPeopleCard workOrderId={wo.id} projectId={wo.project_id} canManage={canUpdate} canAskForLabour={canUpdate} />

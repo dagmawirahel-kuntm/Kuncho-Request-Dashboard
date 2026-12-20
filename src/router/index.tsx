@@ -269,6 +269,7 @@ const NoDepartmentPage = lazyPage(() => import('@/pages/dashboard/NoDepartmentPa
 const RentPage = lazyPage(() => import('@/pages/properties/RentPage'))
 const PropertyFormPage = lazyPage(() => import('@/pages/properties/PropertyFormPage'))
 const WorkOrdersPage = lazyPage(() => import('@/pages/work-orders/WorkOrdersPage'))
+const JobTidyUpPage = lazyPage(() => import('@/pages/work-orders/JobTidyUpPage'))
 const WorkOrderUnitCostsPage = lazyPage(() => import('@/pages/work-orders/WorkOrderUnitCostsPage'))
 const WorkshopDaySheetPage = lazyPage(() => import('@/pages/workshop/WorkshopDaySheetPage'))
 const WorkOrderFormPage = lazyPage(() => import('@/pages/work-orders/WorkOrderFormPage'))
@@ -954,6 +955,8 @@ export const router = createBrowserRouter([
           // First called workshop packages: old links still land.
           { path: 'workshop/packages', element: <Navigate to="/work-plans" replace /> },
           { path: 'workshop/packages/:id', element: <OldPackageLink /> },
+          // The PM's weekly tidy-up (610): job_tidy_up() lists only their own projects.
+          { path: 'work-orders/tidy-up', element: <JobTidyUpPage /> },
           { path: 'work-orders/:id', element: <WorkOrderDetailPage /> },
           {
             // Labour cost per unit of work (605): the roles that see job costs (can_see_job_costs()).
