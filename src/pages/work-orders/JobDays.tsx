@@ -488,7 +488,13 @@ export function JobMaterialsCard({ wo, canLink }: { wo: WorkOrder; canLink: bool
   const { data: linked = [] } = useQuery({
     queryKey: ['job-orders', wo.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('orders').select('id, request_code, order_name, status, order_date').eq('work_order_id', wo.id).order('order_date', { ascending: false })
+      // The job's requests, and requests split across jobs with a line charged to it (611).
+      const { data: lineRows, error: lineErr } = await supabase.from('order_items').select('order_id').eq('work_order_id', wo.id)
+      if (lineErr) throw lineErr
+      const splitIds = [...new Set((lineRows ?? []).map(r => r.order_id as string))]
+      let q = supabase.from('orders').select('id, request_code, order_name, status, order_date')
+      q = splitIds.length ? q.or(`work_order_id.eq.${wo.id},id.in.(${splitIds.join(',')})`) : q.eq('work_order_id', wo.id)
+      const { data, error } = await q.order('order_date', { ascending: false })
       if (error) throw error
       return (data ?? []) as { id: string; request_code: string | null; order_name: string; status: string; order_date: string | null }[]
     },
@@ -497,7 +503,7 @@ export function JobMaterialsCard({ wo, canLink }: { wo: WorkOrder; canLink: bool
   const open = wo.status !== 'cancelled'
 
   async function unlink(orderId: string) {
-    const { error } = await supabase.rpc('link_order_to_job', { p_order: orderId, p_wo: null })
+    const { error } = await supabase.rpc('unlink_order_from_job', { p_order: orderId, p_wo: wo.id })
     if (error) { toast(error.message, 'error'); return }
     qc.invalidateQueries({ queryKey: ['job-orders', wo.id] })
     refreshJob(qc, wo.id)
@@ -610,7 +616,7 @@ function LinkRequestSheet({ wo, linkedIds, onClose }: { wo: WorkOrder; linkedIds
     queryKey: ['project-open-orders-for-job', wo.project_id],
     queryFn: async () => {
       const { data, error } = await supabase.from('orders').select('id, request_code, order_name, order_date, status, work_order_id')
-        .eq('project_id', wo.project_id).is('work_order_id', null).or('is_archived.is.null,is_archived.eq.false')
+        .eq('project_id', wo.project_id).is('work_order_id', null).eq('for_stock', false).or('is_archived.is.null,is_archived.eq.false')
         .order('order_date', { ascending: false }).limit(200)
       if (error) throw error
       return (data ?? []) as { id: string; request_code: string | null; order_name: string; order_date: string | null; status: string }[]

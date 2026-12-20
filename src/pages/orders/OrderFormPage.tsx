@@ -29,7 +29,7 @@ import { FactList, Panel, RecordHeader, RecordLayout } from '@/components/record
 import { Segmented } from '@/components/shared/Segmented'
 import {
   Plus, Trash2, Package, History, Zap, Search, ChevronRight, AlertCircle, ShieldAlert,
-  Sparkles, Copy, Save, ClipboardList, StickyNote, Receipt, AlertTriangle, UserRound, X,
+  Sparkles, Copy, Save, ClipboardList, StickyNote, Receipt, AlertTriangle, UserRound, X, Link2,
 } from 'lucide-react'
 
 const inputCls = 'w-full rounded-md border dark:border-slate-600 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-800 dark:text-slate-100'
@@ -75,11 +75,20 @@ type LineItem = {
   showSpecs: boolean
   not_in_stock: boolean  // the requester said it isn't any of the stock matches (form only)
   group: string          // which owner group the line sits in (form only, 547)
+  work_order_id: string | null  // the job this line is charged to, when split across jobs (611)
 }
 
 // One request can hold lines for several people (547): each group is one
 // owner — who asked — and their lines.
 type OwnerGroup = { key: string; owner: string | null }
+
+// What a request is bought for (611).
+type BuyFor = 'job' | 'split' | 'stock'
+const BUY_FOR_NOTE: Record<BuyFor, string> = {
+  job: 'The whole request counts toward this job once the actual price is known.',
+  split: 'Pick a job for each line. To share one item between two jobs, put it on two lines.',
+  stock: 'It goes to the store; a job is charged only when the store gives it out.',
+}
 
 function newLine(overrides: Partial<LineItem> = {}): LineItem {
   return {
@@ -98,6 +107,7 @@ function newLine(overrides: Partial<LineItem> = {}): LineItem {
     showSpecs: false,
     not_in_stock: false,
     group: 'g0',
+    work_order_id: null,
     ...overrides,
   }
 }
@@ -305,7 +315,7 @@ function QuantityCheck({ item, typical }: { item: LineItem; typical?: TypicalQty
 // ── Line item row ──────────────────────────────────────────────────────────────
 function LineItemRow({
   item, index, isEdit, subCategories, recentItems, dupOf, canCombine, typical,
-  onChange, onRemove, onCombine,
+  onChange, onRemove, onCombine, footer,
 }: {
   item: LineItem; index: number; isEdit: boolean
   subCategories: ReturnType<typeof useSubCategoriesAll>['data']
@@ -316,6 +326,7 @@ function LineItemRow({
   onChange: (patch: Partial<LineItem>) => void
   onRemove: () => void
   onCombine: () => void
+  footer?: React.ReactNode   // e.g. which job the line is charged to (611)
 }) {
   const [showCatalog, setShowCatalog] = useState(false)
   const [nameFocused, setNameFocused] = useState(false)
@@ -524,6 +535,7 @@ function LineItemRow({
           )}
         </div>
       )}
+      {footer}
     </div>
   )
 }
@@ -652,6 +664,7 @@ function PurchaseRequestFormBody({
         showSpecs: !!item.specifications,
         not_in_stock: false,
         group: (item as { requested_for_staff_id?: string | null }).requested_for_staff_id ?? 'g0',
+        work_order_id: (item as { work_order_id?: string | null }).work_order_id ?? null,
       }))
     }
     return [newLine()]
@@ -690,6 +703,20 @@ function PurchaseRequestFormBody({
   const jobOptions = useMemo(() => projectJobs.map(j => ({ id: j.id, label: `${j.code ? `${j.code} · ` : ''}${j.title || j.scope_of_work}` })), [projectJobs])
   // A job on another project can't be kept when the project changes.
   const jobOk = !jobId || !header.project_id || projectJobs.length === 0 || projectJobs.some(j => j.id === jobId)
+  // What it is bought for (611): one job, split across jobs line by line, or
+  // stock for the store (a job is charged only when the store gives it out).
+  const fromJob = !isEdit ? new URLSearchParams(window.location.search).get('work_order') : null
+  const [buyFor, setBuyFor] = useState<BuyFor>(() =>
+    (record as (Order & { for_stock?: boolean }) | null | undefined)?.for_stock ? 'stock'
+      : existingItems.some(i => (i as { work_order_id?: string | null }).work_order_id) ? 'split' : 'job')
+  const lineJobOk = (l: LineItem) => !!l.work_order_id && projectJobs.some(j => j.id === l.work_order_id)
+  const startedJob = fromJob ? projectJobs.find(j => j.id === fromJob) : undefined
+  const startedProject = header.project_id ? projectOptions.find(o => o.id === header.project_id)?.label : undefined
+  function pickBuyFor(v: BuyFor) {
+    setBuyFor(v)
+    // Splitting starts every line on the request's job, so only the odd ones need changing.
+    if (v === 'split' && jobOk && jobId) setLines(ls => ls.map(l => l.work_order_id ? l : { ...l, work_order_id: jobId }))
+  }
 
   const updateLine = useCallback((idx: number, patch: Partial<LineItem>) => {
     setLines(ls => ls.map((l, i) => i === idx ? { ...l, ...patch } : l))
@@ -727,16 +754,18 @@ function PurchaseRequestFormBody({
   const dupOf = useMemo(() => {
     const seen = new Map<string, number>()
     return lines.map((l, i) => {
+      // Split across jobs, the same item for two jobs is two lines on purpose.
+      const job = buyFor === 'split' ? `${l.work_order_id ?? ''}|` : ''
       const keys = [
-        l.stock_item_id ? `id:${l.stock_item_id}` : '',
-        l.item_name.trim() ? `name:${stockNameKey(l.item_name)}` : '',
-      ].filter(k => k && k !== 'name:')
+        l.stock_item_id ? `${job}id:${l.stock_item_id}` : '',
+        l.item_name.trim() ? `${job}name:${stockNameKey(l.item_name)}` : '',
+      ].filter(k => k && !k.endsWith('name:'))
       const hit = keys.map(k => seen.get(k)).find(v => v !== undefined)
       if (hit !== undefined) return hit
       for (const k of keys) seen.set(k, i)
       return null
     })
-  }, [lines])
+  }, [lines, buyFor])
 
   const combineLine = useCallback((idx: number, into: number) => {
     setLines(ls => {
@@ -808,11 +837,17 @@ function PurchaseRequestFormBody({
     if (groups.length > 1 && groups.some(g => !g.owner && filledLines.some(l => l.group === g.key))) {
       setError('Say who asked for each group of lines, or put them in one group.'); return
     }
+    const splitting = buyFor === 'split' && projectJobs.length > 0
+    if (splitting && filledLines.some(l => !lineJobOk(l))) {
+      setError('Pick a job for each line, or choose "This job" for the whole request.'); return
+    }
     setError(''); setSaving(true)
 
+    const forStock = buyFor === 'stock'
+    const orderJob = buyFor === 'job' && jobOk ? jobId : null
     const op = isEdit
-      ? supabase.from('orders').update({ ...header, work_order_id: jobOk ? jobId : null } as any).eq('id', id!)
-      : supabase.from('orders').insert([{ ...header, work_order_id: jobOk ? jobId : null } as any]).select().single()
+      ? supabase.from('orders').update({ ...header, work_order_id: orderJob, for_stock: forStock } as any).eq('id', id!)
+      : supabase.from('orders').insert([{ ...header, work_order_id: orderJob, for_stock: forStock } as any]).select().single()
     const { data: saved, error: err } = await op
     if (err) { setSaving(false); setError(err.message); toast(err.message, 'error'); return }
     const orderId = isEdit ? id! : (saved as any).id
@@ -841,6 +876,7 @@ function PurchaseRequestFormBody({
       status: l.status,
       fulfillment_notes: l.fulfillment_notes || null,
       requested_for_staff_id: ownerOf(l.group),
+      work_order_id: splitting && lineJobOk(l) ? l.work_order_id : null,
       sort_order: i,
     }))
 
@@ -897,6 +933,11 @@ function PurchaseRequestFormBody({
   const estimatedTotal = filled.reduce((s, l) => s + (parseFloat(l.quantity) || 0) * (parseFloat(l.unit_price_est) || 0), 0)
   const unpriced = filled.filter(l => !(parseFloat(l.unit_price_est) > 0)).length
   const fromStock = filled.filter(l => l.stock_item_id).length
+  const jobCode = (jid: string | null) => { const j = projectJobs.find(x => x.id === jid); return j ? (j.code ?? j.title ?? 'a job') : null }
+  const boughtForLabel = buyFor === 'stock' ? 'Stock for the store'
+    : buyFor === 'split' && projectJobs.length > 0
+      ? (() => { const n = new Set(filled.map(l => l.work_order_id).filter(Boolean)).size; return n ? `${n} job${n === 1 ? '' : 's'}` : 'Split, jobs not picked' })()
+      : (jobOk && jobCode(jobId)) || (projectJobs.length ? 'No job yet' : 'The project')
   const neededIn = header.required_by_date
     ? Math.round((new Date(header.required_by_date).getTime() - new Date(new Date().toDateString()).getTime()) / 86400000)
     : null
@@ -924,6 +965,14 @@ function PurchaseRequestFormBody({
 
       <RecordLayout
         main={<>
+          {startedJob && buyFor !== 'stock' && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm dark:border-sky-800/50 dark:bg-sky-900/20">
+              <Link2 className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span className="font-semibold text-sky-900 dark:text-sky-100">For {startedJob.code ? `${startedJob.code} · ` : ''}{startedJob.title || startedJob.scope_of_work}</span>
+              {startedProject && <span className="text-sky-800/80 dark:text-sky-200/80">· {startedProject}</span>}
+              <span className="text-xs text-sky-700/80 dark:text-sky-300/80 sm:ml-auto">Filled in because you started from the job</span>
+            </div>
+          )}
           {showApproval && (
             <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 text-xs ${approvalStatus === 'rejected'
               ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/40 dark:bg-red-900/10 dark:text-red-300'
@@ -963,10 +1012,21 @@ function PurchaseRequestFormBody({
                     onChange={e => setHdr('required_by_date', e.target.value || null)} />
                 </Field>
               </div>
-              {header.project_id && (jobOptions.length > 0 || jobId) && (
-                <Field label="For which job? (optional)">
-                  <SearchableSelect value={jobOk ? jobId : null} onChange={setJobId} options={jobOptions} placeholder="A site job on this project…" />
-                  <p className="mt-1 text-[11px] text-slate-400">What arrives on site for this request then counts on that job's cost.</p>
+              {header.project_id && (
+                <Field label="What is it bought for?">
+                  <Segmented value={projectJobs.length === 0 && buyFor === 'split' ? 'job' : buyFor} onChange={pickBuyFor} ariaLabel="What is it bought for"
+                    options={projectJobs.length > 0
+                      ? [{ value: 'job', label: 'This job' }, { value: 'split', label: 'Split across jobs' }, { value: 'stock', label: 'Stock for the store' }]
+                      : [{ value: 'job', label: 'This project' }, { value: 'stock', label: 'Stock for the store' }]} />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {projectJobs.length === 0 && buyFor !== 'stock' ? 'This project has no open jobs, so it counts on the project.' : BUY_FOR_NOTE[buyFor]}
+                  </p>
+                  {buyFor === 'job' && projectJobs.length > 0 && (
+                    <div className="mt-2">
+                      <SearchableSelect value={jobOk ? jobId : null} onChange={setJobId} options={jobOptions} placeholder="Which job? (or leave it: attach it later)" />
+                      <p className="mt-1 text-[11px] text-slate-400">Only this project's open jobs are listed.</p>
+                    </div>
+                  )}
                 </Field>
               )}
               <Field label="How urgent">
@@ -1045,6 +1105,15 @@ function PurchaseRequestFormBody({
                   onChange={patch => updateLine(idx, patch)}
                   onRemove={() => removeLine(idx)}
                   onCombine={() => { if (dupOf[idx] != null) combineLine(idx, dupOf[idx]!) }}
+                  footer={buyFor === 'split' && projectJobs.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-3 py-2 dark:border-slate-700">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Charged to</span>
+                      <div className="min-w-[14rem] flex-1">
+                        <SearchableSelect value={lineJobOk(line) ? line.work_order_id : null} onChange={v => updateLine(idx, { work_order_id: v })}
+                          options={jobOptions} placeholder="Which job…" />
+                      </div>
+                    </div>
+                  ) : undefined}
                 />
               ))}
                 </div>
@@ -1094,6 +1163,7 @@ function PurchaseRequestFormBody({
           <Panel title="Summary" icon={Receipt}>
             <FactList facts={[
               { label: 'Items', value: filledCount, hint: fromStock > 0 ? `${fromStock} found in stock` : undefined },
+              ...(header.project_id ? [{ label: 'Bought for', value: boughtForLabel }] : []),
               { label: 'Estimated total', value: estimatedTotal > 0 ? fmtCurrency(estimatedTotal) : '—', hint: unpriced > 0 ? `${unpriced} item${unpriced === 1 ? '' : 's'} without an estimate` : undefined, tone: unpriced > 0 && filledCount > 0 ? 'amber' : undefined },
               { label: 'Needed by', value: header.required_by_date ? formatDate(header.required_by_date) : 'Not set',
                 hint: neededIn == null ? undefined : neededIn < 0 ? `${-neededIn} days ago` : neededIn === 0 ? 'Today' : `In ${neededIn} day${neededIn === 1 ? '' : 's'}`,
