@@ -41,8 +41,8 @@ function Week({ w }: { w: ProjectWeek }) {
   const l = w.labour
   const delta = l.prev_person_days ? l.person_days - l.prev_person_days : null
   const attention = [
-    ...(w.pay.returned ? [{ text: `${w.pay.returned} payment request sent back by finance`, to: '/labour/requests?view=mine' }] : []),
-    ...(w.pay.to_request ? [{ text: `${w.pay.to_request} confirmed pay sheet${w.pay.to_request === 1 ? '' : 's'} not yet sent to finance${w.costs && w.pay.to_request_amount ? ` (${fmtMoney(w.pay.to_request_amount)})` : ''}`, to: '/labour/requests?view=mine' }] : []),
+    ...(w.pay.returned ? [{ text: `${w.pay.returned} payment request sent back by finance`, to: '/labour/pay?tab=requests&view=mine' }] : []),
+    ...(w.pay.to_request ? [{ text: `${w.pay.to_request} confirmed pay sheet${w.pay.to_request === 1 ? '' : 's'} not yet sent to finance${w.costs && w.pay.to_request_amount ? ` (${fmtMoney(w.pay.to_request_amount)})` : ''}`, to: '/labour/pay?tab=requests&view=mine' }] : []),
     ...(w.unverified ? [{ text: `${w.unverified} worker${w.unverified === 1 ? '' : 's'} on site not verified by HR`, to: '/hr/worker-register' }] : []),
     ...(w.quiet_requests ? [{ text: `${w.quiet_requests} labour request${w.quiet_requests === 1 ? '' : 's'} with no work for 3 weeks`, to: '/labour' }] : []),
     ...(l.no_work_order_days ? [{ text: `${l.no_work_order_days} person-days recorded without a work order`, to: '/labour/record' }] : []),
