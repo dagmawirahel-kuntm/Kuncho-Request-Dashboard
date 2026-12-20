@@ -320,7 +320,10 @@ export function Sidebar({ nav: data, layout, collapsed, onToggleCollapse, mobile
       {layout !== 'top' && (
         // z-40: in Glass the sidebar's blur makes it its own layer, and a
         // flyout inside it drew under the page's cards. Lifted above them.
-        <aside className="relative z-40 hidden h-screen shrink-0 bg-sidebar lg:flex print:hidden" ref={flyoutRef}>
+        // translateZ(0): Safari (iPad) draws a page's sticky, blurred headers
+        // on a layer of their own, over anything that isn't one, whatever its
+        // z-index; giving the sidebar its own layer keeps the flyout on top.
+        <aside className="relative z-40 hidden h-screen shrink-0 bg-sidebar [transform:translateZ(0)] lg:flex print:hidden" ref={flyoutRef}>
           {railOnly ? (
             <>
               <Rail
