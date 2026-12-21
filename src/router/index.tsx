@@ -150,6 +150,7 @@ const OvertimeSheetPage = lazyPage(() => import('@/pages/overtime/OvertimeSheetP
 const WorkshopJobPage = lazyPage(() => import('@/pages/workshop/WorkshopJobPage'))
 const WorkshopPackagesPage = lazyPage(() => import('@/pages/workshop/WorkshopPackagesPage'))
 const WorkshopPackagePage = lazyPage(() => import('@/pages/workshop/WorkshopPackagePage'))
+const MyStagesPage = lazyPage(() => import('@/pages/workshop/MyStagesPage'))
 const CashAdvancesPage = lazyPage(() => import('@/pages/cash-advances/CashAdvancesPage'))
 const CashAdvanceFormPage = lazyPage(() => import('@/pages/cash-advances/CashAdvanceFormPage'))
 const TaxesPage = lazyPage(() => import('@/pages/taxes/TaxesPage'))
@@ -962,6 +963,8 @@ export const router = createBrowserRouter([
           // A project's work plan, its work orders as stages (606): read for everyone;
           // arranging is gated in-page and in the functions to PMs and operations.
           { path: 'work-plans', element: <WorkshopPackagesPage /> },
+          // A lead's phone view: the stages they lead, one tap for how far (writes are gated in the functions).
+          { path: 'work-plans/mine', element: <MyStagesPage /> },
           { path: 'work-plans/:id', element: <WorkshopPackagePage /> },
           // First called workshop packages: old links still land.
           { path: 'workshop/packages', element: <Navigate to="/work-plans" replace /> },

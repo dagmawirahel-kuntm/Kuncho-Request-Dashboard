@@ -431,7 +431,8 @@ export const RISK_PCT = 50
 export type OrderHealth = 'done' | 'late' | 'risk' | 'ok'
 /** Done, past its date, close to its date with little done, or fine. */
 export function orderHealth(w: Pick<StageOrder, 'status' | 'target_completion_date' | 'current_progress_pct'>, today = todayISO()): OrderHealth {
-  if (w.status === 'completed') return 'done'
+  // At 100% the work is done; the PM still closes the order.
+  if (w.status === 'completed' || Number(w.current_progress_pct ?? 0) >= 100) return 'done'
   const due = w.target_completion_date
   if (!due || w.status === 'cancelled') return 'ok'
   if (due < today) return 'late'
@@ -564,4 +565,43 @@ export function leadLoads(leadIds: string[], all: StageOrder[], byId: Map<string
     return { id, open, late: open.filter(w => orderHealth(w, today) === 'late').length, risk: open.filter(w => orderHealth(w, today) === 'risk').length,
       waiting: open.filter(w => waitingOn(w, byId)).length, done: mine.length - open.length }
   }).sort((a, b) => b.late - a.late || b.risk - a.risk || b.open.length - a.open.length)
+}
+
+/** Finished work: closed, or at 100% and waiting for the PM to close it. */
+export const workDone = (w: Pick<StageOrder, 'status' | 'current_progress_pct'>) => w.status === 'completed' || Number(w.current_progress_pct ?? 0) >= 100
+
+/**
+ * On a piece, the stage before this one (its orders) and what comes after it.
+ * Workshop pieces go fabrication, finishing, delivery, install, QC; on site
+ * (nothing to deliver) the paint goes on after the install.
+ */
+export function stageNeighbours(v: PieceView, w: StageOrder): { before: StageOrder[]; beforeStage: PackageStage | null; next: string | null } {
+  const p = v.piece
+  if (w.package_stage === 'dismantle') return { before: [], beforeStage: null, next: 'bring back' }
+  if (w.package_stage === 'repair') return { before: [], beforeStage: null, next: 'back in the store' }
+  type Step = { key: string; stage: PackageStage | null; orders: StageOrder[]; skip: boolean }
+  const fab: Step = { key: 'fabrication', stage: 'fabrication', orders: v.fabrication, skip: p.made_before && !v.fabrication.length }
+  const fin: Step = { key: 'finishing', stage: 'finishing', orders: v.finishing, skip: p.no_finishing && !v.finishing.length }
+  const ins: Step = { key: 'install', stage: 'install', orders: v.install, skip: p.no_install && !v.install.length }
+  const del: Step = { key: 'delivery', stage: null, orders: [], skip: p.no_delivery }
+  const qc: Step = { key: 'QC', stage: null, orders: [], skip: false }
+  const flow = p.no_delivery ? [fab, ins, fin, qc] : [fab, fin, del, ins, qc]
+  const i = flow.findIndex(x => x.stage === w.package_stage)
+  if (i < 0) return { before: [], beforeStage: null, next: null }
+  const before = [...flow.slice(0, i)].reverse().find(x => x.stage && x.orders.length)
+  const next = flow.slice(i + 1).find(x => !x.skip)
+  return { before: before?.orders ?? [], beforeStage: before?.stage ?? null, next: next?.key ?? null }
+}
+
+const weekDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+
+/** A lead's due line, with the weekday: "Due Wed 23 Dec · 2 days left", "3 days late · was due Sat 19 Dec". */
+export function dueLine(w: Pick<StageOrder, 'status' | 'target_completion_date' | 'current_progress_pct'>, today = todayISO()): string {
+  const due = w.target_completion_date
+  if (workDone(w)) return 'Done'
+  if (!due) return 'No due date set'
+  const n = daysBetween(today, due)
+  if (n < 0) return `${dayCount(-n)} late · was due ${weekDay(due)}`
+  if (n === 0) return `Due today, ${weekDay(due)}`
+  return `Due ${weekDay(due)} · ${dayCount(n)} left`
 }

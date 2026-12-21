@@ -6,9 +6,10 @@ import {
   Gauge,
   LocateFixed,
   FolderInput,
+  ListChecks,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
-import { useIsDriver, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
+import { useIsDriver, useLeadsPlanStage, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
 import { useOwnsBucket } from '@/lib/buckets'
 
 export interface NavItem {
@@ -34,6 +35,8 @@ export interface NavItem {
   showIfLogisticsOfficer?: boolean
   /** Shown to anyone whose staff record is a Driver, whatever their login role. */
   showIfDriver?: boolean
+  /** Shown to anyone who leads an open stage on a work plan: My Stages, their phone view. */
+  showIfPlanLead?: boolean
   // Shown to whoever owns a cost bucket (503), whatever their role: they
   // approve its spending before finance.
   showIfBucketOwner?: boolean
@@ -133,6 +136,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Subcontracts', to: '/subcontracts', icon: HardHat, roles: ['admin', 'executive', 'finance', 'project_manager', 'procurement_officer', 'operations_manager'] },
       { label: 'Work Orders', to: '/work-orders', icon: Hammer, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
       { label: 'Work Plans', to: '/work-plans', icon: Boxes, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
+      { label: 'My Stages', to: '/work-plans/mine', icon: ListChecks, roles: [], showIfPlanLead: true },
       { label: 'Workshop Day Sheet', to: '/workshop/sheet', icon: ClipboardCheck },
       { label: 'Design Packages', to: '/design', icon: PenTool },
       // Three queues, one per approval step: the PM's, finance's, then the
@@ -305,6 +309,7 @@ export function useNavItemVisible(): (item: NavItem) => boolean {
   const { hasAny: isForemanWithProjects } = useMySiteForemanProjects()
   const ownsBucket = useOwnsBucket()
   const { isDriver } = useIsDriver()
+  const leadsPlanStage = useLeadsPlanStage()
   return (item: NavItem) =>
     !item.roles
     // The login role, or one held as a badge (operations manager, 447).
@@ -326,4 +331,6 @@ export function useNavItemVisible(): (item: NavItem) => boolean {
     || (!!item.showIfBucketOwner && ownsBucket)
     // Drivers: My Trips is their landing page.
     || (!!item.showIfDriver && isDriver)
+    // Leads of a stage on a work plan: My Stages.
+    || (!!item.showIfPlanLead && leadsPlanStage)
 }
