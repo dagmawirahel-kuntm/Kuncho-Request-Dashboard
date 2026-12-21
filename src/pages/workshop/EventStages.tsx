@@ -8,13 +8,22 @@ import { Pill } from '@/components/record/Record'
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  EVENT_STATES, PIECE_STATE, STORE_OUTCOME, dismantleDay, dismantleOrderHref, eventDays, pieceLabel, returnTripHref, shortDay, woName, woTone,
-  type EventState, type PackageStage, type PieceView, type StageOrder, type StoreOutcome, type WorkshopPackage,
+  EVENT_STATES, LEFT_REASON, PIECE_STATE, STORE_OUTCOME, backCount, dismantleDay, dismantleOrderHref, eventDays, nothingBack, pieceLabel, returnTripHref, shortDay, woName, woTone,
+  type EventState, type LeftReason, type PackageStage, type PieceView, type StageOrder, type StoreOutcome, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
 // The event part of a work plan (615): after QC a piece is at the event, then
 // it is dismantled (by the order that takes the whole event down, or its own),
-// brought back to the workshop and checked in the store.
+// brought back to the workshop and checked in the store. A piece with a count
+// comes back by count (616): how many came back, why the rest stayed, and the
+// store splits what came back between reuse, repair and dispose.
+
+const n = (x: number | null | undefined) => Number(x ?? 0).toLocaleString()
+/** "8 kept in store · 2 to repair · 1 disposed", from the counts. */
+function storeSplit(p: WorkshopPiece) {
+  return ([['store_reuse_qty', 'kept in store'], ['store_repair_qty', 'to repair'], ['store_dispose_qty', 'disposed']] as const)
+    .filter(([k]) => Number(p[k] ?? 0) > 0).map(([k, t]) => `${n(p[k])} ${t}`).join(' · ')
+}
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 const input = 'w-full rounded border px-2 py-1.5 text-sm outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
@@ -36,6 +45,7 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
   onPlace: (pieceId: string, wo: StageOrder | null, stage: PackageStage) => void; onPickDismantle: () => void
 }) {
   const [checking, setChecking] = useState<{ ids: string[]; outcome: StoreOutcome } | null>(null)
+  const [counting, setCounting] = useState<WorkshopPiece | null>(null)
   const whole = pkg.dismantle_work_order_id ? byId.get(pkg.dismantle_work_order_id) : undefined
   const toReturn = views.filter(v => v.state === 'to_return')
   const toCheck = views.filter(v => v.state === 'to_check')
@@ -96,7 +106,7 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
                 <div key={p.id} className="grid grid-cols-1 items-stretch gap-2 border-t pt-2 md:grid-cols-[170px_repeat(4,minmax(0,1fr))] dark:border-slate-700">
                   <div className="flex flex-col justify-center gap-1">
                     <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{pieceLabel(p)}</span>
-                    {!p.no_dismantle && <span><Pill tone={phase ? st.tone : 'slate'}>{phase ? st.label : 'Being made'}</Pill></span>}
+                    {!p.no_dismantle && <span><Pill tone={nothingBack(p) ? 'slate' : phase ? st.tone : 'slate'}>{nothingBack(p) ? 'None came back' : phase ? st.label : 'Being made'}</Pill></span>}
                     {!p.no_dismantle && canArrange && !p.returned_at && <button disabled={busy} onClick={() => noDismantle(p.id, true)} title="The client keeps it, or it is given away" className="self-start text-xs text-slate-500 hover:text-brand hover:underline">It stays at the venue</button>}
                   </div>
                   {p.no_dismantle ? (
@@ -134,29 +144,36 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
                       </div>
                     </Cell>
                     <Cell n="8 · Bring back">{p.returned_at ? (
-                      <div className={`rounded-lg border px-3 py-2 ${TONE_CELL.green}`}>
-                        <span className="flex items-center gap-1 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300"><Truck className="h-3.5 w-3.5" /> Back at the workshop</span>
+                      <div className={`rounded-lg border px-3 py-2 ${nothingBack(p) ? TONE_CELL.slate : TONE_CELL.green}`}>
+                        <span className={`flex items-center gap-1 text-[13px] font-semibold ${nothingBack(p) ? 'text-slate-700 dark:text-slate-200' : 'text-emerald-800 dark:text-emerald-300'}`}><Truck className="h-3.5 w-3.5" /> {p.quantity != null && Number(p.left_qty ?? 0) > 0 ? `${n(backCount(p))} of ${n(p.quantity)} back` : 'Back at the workshop'}</span>
+                        {Number(p.left_qty ?? 0) > 0 && <span className="block text-xs font-medium text-amber-800 dark:text-amber-300">{n(p.left_qty)} {p.left_reason ? LEFT_REASON[p.left_reason] : 'stayed'}{p.left_note ? `: ${p.left_note}` : ''}</span>}
                         <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.returned_at)}{p.returned_by_name ? ` · ${p.returned_by_name}` : ''}</span>
-                        {canReturn && !p.store_outcome && <button disabled={busy} onClick={() => markBack([p.id], true)} className="mt-1 text-xs text-slate-500 hover:underline">Not back yet</button>}
+                        {canReturn && !p.store_outcome && <span className="mt-1 flex flex-wrap gap-x-3">
+                          {p.quantity != null && <button disabled={busy} onClick={() => setCounting(p)} className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-200">Count again</button>}
+                          <button disabled={busy} onClick={() => markBack([p.id], true)} className="text-xs text-slate-500 hover:underline">Not back yet</button>
+                        </span>}
                       </div>
                     ) : at('dismantle') >= 0 ? (
                       <div className={`flex flex-col gap-1 rounded-lg border border-dashed px-3 py-2 text-xs ${v.state === 'to_return' ? 'border-blue-300 dark:border-blue-800' : 'border-slate-300 dark:border-slate-600'}`}>
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{v.state === 'to_return' ? 'Dismantled, to bring back' : 'Once it is taken down'}</span>
                         <Link to={returnTripHref(pkg.project_id, project, v.dismantle[0]?.id ?? pkg.dismantle_work_order_id)} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
-                        {canReturn && <button disabled={busy} onClick={() => markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">Mark back</button>}
+                        {canReturn && <button disabled={busy} onClick={() => p.quantity != null ? setCounting(p) : markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">{p.quantity != null ? 'Mark back: how many?' : 'Mark back'}</button>}
                       </div>
                     ) : <div className={muted}>After it is dismantled</div>}</Cell>
-                    <Cell n="9 · Back in store">{p.store_outcome ? (
-                      <div className={`rounded-lg border px-3 py-2 ${TONE_CELL[STORE_OUTCOME[p.store_outcome].tone]}`}>
-                        <span className="flex items-center gap-1 text-[13px] font-semibold text-slate-800 dark:text-slate-100"><PackageCheck className="h-3.5 w-3.5" /> {STORE_OUTCOME[p.store_outcome].done}</span>
+                    <Cell n="9 · Back in store">{nothingBack(p) ? (
+                      <div className={muted}><span className="font-medium text-slate-600 dark:text-slate-300">Nothing came back</span>{p.left_reason ? `All ${LEFT_REASON[p.left_reason]}` : ''}</div>
+                    ) : p.store_outcome ? (
+                      <div className={`rounded-lg border px-3 py-2 ${TONE_CELL[p.store_outcome === 'mixed' ? (Number(p.store_repair_qty ?? 0) > 0 ? 'amber' : 'green') : STORE_OUTCOME[p.store_outcome].tone]}`}>
+                        <span className="flex items-center gap-1 text-[13px] font-semibold text-slate-800 dark:text-slate-100"><PackageCheck className="h-3.5 w-3.5" /> {p.store_outcome === 'mixed' ? 'Checked' : STORE_OUTCOME[p.store_outcome].done}</span>
+                        {p.quantity != null && storeSplit(p) && <span className="block text-xs font-medium text-slate-700 dark:text-slate-200">{storeSplit(p)}</span>}
                         {p.store_note && <span className="block text-xs text-slate-700 dark:text-slate-200">{p.store_note}</span>}
                         <span className="block text-xs text-slate-500">{p.store_checked_by_name}{p.store_checked_at ? ` · ${formatDate(p.store_checked_at)}` : ''}</span>
-                        {p.store_outcome === 'repair' && <RepairLine v={v} byId={byId} projectId={pkg.project_id} canArrange={canArrange} />}
-                        {canReturn && <button disabled={busy} onClick={() => uncheck(p.id)} className="mt-1 text-xs text-slate-500 hover:underline">Take back</button>}
+                        {(p.store_outcome === 'repair' || Number(p.store_repair_qty ?? 0) > 0) && <RepairLine v={v} byId={byId} projectId={pkg.project_id} canArrange={canArrange} />}
+                        {canReturn && <button disabled={busy} onClick={() => uncheck(p.id)} className="mt-1 block text-xs text-slate-500 hover:underline">Take back</button>}
                       </div>
                     ) : p.returned_at ? (
                       <div className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 ${TONE_CELL.amber}`}>
-                        <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">Check it</span>
+                        <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{p.quantity != null ? `Check the ${n(backCount(p))} back` : 'Check it'}</span>
                         {canReturn ? <span className="flex flex-wrap gap-1.5">
                           {(Object.keys(STORE_OUTCOME) as StoreOutcome[]).map(o => (
                             <button key={o} disabled={busy} onClick={() => setChecking({ ids: [p.id], outcome: o })} className="rounded-md border bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">{STORE_OUTCOME[o].label}</button>
@@ -173,7 +190,9 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
       )}
 
       {checking && <StoreDialog ids={checking.ids} outcome={checking.outcome} names={checking.ids.map(id => views.find(v => v.piece.id === id)?.piece.name ?? '')}
+        count={checking.ids.length === 1 ? backCount(views.find(v => v.piece.id === checking.ids[0])!.piece) : null}
         onClose={() => setChecking(null)} onSaved={() => setChecking(null)} run={run} />}
+      {counting && <ReturnDialog piece={counting} run={run} onClose={() => setCounting(null)} onSaved={() => setCounting(null)} />}
     </section>
   )
 }
@@ -184,38 +203,96 @@ function RepairLine({ v, byId, projectId, canArrange }: { v: PieceView; byId: Ma
       {v.repair.map(w => <Link key={w.id} to={`/work-orders/${w.id}`} className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-200">{w.code} {woName(w)} · {woTone(w, byId).label}</Link>)}
     </span>
   )
-  return canArrange ? <Link to={`/workshop/job/new?project=${projectId}&piece=${v.piece.id}&stage=repair`} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Raise the repair work order</Link> : null
+  return canArrange ? <Link to={`/workshop/job/new?project=${projectId}&piece=${v.piece.id}&stage=repair`} className="mt-1 flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Raise the repair work order</Link> : null
 }
 
-function StoreDialog({ ids, outcome: first, names, run, onClose, onSaved }: {
+function StoreDialog({ ids, outcome: first, names, count, run, onClose, onSaved }: {
   ids: string[]; outcome: StoreOutcome; names: string[]; run: Run; onClose: () => void; onSaved: () => void
+  /** How many came back, for one piece with a count: the store splits it. */
+  count: number | null
 }) {
   const [outcome, setOutcome] = useState<StoreOutcome>(first)
+  const split = count != null && count > 1
+  const [qty, setQty] = useState<Record<StoreOutcome, string>>({ reuse: first === 'reuse' ? String(count ?? '') : '0', repair: first === 'repair' ? String(count ?? '') : '0', dispose: first === 'dispose' ? String(count ?? '') : '0' })
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const many = ids.length > 1
+  const num = (o: StoreOutcome) => Number(qty[o] || 0)
+  const total = num('reuse') + num('repair') + num('dispose')
+  const disposing = split ? num('dispose') > 0 : outcome === 'dispose'
+  const all = (o: StoreOutcome) => { setOutcome(o); setQty({ reuse: '0', repair: '0', dispose: '0', [o]: String(count ?? '') }) }
   async function save() {
     setBusy(true)
-    const ok = await run(() => supabase.rpc('check_workshop_pieces_in_store', { p_pieces: ids, p_outcome: outcome, p_note: note.trim() || null, p_undo: false }),
-      many ? `${ids.length} pieces checked: ${STORE_OUTCOME[outcome].done.toLowerCase()}` : `${names[0]}: ${STORE_OUTCOME[outcome].done.toLowerCase()}`)
+    const ok = split
+      ? await run(() => supabase.rpc('check_workshop_piece_counts', { p_piece: ids[0], p_reuse: num('reuse'), p_repair: num('repair'), p_dispose: num('dispose'), p_note: note.trim() || null }), `${names[0]}: checked`)
+      : await run(() => supabase.rpc('check_workshop_pieces_in_store', { p_pieces: ids, p_outcome: outcome, p_note: note.trim() || null, p_undo: false }),
+        many ? `${ids.length} pieces checked: ${STORE_OUTCOME[outcome].done.toLowerCase()}` : `${names[0]}: ${STORE_OUTCOME[outcome].done.toLowerCase()}`)
     setBusy(false)
     if (ok) onSaved()
   }
+  const kinds = Object.keys(STORE_OUTCOME) as StoreOutcome[]
   return (
     <ActionDialog title={many ? `Check ${ids.length} pieces in the store` : `Check ${names[0]} in the store`}
-      description={many ? names.join(', ') : 'Back from the event: what happens to it now?'}
-      confirmLabel="Save" busy={busy} canConfirm={outcome !== 'dispose' || !!note.trim()} onConfirm={save} onClose={onClose}>
+      description={many ? names.join(', ') : split ? `${count} came back: how many of them are reused, repaired or disposed?` : 'Back from the event: what happens to it now?'}
+      confirmLabel="Save" busy={busy} canConfirm={(!disposing || !!note.trim()) && (!split || total === count)} onConfirm={save} onClose={onClose}>
       <div className="grid grid-cols-3 gap-2">
-        {(Object.keys(STORE_OUTCOME) as StoreOutcome[]).map(o => (
-          <button key={o} type="button" onClick={() => setOutcome(o)}
-            className={`rounded-lg border px-2 py-2 text-sm ${outcome === o ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{STORE_OUTCOME[o].label}</button>
+        {kinds.map(o => (
+          <button key={o} type="button" onClick={() => all(o)}
+            className={`rounded-lg border px-2 py-2 text-sm ${(split ? num(o) === count : outcome === o) ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{split ? `All ${STORE_OUTCOME[o].label.toLowerCase()}` : STORE_OUTCOME[o].label}</button>
         ))}
       </div>
-      <p className="text-xs text-slate-500">{outcome === 'reuse' ? 'Kept in the store for the next event.' : outcome === 'repair' ? 'Damaged: raise a repair work order for it next.' : 'Broken or not worth keeping: say why.'}</p>
+      {split ? <>
+        <div className="grid grid-cols-3 gap-2">
+          {kinds.map(o => (
+            <div key={o}><span className={label}>{STORE_OUTCOME[o].label}</span>
+              <input className={input} inputMode="numeric" value={qty[o]} onChange={e => setQty(q => ({ ...q, [o]: e.target.value.replace(/[^0-9.]/g, '') }))} /></div>
+          ))}
+        </div>
+        <p className={`text-xs ${total === count ? 'text-slate-500' : 'font-semibold text-red-600'}`}>{total === count ? `All ${count} counted.` : `${total} of ${count} counted: they must add up to ${count}.`}</p>
+      </> : <p className="text-xs text-slate-500">{outcome === 'reuse' ? 'Kept in the store for the next event.' : outcome === 'repair' ? 'Damaged: raise a repair work order for it next.' : 'Broken or not worth keeping: say why.'}</p>}
       <div>
-        <span className={label}>{outcome === 'reuse' ? 'Where it is kept (optional)' : outcome === 'repair' ? 'What is broken (optional)' : 'Why it is disposed'}</span>
-        <input className={input} value={note} onChange={e => setNote(e.target.value)} placeholder={outcome === 'reuse' ? 'e.g. Store B, top shelf' : outcome === 'repair' ? 'e.g. Two legs cracked' : 'e.g. MDF swollen from the rain'} />
+        <span className={label}>{split ? (disposing ? 'Note: why some are disposed (and where the rest are kept)' : 'Note (optional): where they are kept, what is broken') : outcome === 'reuse' ? 'Where it is kept (optional)' : outcome === 'repair' ? 'What is broken (optional)' : 'Why it is disposed'}</span>
+        <input className={input} value={note} onChange={e => setNote(e.target.value)} placeholder={disposing ? 'e.g. MDF swollen from the rain' : outcome === 'repair' ? 'e.g. Two legs cracked' : 'e.g. Store B, top shelf'} />
       </div>
+    </ActionDialog>
+  )
+}
+
+/** Bring back a piece with a count: how many came back, and why the rest stayed. */
+function ReturnDialog({ piece, run, onClose, onSaved }: { piece: WorkshopPiece; run: Run; onClose: () => void; onSaved: () => void }) {
+  const total = Number(piece.quantity)
+  const [back, setBack] = useState(String(piece.returned_at ? backCount(piece) ?? total : total))
+  const [reason, setReason] = useState<LeftReason | null>(piece.left_reason)
+  const [note, setNote] = useState(piece.left_note ?? '')
+  const [busy, setBusy] = useState(false)
+  const b = Number(back || 0)
+  const ok = back !== '' && b >= 0 && b <= total && (b === total || !!reason)
+  async function save() {
+    setBusy(true)
+    const done = await run(() => supabase.rpc('mark_workshop_piece_returned_count', { p_piece: piece.id, p_back: b, p_left_reason: b < total ? reason : null, p_left_note: b < total ? note.trim() || null : null, p_trip: null }),
+      b === total ? `${piece.name}: all ${total} back` : `${piece.name}: ${b} of ${total} back`)
+    setBusy(false)
+    if (done) onSaved()
+  }
+  return (
+    <ActionDialog title={`Bring back ${piece.name}`} description={`${total} went to the event. How many came back to the workshop?`}
+      confirmLabel="Save" busy={busy} canConfirm={ok} onConfirm={save} onClose={onClose}>
+      <div className="flex items-end gap-3">
+        <div className="w-28"><span className={label}>Came back</span><input className={input} inputMode="numeric" value={back} onChange={e => setBack(e.target.value.replace(/[^0-9.]/g, ''))} /></div>
+        <span className="pb-2 text-sm text-slate-500">of {total}</span>
+        {b !== total && <button type="button" onClick={() => setBack(String(total))} className="pb-2 text-xs font-semibold text-blue-700 hover:underline">All {total}</button>}
+      </div>
+      {b > total && <p className="text-xs font-semibold text-red-600">Only {total} went to the event.</p>}
+      {b < total && back !== '' && <>
+        <p className={label}>Why did the other {total - b} stay?</p>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(Object.keys(LEFT_REASON) as LeftReason[]).map(r => (
+            <button key={r} type="button" onClick={() => setReason(r)}
+              className={`rounded-lg border px-2 py-2 text-sm first-letter:uppercase ${reason === r ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{LEFT_REASON[r]}</button>
+          ))}
+        </div>
+        <div><span className={label}>Note (optional)</span><input className={input} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. The client kept the frames for next year" /></div>
+      </>}
     </ActionDialog>
   )
 }
