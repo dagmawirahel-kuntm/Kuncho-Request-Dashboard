@@ -277,6 +277,8 @@ const WorkOrderUnitCostsPage = lazyPage(() => import('@/pages/work-orders/WorkOr
 const WorkshopDaySheetPage = lazyPage(() => import('@/pages/workshop/WorkshopDaySheetPage'))
 const WorkOrderFormPage = lazyPage(() => import('@/pages/work-orders/WorkOrderFormPage'))
 const WorkOrderDetailPage = lazyPage(() => import('@/pages/work-orders/WorkOrderDetailPage'))
+const MaintenancePage = lazyPage(() => import('@/pages/maintenance/MaintenancePage'))
+const MaintenanceJobPage = lazyPage(() => import('@/pages/maintenance/MaintenanceJobPage'))
 const RolesPage = lazyPage(() => import('@/pages/roles/RolesPage'))
 const RolePrintPage = lazyPage(() => import('@/pages/roles/RolePrintPage'))
 const PersonSkillsPage = lazyPage(() => import('@/pages/roles/PersonSkillsPage'))
@@ -952,6 +954,9 @@ export const router = createBrowserRouter([
           // ── Work orders: read for everyone; write gated to
           // admin/manager/operations_manager/project_manager, matching
           // work_orders/work_order_labor/work_order_materials RLS (128).
+          // Maintenance by trade (617): read and report for everyone; the work is gated in the functions.
+          { path: 'maintenance', element: <MaintenancePage /> },
+          { path: 'maintenance/:id', element: <MaintenanceJobPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'workshop/sheet', element: <WorkshopDaySheetPage /> },
           // A project's work plan, its work orders as stages (606): read for everyone;

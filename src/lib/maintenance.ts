@@ -1,0 +1,225 @@
+import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
+import type { DeliveryPhoto } from '@/types/database'
+
+// Maintenance (617): looking after our own places and machines, by trade.
+// Anyone reports a fault; it goes to the trade's person (the electrician for
+// electrical). Planned checks repeat; a line that fails becomes a job.
+// Costs (hours × day cost, materials) only for the roles that see job costs.
+
+export type Trade = 'electrical' | 'mechanical' | 'plumbing' | 'carpentry' | 'building' | 'other'
+export const TRADES: { value: Trade; label: string; emoji: string; hint: string }[] = [
+  { value: 'electrical', label: 'Electrical', emoji: '💡', hint: 'Power, wiring, lights, boards, motors' },
+  { value: 'mechanical', label: 'Mechanical', emoji: '⚙️', hint: 'Machines, compressor, belts, bearings' },
+  { value: 'plumbing', label: 'Plumbing', emoji: '🚰', hint: 'Water, drains, toilets' },
+  { value: 'carpentry', label: 'Carpentry', emoji: '🪚', hint: 'Doors, benches, shelves' },
+  { value: 'building', label: 'Building', emoji: '🧱', hint: 'Roof, walls, floor, windows' },
+  { value: 'other', label: 'Other', emoji: '🔧', hint: 'Anything else' },
+]
+export const tradeOf = (t: string) => TRADES.find(x => x.value === t) ?? TRADES[TRADES.length - 1]
+
+export type JobStatus = 'reported' | 'in_progress' | 'on_hold' | 'done' | 'cancelled'
+export const JOB_STATUS: Record<JobStatus, { label: string; tone: 'slate' | 'blue' | 'amber' | 'green' | 'red' }> = {
+  reported: { label: 'Reported', tone: 'slate' },
+  in_progress: { label: 'Being fixed', tone: 'blue' },
+  on_hold: { label: 'Waiting', tone: 'amber' },
+  done: { label: 'Fixed', tone: 'green' },
+  cancelled: { label: 'Cancelled', tone: 'slate' },
+}
+export type Priority = 'urgent' | 'high' | 'normal' | 'low'
+export const PRIORITY: Record<Priority, { label: string; tone: 'red' | 'amber' | 'slate' }> = {
+  urgent: { label: 'Urgent', tone: 'red' },
+  high: { label: 'High', tone: 'amber' },
+  normal: { label: 'Normal', tone: 'slate' },
+  low: { label: 'Low', tone: 'slate' },
+}
+export const maintCard = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
+export const isOpen = (s: string) => s !== 'done' && s !== 'cancelled'
+
+export interface MaintJob {
+  id: string; code: string; kind: 'fault' | 'check' | 'improvement'; trade: Trade; title: string; details: string | null
+  property_id: string | null; place_name: string | null; location_note: string | null
+  machine_id: string | null; machine_code: string | null; machine_name: string | null
+  stops_work: boolean; priority: Priority; status: JobStatus
+  assigned_staff_id: string | null; assigned_name: string | null
+  reported_by: string | null; reported_by_staff_id: string | null; reported_by_name: string | null; reported_at: string
+  due_date: string | null; started_at: string | null; done_at: string | null
+  down_from: string | null; back_up_at: string | null; hold_reason: string | null; fix_note: string | null; cancel_reason: string | null
+  photos: DeliveryPhoto[]; after_photos: DeliveryPhoto[]; check_run_id: string | null
+  cost_project_id: string | null; cost_bucket: string | null
+  is_down: boolean; down_hours: number | null; hours: number; material_lines: number; priority_rank: number; overdue: boolean
+  created_at: string; updated_at: string
+}
+export interface MaintCheck {
+  id: string; title: string; trade: Trade; property_id: string | null; place_name: string | null
+  machine_id: string | null; machine_code: string | null; machine_name: string | null
+  items: string[]; every_n: number; every_unit: 'day' | 'week' | 'month'
+  assigned_staff_id: string | null; assigned_name: string | null; next_due: string; active: boolean; days_to_due: number
+  last_run_date: string | null; last_done_by: string | null; last_failed: number | null
+}
+export interface MaintMachine {
+  id: string; code: string; name: string; trade: Trade; property_id: string | null; place_name: string | null; location_note: string | null
+  make: string | null; model: string | null; serial_number: string | null; fixed_asset_id: string | null
+  status: 'in_use' | 'stored' | 'retired'; notes: string | null; photos: DeliveryPhoto[]
+  is_down: boolean; open_jobs: number; faults_12m: number; down_hours_12m: number; last_fault_at: string | null; next_check: string | null
+}
+export interface MaintTime { id: string; job_id: string; staff_id: string; work_date: string; hours: number; note: string | null }
+export interface MaintMaterial { id: string; source: 'store' | 'bought'; description: string; quantity: number | null; unit: string | null; amount: number | null; created_at: string }
+export interface MaintCost { job_id: string; labour: number; materials: number; total: number; hours: number; unpriced_hours: number }
+export interface MaintMonthCost { month: string; place_name: string; trade: Trade; jobs: number; faults: number; labour: number | null; materials: number | null; total: number | null; down_hours: number }
+
+export const everyLabel = (n: number, unit: string) => n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`
+
+/** How long ago / how long, in words ("3 h", "2 days"). */
+export function hoursWord(h: number | null | undefined) {
+  if (h == null) return ''
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`
+  if (h < 48) return `${Math.round(h)} h`
+  return `${Math.round(h / 24)} days`
+}
+
+export function useMaintJobs() {
+  return useQuery({
+    queryKey: ['maint-jobs'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_jobs').select('*').order('reported_at', { ascending: false }).limit(1000)
+      if (error) throw error
+      return (data ?? []) as MaintJob[]
+    },
+  })
+}
+export function useMaintJob(id: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-job', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_jobs').select('*').eq('id', id!).maybeSingle()
+      if (error) throw error
+      return data as MaintJob | null
+    },
+    enabled: !!id,
+  })
+}
+export function useMaintChecks() {
+  return useQuery({
+    queryKey: ['maint-checks'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_checks').select('*').order('next_due')
+      if (error) throw error
+      return (data ?? []) as MaintCheck[]
+    },
+  })
+}
+export function useMaintMachines() {
+  return useQuery({
+    queryKey: ['maint-machines'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_machines').select('*').order('code')
+      if (error) throw error
+      return (data ?? []) as MaintMachine[]
+    },
+  })
+}
+export function useMaintPlaces() {
+  return useQuery({
+    queryKey: ['maint-places'],
+    staleTime: 300000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_places').select('id, name, property_type, purpose').order('name')
+      if (error) throw error
+      return (data ?? []) as { id: string; name: string; property_type: string | null; purpose: string | null }[]
+    },
+  })
+}
+export function useMaintBuckets() {
+  return useQuery({
+    queryKey: ['maint-buckets'],
+    staleTime: 300000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_buckets').select('id, project_name').order('project_name')
+      if (error) throw error
+      return (data ?? []) as { id: string; project_name: string }[]
+    },
+  })
+}
+export function useTradePeople() {
+  return useQuery({
+    queryKey: ['maint-trade-people'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('maint_trade_people').select('trade, staff_id, sort_order').order('sort_order')
+      if (error) throw error
+      return (data ?? []) as { trade: Trade; staff_id: string; sort_order: number }[]
+    },
+  })
+}
+export function useIsMaintManager() {
+  return useQuery({
+    queryKey: ['maint-is-manager'],
+    staleTime: 300000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_is_manager')
+      if (error) throw error
+      return !!data
+    },
+  })
+}
+export function useMaintTime(jobId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-time', jobId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('maint_job_time').select('id, job_id, staff_id, work_date, hours, note').eq('job_id', jobId!).order('work_date', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as MaintTime[]
+    },
+    enabled: !!jobId,
+  })
+}
+export function useMaintMaterials(jobId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-materials', jobId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_job_material_lines', { p_job: jobId! })
+      if (error) throw error
+      return (data ?? []) as MaintMaterial[]
+    },
+    enabled: !!jobId,
+  })
+}
+/** Costs per job; empty for anyone who doesn't see job costs. */
+export function useMaintCosts(enabled = true) {
+  return useQuery({
+    queryKey: ['maint-costs'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_job_costs')
+      if (error) throw error
+      return new Map(((data ?? []) as MaintCost[]).map(c => [c.job_id, c]))
+    },
+    enabled,
+  })
+}
+export function useMaintCostByMonth(months: number, enabled = true) {
+  return useQuery({
+    queryKey: ['maint-cost-by-month', months],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_cost_by_month', { p_months: months })
+      if (error) throw error
+      return (data ?? []) as MaintMonthCost[]
+    },
+    enabled,
+  })
+}
+export function useMaintCheckRuns(checkId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-check-runs', checkId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('maint_check_runs').select('id, run_date, done_by_staff_id, results, note').eq('check_id', checkId!).order('run_date', { ascending: false }).limit(12)
+      if (error) throw error
+      return (data ?? []) as { id: string; run_date: string; done_by_staff_id: string | null; results: { item: string; ok: boolean; note?: string }[]; note: string | null }[]
+    },
+    enabled: !!checkId,
+  })
+}
+
+export function refreshMaint(qc: QueryClient, jobId?: string) {
+  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month']) qc.invalidateQueries({ queryKey: [k] })
+  if (jobId) for (const k of ['maint-job', 'maint-time', 'maint-materials']) qc.invalidateQueries({ queryKey: [k, jobId] })
+}
