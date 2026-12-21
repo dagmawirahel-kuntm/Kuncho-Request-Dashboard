@@ -240,6 +240,7 @@ const LabourWorkersPage = lazyPage(() => import('@/pages/labour/LabourWorkersPag
 const LabourPayRequestPage = lazyPage(() => import('@/pages/labour/LabourPayRequestPage'))
 const LabourDaySheetPage = lazyPage(() => import('@/pages/labour/LabourDaySheetPage'))
 const LabourWeekByJobPage = lazyPage(() => import('@/pages/labour/LabourWeekByJobPage'))
+const ControlPanelPage = lazyPage(() => import('@/pages/control/ControlPanelPage'))
 const LabourCrewPage = lazyPage(() => import('@/pages/labour/LabourCrewPage'))
 const LabourPmWorkersPage = lazyPage(() => import('@/pages/labour/LabourPmWorkersPage'))
 const LabourRatesPage = lazyPage(() => import('@/pages/labour/LabourRatesPage'))
@@ -364,6 +365,11 @@ export const router = createBrowserRouter([
             ],
           },
           { path: 'staff/:id', element: <StaffDetailPage /> },
+          {
+            // The control panel (615): admin and operations; the database checks it too.
+            element: <ProtectedRoute allowedRoles={['admin', 'operations_manager']} />,
+            children: [{ path: 'control-panel', element: <ControlPanelPage /> }],
+          },
           {
             // Match RLS: only these roles can write stock tables
             element: <ProtectedRoute allowedRoles={['admin', 'executive', 'stock_manager', 'procurement_officer']} />,
