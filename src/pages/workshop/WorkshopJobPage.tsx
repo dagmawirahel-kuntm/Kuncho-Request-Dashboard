@@ -64,7 +64,7 @@ export default function WorkshopJobPage() {
     setSaving(false)
     if (error) { toast(error.message, 'error'); return }
     const { id: woId, code } = data as { id: string; code: string | null }
-    if (forPiece && (forStage === 'fabrication' || forStage === 'finishing')) {
+    if (forPiece && (forStage === 'fabrication' || forStage === 'finishing' || forStage === 'repair')) {
       const placed = await supabase.rpc('place_work_order', { p_wo: woId, p_piece: forPiece, p_stage: forStage, p_after: null })
       if (placed.error) toast(`Registered, but not put on the piece: ${placed.error.message}`, 'error')
       for (const k of ['workshop-packages', 'workshop-package']) qc.invalidateQueries({ queryKey: [k] })

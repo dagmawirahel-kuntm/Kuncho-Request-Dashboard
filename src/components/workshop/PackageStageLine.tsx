@@ -9,8 +9,9 @@ import { STAGE_LABEL, useProjectPackage, type PackageStage } from '@/lib/worksho
  * stage of (606), and the order it comes after when that one isn't done.
  * An order not on the plan yet gets a link to place it.
  */
-export function PackageStageLine({ wo }: { wo: { project_id: string; work_type?: string | null; status: string; package_piece_id?: string | null; package_stage?: string | null; after_work_order_id?: string | null } }) {
-  const { data: packageId } = useProjectPackage(wo.project_id)
+export function PackageStageLine({ wo }: { wo: { id: string; project_id: string; work_type?: string | null; status: string; package_piece_id?: string | null; package_stage?: string | null; after_work_order_id?: string | null } }) {
+  const { data: plan } = useProjectPackage(wo.project_id)
+  const packageId = plan?.id
   const { data } = useQuery({
     queryKey: ['work-order', 'package-stage', wo.package_piece_id, wo.after_work_order_id],
     enabled: !!wo.package_piece_id,
@@ -23,6 +24,14 @@ export function PackageStageLine({ wo }: { wo: { project_id: string; work_type?:
     },
   })
   if (!packageId) return null
+  // The job order that takes a whole event down (615).
+  if (!wo.package_piece_id && plan?.dismantle_work_order_id === wo.id) return (
+    <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+      <Boxes className="h-3.5 w-3.5" />
+      <Link to={`/work-plans/${packageId}`} className="font-medium text-slate-700 hover:text-brand hover:underline dark:text-slate-200">Dismantles the whole event</Link>
+      <span>in the work plan</span>
+    </p>
+  )
   if (!wo.package_piece_id) {
     if (wo.status === 'cancelled' || wo.status === 'completed') return null
     return (
