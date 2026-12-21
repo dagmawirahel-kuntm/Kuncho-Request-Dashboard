@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, CalendarClock, CheckCircle2, Hammer, Pencil, Plus, Truck, Users, ListChecks, Clock, PartyPopper } from 'lucide-react'
@@ -11,11 +11,11 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, dismantleOrderHref, eventDays, isFinished, leadLoads, returnTripHref, nextSteps, orderDue, orderPct, planColors, planDue, planSummary, timingSteps, todayISO,
+  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, dismantleOrderHref, eventDays, isFinished, leadLoads, returnTripHref, nextSteps, orderDue, orderPct, planColors, planDue, planSummary, timingSteps, todayISO,
   usePieceTrips, pieceFromOrder, pieceLabel, piecesView, useAllPackages, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
-  type BuildStage, type EventState, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type WorkshopPiece,
+  type BuildStage, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
-import { DismantleDialog, EventDialog, EventSection } from './EventStages'
+import { DismantleDialog, EventCells, EventDialog, EventStrip } from './EventStages'
 import { TripLine } from '@/components/workshop/TripLine'
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
@@ -165,12 +165,11 @@ export default function WorkshopPackagePage() {
     done: views.filter(v => isFinished(v, pkg)).length,
   }
 
-  // Once the event is on, what comes after it is the work: it goes first.
-  const eventFirst = views.some(v => EVENT_STATES.includes(v.state as EventState))
-  const eventSection = (
-    <EventSection pkg={pkg} project={project} views={views} byId={byId} trips={trips} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
-      onPlace={(pieceId, wo, stage) => setPlacing({ wo, pieceId, stage })} onPickDismantle={() => setPickDismantle(true)} />
-  )
+  // An event plan runs each piece 1 to 9 in one row: making it, then the
+  // event, dismantle, bring back and the store. The row scrolls to where the
+  // earliest unfinished piece is.
+  const isEvent = !!pkg.is_event
+  const firstCol = views.length ? Math.min(...views.filter(v => !isFinished(v, pkg)).map(v => STATE_COL[v.state] ?? 1), 9) : 1
 
   const finished = summary?.health === 'finished'
   const due = planDue(pkg, finished, today)
@@ -214,33 +213,43 @@ export default function WorkshopPackagePage() {
         </div>
       </section>
 
-      {pkg.is_event && eventFirst && eventSection}
-
-      <section className={`${card} overflow-hidden`}>
+      <section id="stages" className={`${card} overflow-hidden`}>
         <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
-          <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{pkg.is_event ? 'Making it: each piece, stage by stage' : 'Each piece, stage by stage'}</h2>
-          <span className="text-xs text-slate-500">Each box: who leads it, how far it is, when it's due</span>
+          <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Each piece, stage by stage</h2>
+          <span className="text-xs text-slate-500">{isEvent ? 'Left to right, 1 to 9: made, delivered, installed, at the event, then brought back' : "Each box: who leads it, how far it is, when it's due"}</span>
           {canArrange && <button onClick={() => setEditing('new')} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200"><Plus className="h-3.5 w-3.5" /> Add a piece</button>}
         </header>
         {views.length === 0 ? (
           <p className="p-6 text-center text-sm text-slate-500">No pieces yet.{canArrange ? (unplaced.length ? ' Make the work orders below pieces in one tap, or add the pieces being made or built (barstools, a sofa, the gypsum ceiling) and put each work order on its piece.' : ' Add the pieces being made or built (barstools, a sofa, the gypsum ceiling), then put each work order on its piece.') : ''}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <div className="space-y-2 p-4 md:min-w-[1040px]">
-              <div className="hidden grid-cols-[170px_repeat(5,minmax(0,1fr))] gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:grid">
-                <span>Piece</span><span>1 · Fabrication</span><span>2 · Finishing</span><span>3 · Delivery</span><span>4 · Install</span><span>5 · QC</span>
+          <>
+          {isEvent && <EventStrip pkg={pkg} project={project} views={views} byId={byId} trips={trips} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
+            onPickDismantle={() => setPickDismantle(true)} />}
+          <StageScroller col={isEvent ? firstCol : 1}>
+            <div className={`space-y-2 p-4 ${isEvent ? 'md:min-w-[1580px]' : 'md:min-w-[1040px]'}`}>
+              {isEvent && (
+                <div className={`hidden ${GRID_EVENT} gap-2 text-[11px] font-semibold uppercase tracking-wide md:grid`}>
+                  <span className={`${STICKY} bg-white dark:bg-slate-800`} />
+                  <span className="col-span-5 border-b-2 border-slate-300 pb-1 text-slate-600 dark:border-slate-600 dark:text-slate-300">Making it</span>
+                  <span className="col-span-4 flex items-center gap-1 border-b-2 border-blue-300 pb-1 pl-3 text-blue-700 dark:border-blue-800 dark:text-blue-300"><PartyPopper className="h-3.5 w-3.5" /> The event{eventDays(pkg) ? ` · ${eventDays(pkg)}` : ''}, then back to the store</span>
+                </div>
+              )}
+              <div className={`hidden ${isEvent ? GRID_EVENT : GRID_MAKE} gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:grid`}>
+                <span className={isEvent ? `${STICKY} bg-white dark:bg-slate-800` : ''}>Piece</span>
+                {(isEvent ? STAGE_COLS : STAGE_COLS.slice(0, 5)).map((t, i) => <span key={t} data-col={i + 1} className={i === 5 ? 'border-l-2 border-blue-200 pl-3 dark:border-blue-900' : ''}>{i + 1} · {t}</span>)}
               </div>
               {views.map(v => (
                 <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} pkg={pkg} trips={trips} today={today} clash={clashPieces.has(v.piece.id)}
                   onEdit={() => setEditing(v.piece)} onPlace={(wo, stage) => setPlacing({ wo, pieceId: v.piece.id, stage })} onSkip={(stage, on) => skip(v.piece, stage, on)}
-                  onQc={undo => signQc(v.piece, undo)} onDelivered={undo => delivered(v.piece, undo)} />
+                  onQc={undo => signQc(v.piece, undo)} onDelivered={undo => delivered(v.piece, undo)}
+                  after={isEvent ? <EventCells pkg={pkg} project={project} v={v} byId={byId} trips={trips} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
+                    onPlace={(pieceId, wo, stage) => setPlacing({ wo, pieceId, stage })} /> : undefined} />
               ))}
             </div>
-          </div>
+          </StageScroller>
+          </>
         )}
       </section>
-
-      {pkg.is_event && !eventFirst && eventSection}
 
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[999_1_520px] space-y-4">
@@ -260,8 +269,8 @@ export default function WorkshopPackagePage() {
                   }
                   else if (s.kind === 'event_dates' && canArrange) act = <button onClick={() => setEventEdit(true)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Set the days</button>
                   else if (s.kind === 'add_dismantle' && canArrange) act = <span className="flex gap-3"><Link to={dismantleOrderHref(pkg, project)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Raise it</Link><button onClick={() => setPickDismantle(true)} className="text-sm text-slate-500 hover:underline">Pick one</button></span>
-                  else if (s.kind === 'return') act = <span className="flex flex-wrap items-center gap-3">{toReturn.some(v => !v.piece.return_trip_id) ? <Link to={returnTripHref(pkg, project, pkg.dismantle_work_order_id, toReturn.filter(v => !v.piece.return_trip_id).map(v => v.piece.id))} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link> : <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Trip booked</a>}{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
-                  else if (s.kind === 'store_check') act = <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Check them</a>
+                  else if (s.kind === 'return') act = <span className="flex flex-wrap items-center gap-3">{toReturn.some(v => !v.piece.return_trip_id) ? <Link to={returnTripHref(pkg, project, pkg.dismantle_work_order_id, toReturn.filter(v => !v.piece.return_trip_id).map(v => v.piece.id))} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link> : <a href="#stages" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Trip booked</a>}{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
+                  else if (s.kind === 'store_check') act = <a href="#stages" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Check them</a>
                   else if (s.kind === 'dates' && w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Fix the dates</Link>
                   else if (w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link>
                   return (
@@ -337,9 +346,35 @@ export default function WorkshopPackagePage() {
 type SkipStage = BuildStage | 'delivery'
 const SKIP_TEXT: Record<SkipStage, string> = { fabrication: 'Not needed: made before, or built on site', finishing: 'No finishing needed', delivery: 'Nothing to deliver: built on site', install: 'Nothing to install' }
 
-function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clash, onEdit, onPlace, onSkip, onQc, onDelivered }: {
+const GRID_MAKE = 'md:grid-cols-[170px_repeat(5,minmax(0,1fr))]'
+const GRID_EVENT = 'md:grid-cols-[180px_repeat(9,minmax(0,1fr))]'
+/** The piece column stays put while an event row scrolls sideways. */
+const STICKY = 'md:sticky md:left-0 md:z-10'
+const STAGE_COLS = ['Fabrication', 'Finishing', 'Delivery', 'Install', 'QC', 'Live', 'Dismantle', 'Bring back', 'Back in store']
+/** Which column a piece is at, 1 to 9. */
+const STATE_COL: Partial<Record<PieceView['state'], number>> = {
+  not_started: 1, empty: 1, fabrication: 1, finishing: 2, to_deliver: 3, install: 4, qc: 5, done: 5,
+  live: 6, dismantle: 7, to_return: 8, to_check: 9, stored: 9,
+}
+
+/** Scrolls sideways so the column where the work is now sits near the left, next to the piece names. */
+function StageScroller({ col, children }: { col: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = ref.current
+    if (!box || col <= 2 || box.scrollWidth <= box.clientWidth) return
+    const head = box.querySelector<HTMLElement>(`[data-col="${col - 1}"]`)
+    // Put the stage before it just right of the piece names (180px and the padding).
+    if (head) box.scrollLeft = Math.max(0, head.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft - 204)
+  }, [col])
+  return <div ref={ref} className="overflow-x-auto">{children}</div>
+}
+
+function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clash, after, onEdit, onPlace, onSkip, onQc, onDelivered }: {
   v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean
   pkg: { id: string; project_id: string }; trips: Map<string, PieceTrip>; today: string; clash: boolean
+  /** An event plan's stages 6 to 9, after QC in the same row. */
+  after?: ReactNode
   onEdit: () => void; onPlace: (wo: StageOrder | null, stage: BuildStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
 }) {
   const p = v.piece
@@ -417,8 +452,8 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clas
   const flag = slipping ? { text: `${STAGE_LABEL[slipping.w.package_stage ?? 'fabrication']} ${slipping.h === 'late' ? 'late' : 'at risk'}`, cls: slipping.h === 'late' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300' }
     : clash ? { text: 'Dates out of order', cls: 'text-amber-800 dark:text-amber-300' } : null
   return (
-    <div className="grid grid-cols-1 items-stretch gap-2 border-t pt-2 md:grid-cols-[170px_repeat(5,minmax(0,1fr))] dark:border-slate-700">
-      <div className="flex flex-col justify-center gap-1">
+    <div className={`grid grid-cols-1 items-stretch gap-2 border-t pt-2 ${after ? GRID_EVENT : GRID_MAKE} dark:border-slate-700`}>
+      <div className={`flex flex-col justify-center gap-1 ${after ? `${STICKY} md:bg-white md:pr-2 md:shadow-[6px_0_6px_-6px_rgba(0,0,0,0.15)] md:dark:bg-slate-800` : ''}`}>
         <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{pieceLabel(p)}</span>
         {flag && <span className={`text-xs font-semibold ${flag.cls}`}>{flag.text}</span>}
         <span><Pill tone={st.tone}>{st.label}</Pill></span>
@@ -441,6 +476,7 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clas
           {canArrange && <button disabled={busy} onClick={() => onQc(false)} className="mt-1 rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">Sign off QC</button>}
         </div>
       ) : muted('The last check, once every stage is done')}</Cell>
+      {after}
     </div>
   )
 }

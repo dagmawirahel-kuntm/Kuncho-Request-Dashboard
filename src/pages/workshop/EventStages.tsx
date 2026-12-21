@@ -9,7 +9,7 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { TripLine } from '@/components/workshop/TripLine'
 import {
-  EVENT_STATES, LEFT_REASON, PIECE_STATE, STORE_OUTCOME, backCount, dismantleDay, dismantleOrderHref, eventDays, nothingBack, pieceLabel, returnTripHref, shortDay, woName, woTone,
+  EVENT_STATES, LEFT_REASON, STORE_OUTCOME, backCount, dismantleDay, dismantleOrderHref, eventDays, nothingBack, returnTripHref, shortDay, woName, woTone,
   type EventState, type LeftReason, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type StoreOutcome, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
@@ -26,7 +26,6 @@ function storeSplit(p: WorkshopPiece) {
     .filter(([k]) => Number(p[k] ?? 0) > 0).map(([k, t]) => `${n(p[k])} ${t}`).join(' · ')
 }
 
-const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 const input = 'w-full rounded border px-2 py-1.5 text-sm outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-400'
 const TONE_CELL = {
@@ -40,13 +39,16 @@ const muted = 'flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border b
 
 type Run = (fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => Promise<boolean>
 
-export function EventSection({ pkg, project, views, byId, trips, leadName, canArrange, canReturn, busy, run, onPlace, onPickDismantle }: {
+/**
+ * The event, above the stages of a work plan: its days, the order that takes
+ * the whole event down, and what is coming back. Each piece's own stages 6 to
+ * 9 follow its making in the same row (EventCells).
+ */
+export function EventStrip({ pkg, project, views, byId, trips, leadName, canArrange, canReturn, busy, run, onPickDismantle }: {
   pkg: WorkshopPackage; project: string; views: PieceView[]; byId: Map<string, StageOrder>; trips: Map<string, PieceTrip>; leadName: (id: string | null) => string
-  canArrange: boolean; canReturn: boolean; busy: boolean; run: Run
-  onPlace: (pieceId: string, wo: StageOrder | null, stage: PackageStage) => void; onPickDismantle: () => void
+  canArrange: boolean; canReturn: boolean; busy: boolean; run: Run; onPickDismantle: () => void
 }) {
   const [checking, setChecking] = useState<{ ids: string[]; outcome: StoreOutcome } | null>(null)
-  const [counting, setCounting] = useState<WorkshopPiece | null>(null)
   const whole = pkg.dismantle_work_order_id ? byId.get(pkg.dismantle_work_order_id) : undefined
   const toReturn = views.filter(v => v.state === 'to_return')
   const toCheck = views.filter(v => v.state === 'to_check')
@@ -56,13 +58,11 @@ export function EventSection({ pkg, project, views, byId, trips, leadName, canAr
   const day = dismantleDay(pkg)
   const markBack = (ids: string[], undo = false) => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: ids, p_trip: null, p_undo: undo }),
     undo ? 'Marked not back yet' : ids.length === 1 ? `${views.find(v => v.piece.id === ids[0])?.piece.name ?? 'Piece'}: back at the workshop` : `${ids.length} pieces back at the workshop`)
-  const uncheck = (id: string) => run(() => supabase.rpc('check_workshop_pieces_in_store', { p_pieces: [id], p_outcome: null, p_note: null, p_undo: true }), 'Store check taken back')
-  const noDismantle = (id: string, on: boolean) => run(() => supabase.rpc('set_workshop_piece_no_dismantle', { p_piece: id, p_on: on }), on ? 'It stays: nothing to dismantle' : 'It comes down with the rest')
 
   return (
-    <section id="after-event" className={`${card} overflow-hidden`}>
+    <div id="after-event" className="border-b dark:border-slate-700">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 dark:border-slate-700">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200"><PartyPopper className="h-4 w-4 text-brand" /> After the event</h2>
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200"><PartyPopper className="h-4 w-4 text-brand" /> The event</h3>
         <span className="text-xs text-slate-500">{[eventDays(pkg) && `Event ${eventDays(pkg)}`, day && `dismantle ${shortDay(day)}`].filter(Boolean).join(' · ') || 'No dates yet'}</span>
         <span className="ml-auto flex flex-wrap gap-2">
           {openTrips.map(id => <span key={id} className="inline-flex items-center rounded-md border px-2.5 py-1 dark:border-slate-600"><TripLine id={id} trip={trips.get(id)} /></span>)}
@@ -95,39 +95,46 @@ export function EventSection({ pkg, project, views, byId, trips, leadName, canAr
           </div>
         )}
       </div>
+      {checking && <StoreDialog ids={checking.ids} outcome={checking.outcome} names={checking.ids.map(id => views.find(v => v.piece.id === id)?.piece.name ?? '')}
+        count={null} onClose={() => setChecking(null)} onSaved={() => setChecking(null)} run={run} />}
+    </div>
+  )
+}
 
-      {views.length === 0 ? <p className="p-6 text-center text-sm text-slate-500">Add the pieces first.</p> : (
-        <div className="overflow-x-auto">
-          <div className="space-y-2 p-4 md:min-w-[960px]">
-            <div className="hidden grid-cols-[170px_repeat(4,minmax(0,1fr))] gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:grid">
-              <span>Piece</span><span>6 · Live</span><span>7 · Dismantle</span><span>8 · Bring back</span><span>9 · Back in store</span>
-            </div>
-            {views.map(v => {
-              const p = v.piece
-              const st = PIECE_STATE[v.state]
-              const phase = EVENT_STATES.includes(v.state as EventState)
-              const at = (s: EventState) => EVENT_STATES.indexOf(v.state as EventState) - EVENT_STATES.indexOf(s)
-              return (
-                <div key={p.id} className="grid grid-cols-1 items-stretch gap-2 border-t pt-2 md:grid-cols-[170px_repeat(4,minmax(0,1fr))] dark:border-slate-700">
-                  <div className="flex flex-col justify-center gap-1">
-                    <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{pieceLabel(p)}</span>
-                    {!p.no_dismantle && <span><Pill tone={nothingBack(p) ? 'slate' : phase ? st.tone : 'slate'}>{nothingBack(p) ? 'None came back' : phase ? st.label : 'Being made'}</Pill></span>}
-                    {!p.no_dismantle && canArrange && !p.returned_at && <button disabled={busy} onClick={() => noDismantle(p.id, true)} title="The client keeps it, or it is given away" className="self-start text-xs text-slate-500 hover:text-brand hover:underline">It stays at the venue</button>}
-                  </div>
+/**
+ * One piece's stages after the event, 6 to 9, in the same row as its making:
+ * live, dismantle, bring back and back in the store.
+ */
+export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange, canReturn, busy, run, onPlace }: {
+  pkg: WorkshopPackage; project: string; v: PieceView; byId: Map<string, StageOrder>; trips: Map<string, PieceTrip>; leadName: (id: string | null) => string
+  canArrange: boolean; canReturn: boolean; busy: boolean; run: Run; onPlace: (pieceId: string, wo: StageOrder | null, stage: PackageStage) => void
+}) {
+  const [checking, setChecking] = useState<StoreOutcome | null>(null)
+  const [counting, setCounting] = useState(false)
+  const p = v.piece
+  const phase = EVENT_STATES.includes(v.state as EventState)
+  const at = (s: EventState) => EVENT_STATES.indexOf(v.state as EventState) - EVENT_STATES.indexOf(s)
+  const markBack = (ids: string[], undo = false) => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: ids, p_trip: null, p_undo: undo }), undo ? 'Marked not back yet' : `${p.name}: back at the workshop`)
+  const uncheck = (id: string) => run(() => supabase.rpc('check_workshop_pieces_in_store', { p_pieces: [id], p_outcome: null, p_note: null, p_undo: true }), 'Store check taken back')
+  const noDismantle = (id: string, on: boolean) => run(() => supabase.rpc('set_workshop_piece_no_dismantle', { p_piece: id, p_on: on }), on ? 'It stays: nothing to dismantle' : 'It comes down with the rest')
+  return (
+    <>
                   {p.no_dismantle ? (
                     <div className={`${muted} md:col-span-4`}>
                       <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300"><ArrowRight className="h-3.5 w-3.5 shrink-0" /> It stays: the client keeps it, or it is given away. Nothing to dismantle or bring back.</span>
                       {canArrange && <button disabled={busy} onClick={() => noDismantle(p.id, false)} className="self-start text-slate-500 hover:underline">Undo</button>}
                     </div>
                   ) : <>
-                    <Cell n="6 · Live">{!phase ? (
+                    <Cell n="6 · Live"><div className="flex flex-col gap-1">{!phase ? (
                       <div className={muted}>Once QC passed, or the event opens</div>
                     ) : (
                       <div className={`rounded-lg border px-3 py-2 ${v.state === 'live' ? TONE_CELL.blue : TONE_CELL.slate}`}>
                         <span className="flex items-center gap-1 text-[13px] font-semibold text-slate-800 dark:text-slate-100"><CalendarDays className="h-3.5 w-3.5" /> {v.state === 'live' ? 'At the event' : 'The event is over'}</span>
                         {eventDays(pkg) && <span className="block text-xs text-slate-600 dark:text-slate-300">{eventDays(pkg)}</span>}
                       </div>
-                    )}</Cell>
+                    )}
+                      {canArrange && !p.returned_at && <button disabled={busy} onClick={() => noDismantle(p.id, true)} title="The client keeps it, or it is given away" className="self-start text-xs text-slate-500 hover:text-brand hover:underline">It stays at the venue</button>}
+                    </div></Cell>
                     <Cell n="7 · Dismantle">
                       <div className="flex flex-col gap-1.5">
                         {v.dismantle.map(w => { const t = woTone(w, byId); const mine = w.package_piece_id === p.id; return (
@@ -155,7 +162,7 @@ export function EventSection({ pkg, project, views, byId, trips, leadName, canAr
                         <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.returned_at)}{p.returned_by_name ? ` · ${p.returned_by_name}` : ''}</span>
                         {p.return_trip_id && <span className="mt-1 block"><TripLine id={p.return_trip_id} trip={trips.get(p.return_trip_id)} /></span>}
                         {canReturn && !p.store_outcome && <span className="mt-1 flex flex-wrap gap-x-3">
-                          {p.quantity != null && <button disabled={busy} onClick={() => setCounting(p)} className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-200">Count again</button>}
+                          {p.quantity != null && <button disabled={busy} onClick={() => setCounting(true)} className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-200">Count again</button>}
                           <button disabled={busy} onClick={() => markBack([p.id], true)} className="text-xs text-slate-500 hover:underline">Not back yet</button>
                         </span>}
                       </div>
@@ -164,7 +171,7 @@ export function EventSection({ pkg, project, views, byId, trips, leadName, canAr
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{v.state === 'to_return' ? 'Dismantled, to bring back' : 'Once it is taken down'}</span>
                         {p.return_trip_id ? <TripLine id={p.return_trip_id} trip={trips.get(p.return_trip_id)} />
                           : <Link to={returnTripHref(pkg, project, v.dismantle[0]?.id ?? pkg.dismantle_work_order_id, [p.id])} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>}
-                        {canReturn && <button disabled={busy} onClick={() => p.quantity != null ? setCounting(p) : markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">{p.quantity != null ? 'Mark back: how many?' : 'Mark back'}</button>}
+                        {canReturn && <button disabled={busy} onClick={() => p.quantity != null ? setCounting(true) : markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">{p.quantity != null ? 'Mark back: how many?' : 'Mark back'}</button>}
                       </div>
                     ) : <div className={muted}>After it is dismantled</div>}</Cell>
                     <Cell n="9 · Back in store">{nothingBack(p) ? (
@@ -183,24 +190,15 @@ export function EventSection({ pkg, project, views, byId, trips, leadName, canAr
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{p.quantity != null ? `Check the ${n(backCount(p))} back` : 'Check it'}</span>
                         {canReturn ? <span className="flex flex-wrap gap-1.5">
                           {(Object.keys(STORE_OUTCOME) as StoreOutcome[]).map(o => (
-                            <button key={o} disabled={busy} onClick={() => setChecking({ ids: [p.id], outcome: o })} className="rounded-md border bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">{STORE_OUTCOME[o].label}</button>
+                            <button key={o} disabled={busy} onClick={() => setChecking(o)} className="rounded-md border bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">{STORE_OUTCOME[o].label}</button>
                           ))}
                         </span> : <span className="text-xs text-slate-600">The store says: reuse, repair or dispose</span>}
                       </div>
                     ) : <div className={muted}>Once it is back</div>}</Cell>
                   </>}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {checking && <StoreDialog ids={checking.ids} outcome={checking.outcome} names={checking.ids.map(id => views.find(v => v.piece.id === id)?.piece.name ?? '')}
-        count={checking.ids.length === 1 ? backCount(views.find(v => v.piece.id === checking.ids[0])!.piece) : null}
-        onClose={() => setChecking(null)} onSaved={() => setChecking(null)} run={run} />}
-      {counting && <ReturnDialog piece={counting} run={run} onClose={() => setCounting(null)} onSaved={() => setCounting(null)} />}
-    </section>
+      {checking && <StoreDialog ids={[p.id]} outcome={checking} names={[p.name]} count={backCount(p)} onClose={() => setChecking(null)} onSaved={() => setChecking(null)} run={run} />}
+      {counting && <ReturnDialog piece={p} run={run} onClose={() => setCounting(false)} onSaved={() => setCounting(false)} />}
+    </>
   )
 }
 
