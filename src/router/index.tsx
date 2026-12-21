@@ -954,7 +954,7 @@ export const router = createBrowserRouter([
           // ── Work orders: read for everyone; write gated to
           // admin/manager/operations_manager/project_manager, matching
           // work_orders/work_order_labor/work_order_materials RLS (128).
-          // Maintenance by trade (616): read and report for everyone; the work is gated in the functions.
+          // Maintenance by trade (617): read and report for everyone; the work is gated in the functions.
           { path: 'maintenance', element: <MaintenancePage /> },
           { path: 'maintenance/:id', element: <MaintenanceJobPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },

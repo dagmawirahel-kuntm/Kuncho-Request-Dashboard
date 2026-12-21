@@ -1,4 +1,6 @@
--- 616: Maintenance — looking after our own places and machines, by trade.
+-- 617: Maintenance — looking after our own places and machines, by trade.
+--
+-- (Applied to the database under the name 616_maintenance; renumbered here because 616 was taken.)
 --
 -- What the data showed (Dec 2026): two electricians on staff, neither on
 -- any work order, crew, job day or workshop day sheet; work orders are all

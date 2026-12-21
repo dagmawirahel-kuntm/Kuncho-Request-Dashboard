@@ -2,7 +2,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { DeliveryPhoto } from '@/types/database'
 
-// Maintenance (616): looking after our own places and machines, by trade.
+// Maintenance (617): looking after our own places and machines, by trade.
 // Anyone reports a fault; it goes to the trade's person (the electrician for
 // electrical). Planned checks repeat; a line that fails becomes a job.
 // Costs (hours × day cost, materials) only for the roles that see job costs.

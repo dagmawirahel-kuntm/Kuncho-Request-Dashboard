@@ -77,7 +77,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Calendar', to: '/calendar', icon: CalendarDays },
       { label: 'My Leave', to: '/my-leave', icon: CalendarClock },
       { label: 'Where am I', to: '/where-am-i', icon: LocateFixed },
-      // Workshop and office upkeep by trade (616): anyone reports a fault; the trade's people fix it.
+      // Workshop and office upkeep by trade (617): anyone reports a fault; the trade's people fix it.
       { label: 'Maintenance', to: '/maintenance', icon: Wrench },
       { label: 'My Price Checks', to: '/procurement/my-price-check-requests', icon: ClipboardList },
       // The generic, cross-departmental views — hidden from every role except
