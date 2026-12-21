@@ -181,8 +181,9 @@ export function eventDays(p: Pick<WorkshopPackage, 'event_start' | 'event_end'>)
   return a.split(' ')[1] === b.split(' ')[1] ? `${a.split(' ')[0]}–${b}` : `${a} – ${b}`
 }
 
-export const returnTripHref = (projectId: string, project: string) =>
-  `/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Return from the event: ${project}`)}`
+/** A trip from the event back to the workshop, for the job order that takes it down, so it shows under that job's requests. */
+export const returnTripHref = (projectId: string, project: string, workOrderId?: string | null) =>
+  `/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Return from the event: ${project}`)}${workOrderId ? `&work_order=${workOrderId}` : ''}`
 export const dismantleOrderHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id' | 'dismantle_date' | 'event_end'>, project: string) =>
   `/work-orders/new?project_id=${pkg.project_id}&title=${encodeURIComponent(`Dismantle: ${project}`)}${dismantleDay(pkg) ? `&target=${dismantleDay(pkg)}` : ''}&plan_dismantle=${pkg.id}`
 
