@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Boxes, Plus } from 'lucide-react'
+import { AlertTriangle, Boxes, PartyPopper, Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
@@ -12,8 +12,8 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FoldButton, FoldedColumn } from '@/components/shared/FoldedColumn'
 import { useFolded } from '@/lib/useFolded'
 import {
-  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, pieceLabel, piecesView, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
-  type StageOrder, type WorkshopPackage, type WorkshopPiece,
+  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, dismantleDay, eventDays, isFinished, shortDay, pieceLabel, piecesView, todayISO, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
+  type EventState, type StageOrder, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
 const NO_PACKAGES: WorkshopPackage[] = []
@@ -27,7 +27,8 @@ interface BoardCard { key: string; href: string; project: string; piece: string;
 /**
  * Every work plan (606), and every stage across them (607): the open work
  * orders in fabrication, finishing and install, the pieces ready to deliver
- * and the ones ready for QC. By lead, it is each lead's queue.
+ * and the ones ready for QC. By lead, it is each lead's queue. Event plans
+ * (615) add Live, Dismantle, Bring back and Back in store, a card per event.
  */
 export default function WorkshopPackagesPage() {
   const navigate = useNavigate()
@@ -63,15 +64,17 @@ export default function WorkshopPackagesPage() {
   const pkgOf = useMemo(() => new Map(packages.map(p => [p.id, p])), [packages])
   const pieceOf = useMemo(() => new Map(pieces.map(p => [p.id, p])), [pieces])
   const projectOfPiece = (pieceId: string) => pkgOf.get(pieceOf.get(pieceId)?.package_id ?? '')
-  const viewsByPackage = useMemo(() => new Map(packages.map(p => [p.id, piecesView(pieces.filter(c => c.package_id === p.id), orders)])), [packages, pieces, orders])
+  const viewsByPackage = useMemo(() => new Map(packages.map(p => [p.id, piecesView(pieces.filter(c => c.package_id === p.id), orders, p)])), [packages, pieces, orders])
+  const pkgOfDismantle = useMemo(() => new Map(packages.filter(p => p.dismantle_work_order_id).map(p => [p.dismantle_work_order_id!, p])), [packages])
   const packageOfProject = useMemo(() => new Map(packages.map(p => [p.project_id, p.id])), [packages])
 
   const open = orders.filter(w => w.status !== 'completed' && w.status !== 'cancelled')
   const waiting = open.filter(w => waitingOn(w, byId))
   const toCard = (w: StageOrder): BoardCard => {
-    const pkg = projectOfPiece(w.package_piece_id!)
+    // On a piece, or the order that dismantles a whole event.
+    const pkg = w.package_piece_id ? projectOfPiece(w.package_piece_id) : pkgOfDismantle.get(w.id)
     const t = woTone(w, byId)
-    return { key: w.id, href: `/work-orders/${w.id}`, project: pkg?.projects?.project_name?.trim() ?? '', piece: pieceOf.get(w.package_piece_id!)?.name ?? '', title: `${w.code ?? ''} ${woName(w)}`.trim(), who: leadName(w.assigned_lead_staff_id), tone: t.tone, state: t.label }
+    return { key: w.id, href: `/work-orders/${w.id}`, project: pkg?.projects?.project_name?.trim() ?? '', piece: w.package_piece_id ? pieceOf.get(w.package_piece_id)?.name ?? '' : 'The whole event', title: `${w.code ?? ''} ${woName(w)}`.trim(), who: leadName(w.assigned_lead_staff_id), tone: t.tone, state: t.label }
   }
   const pieceCards = (state: 'qc' | 'to_deliver'): BoardCard[] => packages.flatMap(p => (viewsByPackage.get(p.id) ?? []).filter(v => v.state === state).map(v => ({
     key: v.piece.id, href: `/work-plans/${p.id}`, project: p.projects?.project_name?.trim() ?? '', piece: pieceLabel(v.piece),
@@ -84,6 +87,33 @@ export default function WorkshopPackagesPage() {
     { name: 'Install', cards: open.filter(w => w.package_stage === 'install').map(toCard) },
     { name: 'QC', cards: pieceCards('qc') },
   ]
+  // Events: a card per event plan in each of its after-event stages.
+  const today = todayISO()
+  const events = packages.filter(p => p.is_event && (viewsByPackage.get(p.id) ?? []).some(v => !isFinished(v, p)))
+  const eventCard = (p: WorkshopPackage, state: EventState): BoardCard[] => {
+    const n = (viewsByPackage.get(p.id) ?? []).filter(v => v.state === state).length
+    if (!n) return []
+    const name = p.projects?.project_name?.trim() ?? ''
+    const whole = p.dismantle_work_order_id ? byId.get(p.dismantle_work_order_id) : undefined
+    const day = dismantleDay(p)
+    const pcs = n === 1 ? '1 piece' : `${n} pieces`
+    const base = { key: `${p.id}:${state}`, href: `/work-plans/${p.id}`, project: name, piece: eventDays(p) || 'Event' }
+    if (state === 'live') return [{ ...base, title: `${pcs} at the event`, who: whole ? `Dismantle: ${leadName(whole.assigned_lead_staff_id)}` : 'No dismantle crew yet',
+      tone: whole ? 'slate' : day && day <= today ? 'red' : 'amber', state: day ? `Comes down ${shortDay(day)}` : 'No dismantle day' }]
+    if (state === 'dismantle') {
+      const t = whole ? woTone(whole, byId) : null
+      return [{ ...base, title: `${pcs} to dismantle`, who: whole ? `${whole.code ?? ''} · ${leadName(whole.assigned_lead_staff_id)}` : 'No dismantle job order', tone: t?.tone ?? 'red', state: t?.label ?? 'Raise the job order' }]
+    }
+    if (state === 'to_return') return [{ ...base, title: `${pcs} to bring back`, who: 'Book the return trip', tone: 'amber', state: PIECE_STATE.to_return.label }]
+    return [{ ...base, title: `${pcs} back, to check`, who: 'Reuse, repair or dispose', tone: 'amber', state: PIECE_STATE.to_check.label }]
+  }
+  const repairs = open.filter(w => w.package_stage === 'repair').map(toCard)
+  if (events.length || repairs.length) columns.push(
+    { name: 'Live', cards: events.flatMap(p => eventCard(p, 'live')) },
+    { name: 'Dismantle', cards: events.flatMap(p => eventCard(p, 'dismantle')) },
+    { name: 'Bring back', cards: events.flatMap(p => eventCard(p, 'to_return')) },
+    { name: 'Back in store', cards: [...events.flatMap(p => eventCard(p, 'to_check')), ...repairs] },
+  )
   const byLead = useMemo(() => {
     const m = new Map<string, StageOrder[]>()
     for (const w of open) m.set(leadName(w.assigned_lead_staff_id), [...(m.get(leadName(w.assigned_lead_staff_id)) ?? []), w])
@@ -168,11 +198,12 @@ export default function WorkshopPackagesPage() {
             <ul className="divide-y dark:divide-slate-700">
               {packages.map(p => {
                 const vs = viewsByPackage.get(p.id) ?? []
-                const finished = vs.filter(v => v.state === 'done').length
+                const finished = vs.filter(v => isFinished(v, p)).length
+                const after = vs.filter(v => EVENT_STATES.includes(v.state as EventState) && v.state !== 'stored').length
                 return (
                   <li key={p.id}><Link to={`/work-plans/${p.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                    <span className="min-w-0 flex-[999_1_220px] text-sm font-medium text-slate-800 dark:text-slate-100">{p.projects?.project_name?.trim()}<span className="block text-xs font-normal text-slate-500">{vs.length} pieces{vs.length ? ` · ${finished} QC passed` : ''}</span></span>
-                    <span className="flex flex-wrap gap-1">{vs.filter(v => v.state !== 'done').slice(0, 4).map(v => <Pill key={v.piece.id} tone={PIECE_STATE[v.state].tone}>{v.piece.name}: {PIECE_STATE[v.state].label.charAt(0).toLowerCase() + PIECE_STATE[v.state].label.slice(1)}</Pill>)}</span>
+                    <span className="min-w-0 flex-[999_1_220px] text-sm font-medium text-slate-800 dark:text-slate-100">{p.projects?.project_name?.trim()}<span className="block text-xs font-normal text-slate-500">{vs.length} pieces{vs.length ? ` · ${finished} ${p.is_event ? 'finished' : 'QC passed'}` : ''}{after ? ` · ${after} after the event` : ''}</span></span>
+                    <span className="flex flex-wrap gap-1">{p.is_event && <Pill tone="blue" icon={PartyPopper}>Event{eventDays(p) ? ` · ${eventDays(p)}` : ''}</Pill>}{vs.filter(v => !isFinished(v, p)).slice(0, 4).map(v => <Pill key={v.piece.id} tone={PIECE_STATE[v.state].tone}>{v.piece.name}: {PIECE_STATE[v.state].label.charAt(0).toLowerCase() + PIECE_STATE[v.state].label.slice(1)}</Pill>)}</span>
                   </Link></li>
                 )
               })}

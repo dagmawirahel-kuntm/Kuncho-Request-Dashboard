@@ -8,9 +8,22 @@ import { useAuth } from '@/contexts/AuthContext'
 // site goes Install → Finishing → QC. Every work order is one stage, given to the
 // lead for that trade; delivery and QC are signed on the piece, and a piece
 // marks any stage it doesn't need. "Waits for" is a flag, never a block.
+// An event plan (615) goes on after QC: Live → Dismantle → Bring back → Back
+// in store, where each piece is checked: reuse, repair or dispose.
 
-export type PackageStage = 'fabrication' | 'finishing' | 'install'
-export const STAGE_LABEL: Record<PackageStage, string> = { fabrication: 'Fabrication', finishing: 'Finishing', install: 'Install' }
+/** The stages that make or build a piece. */
+export type BuildStage = 'fabrication' | 'finishing' | 'install'
+/** An event's stages: taking it down, and repairing what came back damaged. */
+export type EventStage = 'dismantle' | 'repair'
+export type PackageStage = BuildStage | EventStage
+export const STAGE_LABEL: Record<PackageStage, string> = { fabrication: 'Fabrication', finishing: 'Finishing', install: 'Install', dismantle: 'Dismantle', repair: 'Repair' }
+
+export type StoreOutcome = 'reuse' | 'repair' | 'dispose'
+export const STORE_OUTCOME: Record<StoreOutcome, { label: string; done: string; tone: 'green' | 'amber' | 'slate' }> = {
+  reuse: { label: 'Reuse', done: 'Kept in store', tone: 'green' },
+  repair: { label: 'Repair', done: 'To repair', tone: 'amber' },
+  dispose: { label: 'Dispose', done: 'Disposed', tone: 'slate' },
+}
 
 export interface WorkshopPackage {
   id: string
@@ -20,7 +33,24 @@ export interface WorkshopPackage {
   note: string | null
   created_by_name: string | null
   created_at: string
+  /** An event (615): it lives for its days, then is dismantled and brought back. */
+  is_event: boolean
+  event_start: string | null
+  event_end: string | null
+  /** The day it comes down; the event's last day when not given. */
+  dismantle_date: string | null
+  /** The site job order that takes the whole event down. */
+  dismantle_work_order_id: string | null
   projects?: { project_name: string } | null
+}
+
+export type EventPlan = Pick<WorkshopPackage, 'is_event' | 'event_start' | 'event_end' | 'dismantle_date' | 'dismantle_work_order_id'>
+export const dismantleDay = (p: Pick<EventPlan, 'dismantle_date' | 'event_end'>) => p.dismantle_date ?? p.event_end
+
+/** Today, as YYYY-MM-DD in local time. */
+export function todayISO() {
+  const d = new Date()
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
 export interface WorkshopPiece {
@@ -42,6 +72,15 @@ export interface WorkshopPiece {
   delivered_at: string | null
   delivered_by_name: string | null
   delivery_trip_id: string | null
+  /** An event piece that stays: the client keeps it, or it is given away. */
+  no_dismantle: boolean
+  returned_at: string | null
+  returned_by_name: string | null
+  return_trip_id: string | null
+  store_outcome: StoreOutcome | null
+  store_note: string | null
+  store_checked_at: string | null
+  store_checked_by_name: string | null
 }
 
 export interface StageOrder {
@@ -79,7 +118,8 @@ export function useAllPackages() {
       const [pk, pc, wo] = await Promise.all([
         supabase.from('workshop_packages').select('*, projects(project_name)').order('created_at', { ascending: false }),
         supabase.from('workshop_package_pieces').select('*').order('sort_order'),
-        supabase.from('work_orders').select(WO_COLUMNS).not('package_piece_id', 'is', null),
+        // On a piece, or the order that dismantles a whole event.
+        supabase.from('work_orders').select(WO_COLUMNS).or('package_piece_id.not.is.null,package_stage.eq.dismantle'),
       ])
       if (pk.error) throw pk.error
       if (pc.error) throw pc.error
@@ -115,14 +155,36 @@ export function useProjectPackage(projectId: string | null | undefined) {
     queryKey: ['workshop-package-of', projectId],
     enabled: !!projectId,
     queryFn: async () => {
-      const { data, error } = await supabase.from('workshop_packages').select('id').eq('project_id', projectId!).maybeSingle()
+      const { data, error } = await supabase.from('workshop_packages').select('id, dismantle_work_order_id').eq('project_id', projectId!).maybeSingle()
       if (error) throw error
-      return (data as { id: string } | null)?.id ?? null
+      return (data as { id: string; dismantle_work_order_id: string | null } | null) ?? null
     },
   })
 }
 
+/** Bring event pieces back, and check them in the store: as can_return_workshop_piece(). */
+export function useCanReturnPieces() {
+  const { hasRole } = useAuth()
+  return useCanArrangePackages() || hasRole('logistics_officer', 'stock_manager')
+}
+
 export const PACKAGE_KEYS = ['workshop-packages', 'workshop-package', 'workshop-package-of', 'work-orders', 'work-order']
+
+// ── Events (615) ────────────────────────────────────────────────────
+
+export const shortDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+/** "20–22 Dec", "20 Dec", or nothing. */
+export function eventDays(p: Pick<WorkshopPackage, 'event_start' | 'event_end'>) {
+  if (!p.event_start) return p.event_end ? `until ${shortDay(p.event_end)}` : ''
+  if (!p.event_end || p.event_end === p.event_start) return shortDay(p.event_start)
+  const [a, b] = [shortDay(p.event_start), shortDay(p.event_end)]
+  return a.split(' ')[1] === b.split(' ')[1] ? `${a.split(' ')[0]}–${b}` : `${a} – ${b}`
+}
+
+export const returnTripHref = (projectId: string, project: string) =>
+  `/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Return from the event: ${project}`)}`
+export const dismantleOrderHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id' | 'dismantle_date' | 'event_end'>, project: string) =>
+  `/work-orders/new?project_id=${pkg.project_id}&title=${encodeURIComponent(`Dismantle: ${project}`)}${dismantleDay(pkg) ? `&target=${dismantleDay(pkg)}` : ''}&plan_dismantle=${pkg.id}`
 
 // ── Where a piece stands ────────────────────────────────────────────
 
@@ -136,8 +198,14 @@ export function waitingOn(w: StageOrder, byId: Map<string, StageOrder>): StageOr
   return a && !done(a) && a.status !== 'cancelled' ? a : null
 }
 
-export type PieceState = 'done' | 'qc' | 'install' | 'to_deliver' | 'finishing' | 'fabrication' | 'not_started' | 'empty'
+export type EventState = 'live' | 'dismantle' | 'to_return' | 'to_check' | 'stored'
+export type PieceState = 'done' | 'qc' | 'install' | 'to_deliver' | 'finishing' | 'fabrication' | 'not_started' | 'empty' | EventState
 export const PIECE_STATE: Record<PieceState, { label: string; tone: 'green' | 'amber' | 'red' | 'slate' | 'blue' }> = {
+  stored: { label: 'Back in store', tone: 'green' },
+  to_check: { label: 'To check in store', tone: 'amber' },
+  to_return: { label: 'To bring back', tone: 'blue' },
+  dismantle: { label: 'To dismantle', tone: 'amber' },
+  live: { label: 'At the event', tone: 'blue' },
   done: { label: 'QC passed', tone: 'green' },
   qc: { label: 'Ready for QC', tone: 'green' },
   install: { label: 'Being installed', tone: 'amber' },
@@ -147,12 +215,21 @@ export const PIECE_STATE: Record<PieceState, { label: string; tone: 'green' | 'a
   not_started: { label: 'Not started', tone: 'red' },
   empty: { label: 'No work orders yet', tone: 'slate' },
 }
+/** Nothing more to do on it: QC passed (and, at an event, it stays), or checked back in the store. */
+export const isFinished = (v: Pick<PieceView, 'state' | 'piece'>, plan?: EventPlan | null) =>
+  v.state === 'stored' || (v.state === 'done' && (!plan?.is_event || v.piece.no_dismantle))
+export const EVENT_STATES: EventState[] = ['live', 'dismantle', 'to_return', 'to_check', 'stored']
 
 export interface PieceView {
   piece: WorkshopPiece
   fabrication: StageOrder[]
   finishing: StageOrder[]
   install: StageOrder[]
+  /** Its own dismantle orders, else the one that takes the whole event down. */
+  dismantle: StageOrder[]
+  repair: StageOrder[]
+  /** Every dismantle order on it is done. */
+  dismantled: boolean
   state: PieceState
   /** Made: fabrication and finishing done or not needed. */
   made: boolean
@@ -162,18 +239,23 @@ export interface PieceView {
   readyForQc: boolean
 }
 
-export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[]): PieceView[] {
+export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[], plan?: EventPlan | null, today = todayISO()): PieceView[] {
+  const whole = plan?.is_event && plan.dismantle_work_order_id ? orders.find(w => w.id === plan.dismantle_work_order_id && live(w)) : undefined
   return pieces.map(piece => {
     const mine = orders.filter(w => w.package_piece_id === piece.id && live(w))
     const fabrication = mine.filter(w => w.package_stage === 'fabrication')
     const finishing = mine.filter(w => w.package_stage === 'finishing')
     const install = mine.filter(w => w.package_stage === 'install')
+    const own = mine.filter(w => w.package_stage === 'dismantle')
+    const dismantle = own.length ? own : whole ? [whole] : []
+    const repair = mine.filter(w => w.package_stage === 'repair')
+    const dismantled = dismantle.length > 0 && dismantle.every(done)
     const allDone = (l: StageOrder[], skip: boolean) => skip || (l.length > 0 && l.every(done))
     const fabDone = allDone(fabrication, piece.made_before)
     const made = fabDone && allDone(finishing, piece.no_finishing)
     const delivered = piece.no_delivery || !!piece.delivered_at
     const installed = allDone(install, piece.no_install)
-    const hasWork = mine.length > 0 || piece.made_before
+    const hasWork = fabrication.length + finishing.length + install.length > 0 || piece.made_before
     const readyForQc = !piece.qc_signed_at && hasWork && made && delivered && installed
     // Built on site (nothing to deliver): installed first, finished after, as
     // the paint goes on the gypsum. In the workshop it is made, then delivered
@@ -189,11 +271,24 @@ export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[]): Piece
     else if (fabDone) state = 'finishing'
     else if (mine.some(w => w.status !== 'requested' || Number(w.current_progress_pct ?? 0) > 0)) state = 'fabrication'
     else state = 'not_started'
-    return { piece, fabrication, finishing, install, state, made, delivered, readyForQc }
+    // At an event, a piece is live once QC passed or the event has opened,
+    // whatever was left; then it comes down, comes back and is checked.
+    if (plan?.is_event && !piece.no_dismantle && (piece.qc_signed_at || (plan.event_start && today >= plan.event_start))) {
+      const day = dismantleDay(plan)
+      const started = dismantle.some(w => w.status !== 'requested' || Number(w.current_progress_pct ?? 0) > 0)
+      if (piece.store_outcome) state = 'stored'
+      else if (piece.returned_at) state = 'to_check'
+      else if (dismantled) state = 'to_return'
+      else if (started || (day && today >= day)) state = 'dismantle'
+      else state = 'live'
+    }
+    return { piece, fabrication, finishing, install, dismantle, repair, dismantled, state, made, delivered, readyForQc }
   })
 }
 
-export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'skip_finishing' | 'add_finishing' | 'add_fabrication' | 'add_install' | 'not_started' }
+export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'skip_finishing' | 'add_finishing' | 'add_fabrication' | 'add_install' | 'not_started' | 'event_dates' | 'add_dismantle' | 'return' | 'store_check' }
+
+const pcs = (n: number) => n === 1 ? '1 piece' : `${n} pieces`
 
 // Work that is its own last step: upholstery (a sofa, cushions, curtains),
 // where the fabric is the finish. Such a piece usually needs no finishing.
@@ -203,12 +298,26 @@ export function finishesItself(w: Pick<StageOrder, 'title' | 'scope_of_work'>, l
 }
 
 /** What the page says should happen next, most useful first. */
-export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, leadName: (id: string | null) => string, leadTrade: (id: string | null) => string | null = () => null): NextStep[] {
+export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, leadName: (id: string | null) => string, leadTrade: (id: string | null) => string | null = () => null,
+  plan?: EventPlan | null, today = todayISO()): NextStep[] {
   const out: NextStep[] = []
+  if (plan?.is_event) {
+    const comingDown = views.filter(v => !v.piece.no_dismantle && !v.piece.returned_at && !v.piece.store_outcome)
+    const d = dismantleDay(plan)
+    if (!plan.event_start || !d) out.push({ kind: 'event_dates', tone: 'amber', text: 'When is the event?', sub: 'Set its days and the dismantle day, so the crew is booked and the PM is reminded' })
+    if (comingDown.some(v => !v.dismantle.length)) {
+      const soon = !!d && d <= addDays(today, 1)
+      out.push({ kind: 'add_dismantle', tone: soon ? 'red' : 'amber', text: d ? `Who dismantles on ${shortDay(d)}?` : 'Who dismantles it?', sub: 'No dismantle job order yet. Raise it with its lead and crew, so their days and overtime count' })
+    }
+    const back = views.filter(v => v.state === 'to_return')
+    if (back.length) out.push({ kind: 'return', tone: 'green', text: `${pcs(back.length)} dismantled, to bring back.`, sub: 'Book the return trip, then mark them back at the workshop' })
+    const check = views.filter(v => v.state === 'to_check')
+    if (check.length) out.push({ kind: 'store_check', tone: 'amber', text: `${pcs(check.length)} back, to check in the store.`, sub: 'For each: reuse, repair or dispose' })
+  }
   for (const v of views) {
     const p = v.piece
     const name = pieceLabel(p)
-    if (p.qc_signed_at) continue
+    if (p.qc_signed_at || EVENT_STATES.includes(v.state as EventState)) continue
     if (v.state === 'qc') out.push({ kind: 'qc', tone: 'green', pieceId: p.id, text: `${name}: every stage is done. QC is next.`, sub: 'Check it and sign it off' })
     if (v.state === 'to_deliver') out.push({ kind: 'deliver', tone: 'green', pieceId: p.id, text: `${name}: made, ready to deliver.`, sub: 'Book the trip, or mark it delivered' })
     for (const w of [...v.fabrication, ...v.finishing, ...v.install]) {
@@ -223,8 +332,14 @@ export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, lea
     if (((v.made && v.delivered) || (p.no_delivery && p.made_before)) && !p.no_install && !v.install.length) out.push({ kind: 'add_install', tone: 'amber', pieceId: p.id, text: `${name}: is it installed on site?`, sub: 'Add the install work order, or mark install not needed' })
     for (const w of [...v.fabrication, ...v.install]) if (w.status === 'requested' && !Number(w.current_progress_pct ?? 0) && !waitingOn(w, byId)) out.push({ kind: 'not_started', tone: 'slate', orderId: w.id, text: `${name}: ${w.code ?? ''} ${woName(w)} has not started.`, sub: `Lead: ${leadName(w.assigned_lead_staff_id)}` })
   }
-  const order = { waiting: 0, qc: 1, deliver: 2, add_install: 3, skip_finishing: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
+  const order = { waiting: 0, add_dismantle: 0, qc: 1, return: 1, store_check: 1, deliver: 2, event_dates: 2, add_install: 3, skip_finishing: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
   return out.sort((a, b) => order[a.kind] - order[b.kind])
+}
+
+export function addDays(iso: string, n: number) {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
 }
 
 export function woTone(w: StageOrder, byId: Map<string, StageOrder>): { tone: 'green' | 'amber' | 'red' | 'slate'; label: string } {
@@ -241,7 +356,7 @@ export function woTone(w: StageOrder, byId: Map<string, StageOrder>): { tone: 'g
  * Site work is built where it stays: no workshop fabrication, nothing to
  * deliver, and the order is its install stage.
  */
-export function pieceFromOrder(w: Pick<StageOrder, 'title' | 'scope_of_work' | 'work_type'>): { name: string; quantity: number | null; stage: PackageStage; onSite: boolean } {
+export function pieceFromOrder(w: Pick<StageOrder, 'title' | 'scope_of_work' | 'work_type'>): { name: string; quantity: number | null; stage: BuildStage; onSite: boolean } {
   const title = woName(w)
   const m = title.match(/[,(\s-]*(\d+(?:\.\d+)?)\s*(?:pcs|pc|pieces|piece|nos|no\.?|units?|sets?)\b\.?\)?/i)
   const quantity = m ? Number(m[1]) : null

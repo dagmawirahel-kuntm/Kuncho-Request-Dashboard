@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, CheckCircle2, Hammer, Pencil, Plus, Truck, Users, ListChecks, Clock } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, Hammer, Pencil, Plus, Truck, Users, ListChecks, Clock, PartyPopper } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useStaffDirectory } from '@/hooks/useLookups'
@@ -11,9 +11,10 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, nextSteps, pieceFromOrder, pieceLabel, piecesView, usePackage, useCanArrangePackages, waitingOn, woName, woTone,
-  type PackageStage, type PieceView, type StageOrder, type WorkshopPiece,
+  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, dismantleOrderHref, eventDays, isFinished, returnTripHref, nextSteps, pieceFromOrder, pieceLabel, piecesView, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
+  type BuildStage, type EventState, type PackageStage, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
+import { DismantleDialog, EventDialog, EventSection } from './EventStages'
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 const input = 'w-full rounded border px-2 py-1.5 text-sm outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
@@ -42,6 +43,7 @@ export default function WorkshopPackagePage() {
   const qc = useQueryClient()
   const { toast } = useToast()
   const canArrange = useCanArrangePackages()
+  const canReturn = useCanReturnPieces()
   const { data, isLoading, error } = usePackage(id)
   const { data: staff = [] } = useStaffDirectory()
   const staffName = useMemo(() => new Map((staff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name])), [staff])
@@ -52,13 +54,17 @@ export default function WorkshopPackagePage() {
   const [placing, setPlacing] = useState<Placing | null>(null)
   const [editing, setEditing] = useState<WorkshopPiece | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [eventEdit, setEventEdit] = useState(false)
+  const [pickDismantle, setPickDismantle] = useState(false)
 
   const orders = data?.orders ?? NO_ORDERS
+  const plan = data?.pkg ?? null
   const byId = useMemo(() => new Map(orders.map(w => [w.id, w])), [orders])
-  const views = useMemo(() => piecesView(data?.pieces ?? NO_PIECES, orders), [data?.pieces, orders])
-  const steps = useMemo(() => nextSteps(views, byId, leadName, leadTrade), [views, byId, staffName, tradeOf]) // eslint-disable-line react-hooks/exhaustive-deps
-  const unplaced = orders.filter(w => !w.package_piece_id && w.status !== 'cancelled')
-  const placed = orders.filter(w => w.package_piece_id && w.status !== 'cancelled')
+  const views = useMemo(() => piecesView(data?.pieces ?? NO_PIECES, orders, plan), [data?.pieces, orders, plan])
+  const steps = useMemo(() => nextSteps(views, byId, leadName, leadTrade, plan), [views, byId, staffName, tradeOf, plan]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Not on a piece: the order that dismantles the whole event is placed on the plan itself.
+  const unplaced = orders.filter(w => !w.package_piece_id && w.status !== 'cancelled' && w.id !== plan?.dismantle_work_order_id)
+  const placed = orders.filter(w => (w.package_piece_id || w.id === plan?.dismantle_work_order_id) && w.status !== 'cancelled')
   const leads = useMemo(() => {
     const m = new Map<string, { name: string; done: number; open: number; waiting: number }>()
     for (const w of placed) {
@@ -116,13 +122,22 @@ export default function WorkshopPackagePage() {
     if (ok) toast(ok === 1 ? `${pieceFromOrder(list[0]).name} is now a piece` : `${ok} work orders are now pieces`, 'success')
   }
   const delivered = (p: WorkshopPiece, undo = false) => run(() => supabase.rpc('mark_workshop_piece_delivered', { p_piece: p.id, p_trip: null, p_undo: undo }), undo ? 'Marked not delivered' : `${p.name}: delivered`)
+  const setWhole = (w: StageOrder) => run(() => supabase.rpc('set_work_plan_dismantle_order', { p_package: pkg.id, p_wo: w.id }), `${w.code ?? 'It'} dismantles the whole event`)
+  const toReturn = views.filter(v => v.state === 'to_return')
 
   const counts = {
     qc: views.filter(v => v.state === 'qc').length,
-    working: views.filter(v => ['fabrication', 'finishing', 'to_deliver', 'install'].includes(v.state)).length,
+    working: views.filter(v => ['fabrication', 'finishing', 'to_deliver', 'install', 'live', 'dismantle', 'to_return', 'to_check'].includes(v.state)).length,
     waiting: placed.filter(w => waitingOn(w, byId)).length,
-    done: views.filter(v => v.state === 'done').length,
+    done: views.filter(v => isFinished(v, pkg)).length,
   }
+
+  // Once the event is on, what comes after it is the work: it goes first.
+  const eventFirst = views.some(v => EVENT_STATES.includes(v.state as EventState))
+  const eventSection = (
+    <EventSection pkg={pkg} project={project} views={views} byId={byId} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
+      onPlace={(pieceId, wo, stage) => setPlacing({ wo, pieceId, stage })} onPickDismantle={() => setPickDismantle(true)} />
+  )
 
   return (
     <div className="space-y-4">
@@ -132,19 +147,25 @@ export default function WorkshopPackagePage() {
         <div className="min-w-0 flex-[999_1_420px]">
           <p className="text-xs text-slate-500">{views.length} pieces · {placed.length} work orders · {leads.length} leads{pkg.target_date ? ` · due ${formatDate(pkg.target_date)}` : ''}</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-800 dark:text-slate-100">{project}: work plan</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Each work order is one stage of a piece, given to the lead for that trade. A piece moves right as each stage is done.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Each work order is one stage of a piece, given to the lead for that trade. A piece moves right as each stage is done.{pkg.is_event ? ' After the event it is dismantled, brought back and checked in the store.' : ''}</p>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            {pkg.is_event && <Pill tone="blue" icon={PartyPopper}>Event{eventDays(pkg) ? ` · ${eventDays(pkg)}` : ''}</Pill>}
+            {canArrange && <button onClick={() => setEventEdit(true)} className="font-semibold text-slate-500 hover:text-brand hover:underline">{pkg.is_event ? 'Event days' : 'Is it an event? (dismantled after)'}</button>}
+          </p>
         </div>
         <div className="grid flex-[1_1_460px] grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="For QC" value={counts.qc} tone={counts.qc ? 'green' : undefined} />
           <Stat label="In progress" value={counts.working} />
           <Stat label="Waiting" value={counts.waiting} tone={counts.waiting ? 'red' : undefined} />
-          <Stat label="QC passed" value={counts.done} />
+          <Stat label={pkg.is_event ? 'Finished' : 'QC passed'} value={counts.done} title={pkg.is_event ? 'Back in the store, or it stays with the client' : undefined} />
         </div>
       </section>
 
+      {pkg.is_event && eventFirst && eventSection}
+
       <section className={`${card} overflow-hidden`}>
         <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
-          <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Each piece, stage by stage</h2>
+          <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{pkg.is_event ? 'Making it: each piece, stage by stage' : 'Each piece, stage by stage'}</h2>
           {canArrange && <button onClick={() => setEditing('new')} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200"><Plus className="h-3.5 w-3.5" /> Add a piece</button>}
         </header>
         {views.length === 0 ? (
@@ -165,6 +186,8 @@ export default function WorkshopPackagePage() {
         )}
       </section>
 
+      {pkg.is_event && !eventFirst && eventSection}
+
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[999_1_520px] space-y-4">
           <Panel title="What should happen next" icon={ListChecks} count={steps.length || null}>
@@ -181,6 +204,10 @@ export default function WorkshopPackagePage() {
                     const stage: PackageStage = s.kind === 'add_finishing' ? 'finishing' : s.kind === 'add_install' ? 'install' : 'fabrication'
                     act = <span className="flex gap-3"><button onClick={() => setPlacing({ wo: null, pieceId: v.piece.id, stage })} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Add work order</button><button disabled={busy} onClick={() => skip(v.piece, stage, true)} className="text-sm text-slate-500 hover:underline">Not needed</button></span>
                   }
+                  else if (s.kind === 'event_dates' && canArrange) act = <button onClick={() => setEventEdit(true)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Set the days</button>
+                  else if (s.kind === 'add_dismantle' && canArrange) act = <span className="flex gap-3"><Link to={dismantleOrderHref(pkg, project)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Raise it</Link><button onClick={() => setPickDismantle(true)} className="text-sm text-slate-500 hover:underline">Pick one</button></span>
+                  else if (s.kind === 'return') act = <span className="flex gap-3"><Link to={returnTripHref(pkg.project_id, project)} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link>{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
+                  else if (s.kind === 'store_check') act = <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Check them</a>
                   else if (w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link>
                   return (
                     <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
@@ -206,6 +233,7 @@ export default function WorkshopPackagePage() {
                       <span className="block text-xs text-slate-500">{leadName(w.assigned_lead_staff_id)} · {woTone(w, byId).label}{w.work_type === 'site' ? ' · site work' : ''}</span>
                     </Link>
                     {canArrange && <span className="flex flex-wrap gap-2">
+                      {pkg.is_event && !pkg.dismantle_work_order_id && <button disabled={busy} onClick={() => setWhole(w)} title="The job order that takes the whole event down" className="rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">It dismantles the event</button>}
                       <button disabled={busy} onClick={() => makePieces([w])} title={`Adds the piece “${pieceLabel(pieceFromOrder(w))}” with ${w.code ?? 'this order'} as its ${STAGE_LABEL[pieceFromOrder(w).stage].toLowerCase()}`}
                         className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">Make it a piece</button>
                       {views.length > 0 && <button onClick={() => setPlacing({ wo: w, pieceId: views[0].piece.id, stage: w.work_type === 'site' ? 'install' : 'fabrication' })} className="rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">Put on a piece</button>}
@@ -236,7 +264,9 @@ export default function WorkshopPackagePage() {
         </div>
       </div>
 
-      {placing && <PlaceDialog placing={placing} pieces={data.pieces} orders={orders} unplaced={unplaced} projectId={pkg.project_id} leadName={leadName}
+      {eventEdit && <EventDialog pkg={pkg} onClose={() => setEventEdit(false)} onSaved={() => { setEventEdit(false); refresh() }} />}
+      {pickDismantle && <DismantleDialog pkg={pkg} orders={orders} leadName={leadName} onClose={() => setPickDismantle(false)} onSaved={() => { setPickDismantle(false); refresh() }} />}
+      {placing && <PlaceDialog placing={placing} pieces={data.pieces} orders={orders} unplaced={unplaced} projectId={pkg.project_id} leadName={leadName} isEvent={pkg.is_event}
         onClose={() => setPlacing(null)} onSaved={() => { setPlacing(null); refresh() }} />}
       {editing && <PieceDialog piece={editing === 'new' ? null : editing} packageId={pkg.id} hasOrders={editing !== 'new' && orders.some(w => w.package_piece_id === editing.id)}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh() }} />}
@@ -244,12 +274,12 @@ export default function WorkshopPackagePage() {
   )
 }
 
-type SkipStage = PackageStage | 'delivery'
+type SkipStage = BuildStage | 'delivery'
 const SKIP_TEXT: Record<SkipStage, string> = { fabrication: 'Not needed: made before, or built on site', finishing: 'No finishing needed', delivery: 'Nothing to deliver: built on site', install: 'Nothing to install' }
 
 function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPlace, onSkip, onQc, onDelivered }: {
   v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean; projectId: string
-  onEdit: () => void; onPlace: (wo: StageOrder | null, stage: PackageStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
+  onEdit: () => void; onPlace: (wo: StageOrder | null, stage: BuildStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
 }) {
   const p = v.piece
   const st = PIECE_STATE[v.state]
@@ -261,7 +291,7 @@ function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPl
     </div>
   )
   const notNeeded = (stage: SkipStage) => <button disabled={busy} onClick={() => onSkip(stage, true)} className="font-semibold text-slate-500 hover:underline">Not needed</button>
-  const stageCell = (stage: PackageStage, list: StageOrder[], skip: boolean) => (
+  const stageCell = (stage: BuildStage, list: StageOrder[], skip: boolean) => (
     <div className="flex flex-col gap-1.5">
       {list.map(w => {
         const t = woTone(w, byId)
@@ -341,8 +371,8 @@ function Cell({ n, children }: { n: string; children: ReactNode }) {
   return <div className="flex flex-col gap-1"><span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 md:hidden">{n}</span>{children}</div>
 }
 
-function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, onClose, onSaved }: {
-  placing: Placing; pieces: WorkshopPiece[]; orders: StageOrder[]; unplaced: StageOrder[]; projectId: string; leadName: (id: string | null) => string
+function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, isEvent, onClose, onSaved }: {
+  placing: Placing; pieces: WorkshopPiece[]; orders: StageOrder[]; unplaced: StageOrder[]; projectId: string; leadName: (id: string | null) => string; isEvent: boolean
   onClose: () => void; onSaved: () => void
 }) {
   const { toast } = useToast()
@@ -370,8 +400,9 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
     if (error) { toast(error.message, 'error'); return }
     toast(remove ? 'Taken off the piece' : 'Placed', 'success'); onSaved()
   }
-  // Fabrication and finishing are raised as workshop work orders, which land on the piece; install is a site work order.
-  const newHref = stage === 'install' ? '/work-orders/new' : `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
+  // Fabrication, finishing and repair are raised as workshop work orders, which land on the piece; install and dismantle are site work orders.
+  const site = stage === 'install' || stage === 'dismantle'
+  const newHref = site ? `/work-orders/new?project_id=${projectId}` : `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
   return (
     <ActionDialog title={placing.wo ? `Move ${placing.wo.code ?? 'work order'}` : 'Add a work order to this piece'} confirmLabel="Save" busy={busy} canConfirm={!!woId && !!pieceId}
       onConfirm={() => save(false)} onClose={onClose}>
@@ -379,7 +410,7 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
         <span className={label}>Work order</span>
         {choices.length ? <SearchableSelect value={woId} onChange={setWoId} options={choices} placeholder="Pick a work order on this project" />
           : <p className="text-sm text-slate-500">Every work order on this project is already on a piece.</p>}
-        {!placing.wo && <Link to={newHref} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Or raise a new {stage === 'install' ? 'site' : 'workshop'} work order for it</Link>}
+        {!placing.wo && <Link to={newHref} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Or raise a new {site ? 'site' : 'workshop'} work order for it</Link>}
       </div>
       <div>
         <span className={label}>Piece</span>
@@ -389,7 +420,8 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, o
       </div>
       <div>
         <span className={label}>Stage</span>
-        <Segmented value={stage} onChange={setStage} options={[{ value: 'fabrication', label: 'Fabrication' }, { value: 'finishing', label: 'Finishing' }, { value: 'install', label: 'Install' }]} ariaLabel="Stage" />
+        <Segmented value={stage} onChange={setStage} options={[{ value: 'fabrication', label: 'Fabrication' }, { value: 'finishing', label: 'Finishing' }, { value: 'install', label: 'Install' },
+          ...(isEvent ? [{ value: 'dismantle' as const, label: 'Dismantle' }, { value: 'repair' as const, label: 'Repair' }] : [])]} ariaLabel="Stage" />
       </div>
       <div>
         <span className={label}>Comes after (only flagged, never blocks)</span>

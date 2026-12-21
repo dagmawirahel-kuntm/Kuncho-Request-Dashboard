@@ -80,7 +80,8 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
     record
       ? { project_id: record.project_id, work_type: record.work_type, title: record.title ?? '', scope_of_work: record.scope_of_work === record.title ? '' : record.scope_of_work,
           assigned_lead_staff_id: record.assigned_lead_staff_id, target_completion_date: record.target_completion_date, property_id: record.property_id }
-      : { work_type: 'site', project_id: searchParams.get('project_id') ?? undefined, title: '', scope_of_work: '' }
+      : { work_type: 'site', project_id: searchParams.get('project_id') ?? undefined, title: searchParams.get('title') ?? '', scope_of_work: '',
+          target_completion_date: searchParams.get('target') ?? undefined }
   )
   const [items, setItems] = useState<ItemDraft[]>(
     savedItems.length
@@ -217,6 +218,13 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
         ? supabase.from('work_order_crew').insert(crew.map(s => ({ work_order_id: woId, staff_id: s, assigned_by_staff_id: me?.id ?? null })))
         : Promise.resolve({ error: null }),
     ])
+    // Raised from an event's work plan: it is the order that takes the event down (615).
+    const dismantlePlan = !isEdit ? searchParams.get('plan_dismantle') : null
+    if (dismantlePlan) {
+      const { error: linkErr } = await supabase.rpc('set_work_plan_dismantle_order', { p_package: dismantlePlan, p_wo: woId })
+      if (linkErr) results.push({ error: linkErr } as (typeof results)[number])
+      for (const k of ['workshop-packages', 'workshop-package', 'workshop-package-of']) qc.invalidateQueries({ queryKey: [k] })
+    }
     setSaving(false)
     const partErr = results.find(r => r.error)?.error
     if (partErr) toast(`Saved, but: ${partErr.message}`, 'error')
@@ -224,7 +232,7 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
     for (const k of ['work-orders', 'work-order-board', 'work-order-crew']) qc.invalidateQueries({ queryKey: [k] })
     qc.invalidateQueries({ queryKey: ['work-order-items', woId] })
     toast(isEdit ? 'Work order saved' : 'Work order created', 'success')
-    navigate(`/work-orders/${woId}`)
+    navigate(dismantlePlan ? `/work-plans/${dismantlePlan}` : `/work-orders/${woId}`)
   }
 
   const saveLabel = saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create work order'
