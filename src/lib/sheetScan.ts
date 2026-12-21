@@ -115,7 +115,14 @@ export const FRAME_CSS = `
 // ---------- the reader ----------
 
 export type ScanTarget = { kind: 'day' | 'week'; page: number; key: string; layout: ScanLayout }
-export type CellRead = { cell: ScanCell; ink: number; on: boolean; unsure: boolean }
+/**
+ * What was read from one box. Late boxes also say whether pen strokes cross
+ * their left edge (into the signature box before them, `crossL`) or their
+ * right edge (into the next signature box, `crossR`), as the share of the
+ * box's height where ink sits on both sides of that line. An L that HR writes
+ * stays inside its box; a signature that runs on into it crosses the line.
+ */
+export type CellRead = { cell: ScanCell; ink: number; on: boolean; unsure: boolean; crossL?: number; crossR?: number }
 export type ScanResult =
   | { ok: true; target: ScanTarget; cells: CellRead[] }
   | { ok: false; reason: 'no-marks' | 'no-code' | 'no-match'; detail?: string }
@@ -228,6 +235,23 @@ function pickCorners(sq: Blob2[]): Pt[] | null {
   return best
 }
 
+/**
+ * How much of a box's height has ink just left and just right of the
+ * vertical line at x (mm): a pen stroke crossing that line. A printed border
+ * read slightly off would show ink on one side in every row, never a stroke on
+ * both, and if both sides are inked nearly all the way down it is taken to be
+ * the border itself, not a stroke.
+ */
+function crossing(im: Img, map: (x: number, y: number) => Pt, x: number, y0: number, y1: number) {
+  // A slanted stroke meets the two sides at slightly different heights, so each side looks a little up and down.
+  const off = 0.7, hit = (cx: number, y: number) => inkIn(im, map, cx - 0.3, y - 0.6, cx + 0.3, y + 0.6, 0.75) > 0.02
+  let rows = 0, both = 0
+  // Kept clear of the row's own top and bottom lines.
+  for (let y = y0 + 1.4; y <= y1 - 1.4; y += 0.2) { rows++; if (hit(x - off, y) && hit(x + off, y)) both++ }
+  const share = rows ? both / rows : 0
+  return share > 0.85 ? 0 : share
+}
+
 /** Share of sample points in a page rectangle (mm) that are ink. */
 function inkIn(im: Img, map: (x: number, y: number) => Pt, x0: number, y0: number, x1: number, y1: number, level = 0.7) {
   const step = 0.2
@@ -280,10 +304,38 @@ export async function scanSheetPhoto(blob: Blob, targets: ScanTarget[]): Promise
         const ink = inkIn(im, map, cell.x0 + inset, cell.y0 + inset, cell.x1 - inset, cell.y1 - inset, sign ? 0.82 : 0.75)
         const [lo, hi] = sign ? [0.0015, 0.008] : [0.012, 0.05]
         const on = ink >= (sign ? 0.004 : 0.025)
-        return { cell, ink, on, unsure: ink > lo && ink < hi }
+        const extra = sign || !on ? {} : { crossL: crossing(im, map, cell.x0, cell.y0, cell.y1), crossR: crossing(im, map, cell.x1, cell.y0, cell.y1) }
+        return { cell, ink, on, unsure: ink > lo && ink < hi, ...extra }
       })
       return { ok: true, target: t, cells }
     }
   }
   return anyCode ? { ok: false, reason: 'no-match', detail: anyCode } : { ok: false, reason: 'no-code' }
+}
+
+// ---------- turning the boxes of one half-day into a mark ----------
+
+/** An L box this full of ink was scratched out: HR cancelled the L. */
+export const SCRATCHED_OUT = 0.35
+/** A pen stroke crosses into the L box when ink sits on both sides of its edge over at least this share of the row. */
+const CROSS = 0.03
+export type HalfRead = { mark: 'signed' | 'late' | 'absent'; doubt: boolean; why: 'spill' | 'scratched' | null }
+
+/**
+ * One person's morning or after-lunch: their signature box, the L box after
+ * it and (when there is one) the next signature box along the row, whose
+ * signature can run back into the L box too.
+ *  - an L box scratched out (nearly solid ink) is not late;
+ *  - ink in the L box that crosses over from a signature is that signature,
+ *    not an L (if there is an L as well, HR taps Late);
+ * both are read as signed and flagged for HR to check against the photo.
+ */
+export function readHalf(sg: CellRead, lt: CellRead, next?: CellRead): HalfRead {
+  const signed = sg.on
+  if (!lt.on) return { mark: signed ? 'signed' : 'absent', doubt: sg.unsure || lt.unsure, why: null }
+  if (lt.ink >= SCRATCHED_OUT) return { mark: signed ? 'signed' : 'absent', doubt: true, why: 'scratched' }
+  const fromLeft = signed && (lt.crossL ?? 0) >= CROSS
+  const fromRight = !!next?.on && (lt.crossR ?? 0) >= CROSS
+  if (fromLeft || fromRight) return { mark: signed ? 'signed' : 'absent', doubt: true, why: 'spill' }
+  return { mark: 'late', doubt: sg.unsure || lt.unsure, why: null }
 }

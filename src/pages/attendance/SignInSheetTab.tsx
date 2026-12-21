@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Printer, Save, CheckCircle2, Info, HardHat, Lock, RotateCcw, ScanLine, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Printer, Save, CheckCircle2, Info, HardHat, Lock, RotateCcw, ScanLine, Users, Eraser } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
@@ -14,7 +14,7 @@ import { useHolidays, useTeamLeave } from '@/lib/leave'
 import { toEthiopian, ETHIOPIAN_MONTHS } from '@/lib/ethiopianCalendar'
 import { COMPANY_NAME } from '@/lib/documentTheme'
 import {
-  DAY_COLS, DAY_ROW, DAY_WIDTH, FRAME_CSS, WEEK_COLS, WEEK_LATE, WEEK_ROW, WEEK_WIDTH, dayLayout, framedTable, pageBits, scanSheetPhoto, weekSignWidth, weekLayout,
+  DAY_COLS, DAY_ROW, DAY_WIDTH, FRAME_CSS, WEEK_COLS, WEEK_LATE, WEEK_ROW, WEEK_WIDTH, dayLayout, framedTable, pageBits, readHalf, scanSheetPhoto, weekSignWidth, weekLayout,
   type ScanTarget,
 } from '@/lib/sheetScan'
 
@@ -176,6 +176,17 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
     setTyped(t => ({ ...t, ...next }))
   }
 
+  // Signatures that ran into the L box, or Ls scratched out on paper: put
+  // everyone marked late on this day back to signed in one go, then tap Late
+  // again for anyone who really was late.
+  function clearLate() {
+    const lates = shown.flatMap(p => (['am', 'pm'] as Half[]).filter(h => markOf(p.staff_id, h) === 'late').map(h => `${p.staff_id}|${h}`))
+    if (!lates.length) return
+    if (!window.confirm(`Change all ${lates.length} late mark${lates.length === 1 ? '' : 's'} on this day to signed? Tap Late again for anyone who really was late, then save.`)) return
+    setTyped(t => ({ ...t, ...Object.fromEntries(lates.map(k => [k, 'signed' as Mark])) }))
+    setUnsure(u => { const n = new Set(u); for (const k of lates) n.delete(k); return n })
+  }
+
   async function ensureSheet(patch: Partial<Sheet> = {}): Promise<Sheet | null> {
     if (sheet) {
       if (Object.keys(patch).length) {
@@ -329,7 +340,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
     const targets = scanTargets()
     const next: Record<string, Mark> = {}, doubt = new Set<string>(), problems: string[] = [], bad: Record<string, string> = {}
     const pagesRead = new Set<string>()
-    let signed = 0, late = 0, blank = 0
+    let signed = 0, late = 0, blank = 0, spilled = 0, scratched = 0
     for (const [n, path] of paths.entries()) {
       try {
         const blob = /^https?:/.test(path)
@@ -353,13 +364,17 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
           if (onLeave(p.staff_id)) return
           for (const h of ['am', 'pm'] as Half[]) {
             if (siteOf(p.staff_id, h)) continue
-            const at = (what: 'sign' | 'late') => res.cells.find(c => c.cell.row === r && c.cell.day === t.dayIdx && c.cell.half === h && c.cell.what === what)
-            const sg = at('sign'), lt = at('late')
+            const at = (day: number, half: Half, what: 'sign' | 'late') => res.cells.find(c => c.cell.row === r && c.cell.day === day && c.cell.half === half && c.cell.what === what)
+            const sg = at(t.dayIdx, h, 'sign'), lt = at(t.dayIdx, h, 'late')
             if (!sg || !lt) continue
-            const m: Mark = lt.on ? 'late' : sg.on ? 'signed' : 'absent'
+            // The signature box after this L box: the afternoon one, or the next day's morning.
+            const after = h === 'am' ? at(t.dayIdx, 'pm', 'sign') : at(t.dayIdx + 1, 'am', 'sign')
+            const { mark: m, doubt: unclear, why } = readHalf(sg, lt, after)
             next[`${p.staff_id}|${h}`] = m
             if (m === 'late') late++; else if (m === 'signed') signed++; else blank++
-            if (sg.unsure || lt.unsure) doubt.add(`${p.staff_id}|${h}`)
+            if (why === 'spill') spilled++
+            if (why === 'scratched') scratched++
+            if (unclear) doubt.add(`${p.staff_id}|${h}`)
           }
         })
       } catch (e) {
@@ -374,7 +389,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
     setReading(false)
     const read = Object.keys(next).length
     setReadNote(read
-      ? { tone: doubt.size || problems.length ? 'warn' : 'ok', text: `Filled from ${pagesRead.size} page${pagesRead.size === 1 ? '' : 's'}: ${signed} signed, ${late} late, ${blank} not signed.${doubt.size ? ` ${doubt.size} box${doubt.size === 1 ? ' was' : 'es were'} unclear (in yellow): check against the photo.` : ''} Check it, then save.${problems.length ? ' ' + problems.join(' ') : ''}` }
+      ? { tone: doubt.size || problems.length ? 'warn' : 'ok', text: `Filled from ${pagesRead.size} page${pagesRead.size === 1 ? '' : 's'}: ${signed} signed, ${late} late, ${blank} not signed.${spilled ? ` ${spilled} signature${spilled === 1 ? '' : 's'} ran into the L box: read as signed, not late.` : ''}${scratched ? ` ${scratched} L${scratched === 1 ? ' was' : 's were'} scratched out: not late.` : ''}${doubt.size ? ` ${doubt.size} box${doubt.size === 1 ? ' was' : 'es were'} unclear (in yellow): check against the photo.` : ''} Check it, then save.${problems.length ? ' ' + problems.join(' ') : ''}` }
       : { tone: 'warn', text: problems.join(' ') || 'Nothing could be read from the photo.' })
   }
   // A wrong or unreadable photo: replace it with a new one, or remove it,
@@ -423,7 +438,7 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
       <div className="flex gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-900/50 dark:bg-sky-900/20 dark:text-sky-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-          <b>Same paper as always.</b> Print the day's sheet; everyone signs when they come in and again after lunch, and HR writes <b>L</b> in the late box for whoever came late.
+          <b>Same paper as always.</b> Print the day's sheet; everyone signs when they come in and again after lunch, and HR writes <b>L</b> in the late box for whoever came late. To cancel an L, scratch the box out solid: it reads as not late. A signature that runs into the L box is read as signed and shown in yellow to check.
           Then photograph the signed pages onto the day: Kuncho reads the signatures and late marks from the photo and ticks them in for you to check (sheets printed from now on, with the black corner marks). Correct anything, save, and approve. Each person's record counts their days, absences and how many times they were late.
           {' '}<b>Weekly sheet:</b> one page for Monday to Saturday; photograph it and put the photo on the whole week in one go.
           {' '}<b>Power cuts:</b> print the whole month ahead, a week to a page; each day's sheet is uploaded and marked on that day or after, never before.
@@ -498,8 +513,14 @@ export function SignInSheetTab({ people }: { people: AttendancePerson[] }) {
           <span><b className="text-amber-600">{counts.latePm}</b> late after lunch</span>
           <span><b className="text-red-600">{counts.away}</b> absent</span>
           {counts.site > 0 && <span><b className="text-sky-600">{counts.site}</b> on site</span>}
+          {editable && counts.lateAm + counts.latePm > 0 && (
+            <button onClick={clearLate} title="Signatures ran into the L box, or HR scratched an L out: put every late mark on this day back to signed, then tap Late for anyone who really was late"
+              className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-slate-600 hover:border-amber-500 hover:text-amber-700 dark:border-slate-600 dark:text-slate-300">
+              <Eraser className="h-3.5 w-3.5" /> Not late: clear the L marks
+            </button>
+          )}
           {editable && unmarked.length > 0 && (
-            <button onClick={everyoneSigned} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-slate-600 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-300">
+            <button onClick={everyoneSigned} className={`${counts.lateAm + counts.latePm > 0 ? '' : 'ml-auto '}inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-slate-600 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-300`}>
               <Users className="h-3.5 w-3.5" /> Everyone else signed both
             </button>
           )}
@@ -634,7 +655,7 @@ function daySections(people: AttendancePerson[], away: AttendancePerson[], day: 
         </tbody></table>`, DAY_WIDTH, pageBits('day', n - 1, dayPageKey(day, list)))}
       ${n === pages.length && away.length ? `<p class="away">On approved leave today: ${away.map(p => esc(p.employee_name)).join(', ')}</p>` : ''}
       <footer>
-        <span>Sign in your own hand when you arrive and again after lunch. HR writes <b>L</b> in the late box.</span>
+        <span>Sign in your own hand when you arrive and again after lunch, inside the Signature box. HR writes <b>L</b> in the late box; to cancel an L, scratch the box out solid.</span>
         <span>Checked by HR: ____________________ Signature: __________</span>
       </footer>
     </section>`
@@ -699,7 +720,7 @@ function weekSections(people: AttendancePerson[], days: string[], group: string,
       ${framedTable(`<table class="body" style="width:${WEEK_WIDTH}mm">${cols}<tbody>${list.map((p, i) => row(p, start + i + 1)).join('')}${Array.from({ length: spare }).map(() => row(null, 0)).join('')}</tbody></table>`,
         WEEK_WIDTH, pageBits('week', n - 1, weekPageKey(days, list)))}
       <footer>
-        <span>Sign in your own hand in today's column when you arrive and again after lunch. HR writes <b>L</b> in the narrow box next to it for anyone late. Don't write in the L boxes or over the black corner marks.</span>
+        <span>Sign in your own hand in today's column when you arrive and again after lunch. <b>Keep your signature inside the Sign box: don't let it run into the L box.</b> HR writes <b>L</b> in the L box for anyone late; to cancel an L, scratch the box out solid. Don't write over the black corner marks.</span>
         <span>Checked by HR: ____________________ Signature: __________</span>
       </footer>
     </section>`
@@ -725,7 +746,7 @@ function weekDoc(title: string, sections: string) {
     td.name b { font-weight: normal; } td.name span { font-size: 7.5px; color: #666; }
     ${FRAME_CSS}
     th.h3 { font-size: 6.5px; font-weight: normal; color: #555; padding: 0; } th.l { font-weight: bold; color: #111; }
-    td.l, th.l { border-left: .5px dashed #999; }
+    td.l, th.l { border-left: 1.2px solid #111; }
     .hol { background: #eee; } .leave { background: #f1f1f1; color: #666; text-align: center; font-size: 8px; font-style: italic; }
     footer { display: flex; justify-content: space-between; font-size: 8.5px; margin-top: 5px; }
   </style></head><body>${sections}</body></html>`
