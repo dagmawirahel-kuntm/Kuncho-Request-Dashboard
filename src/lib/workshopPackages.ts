@@ -185,7 +185,7 @@ export function useCanReturnPieces() {
   return useCanArrangePackages() || hasRole('logistics_officer', 'stock_manager')
 }
 
-export const PACKAGE_KEYS = ['workshop-packages', 'workshop-package', 'workshop-package-of', 'work-orders', 'work-order']
+export const PACKAGE_KEYS = ['workshop-packages', 'workshop-package', 'workshop-package-of', 'work-orders', 'work-order', 'workshop-plan-trips']
 
 // ── Events (615) ────────────────────────────────────────────────────
 
@@ -198,9 +198,45 @@ export function eventDays(p: Pick<WorkshopPackage, 'event_start' | 'event_end'>)
   return a.split(' ')[1] === b.split(' ')[1] ? `${a.split(' ')[0]}–${b}` : `${a} – ${b}`
 }
 
+// ── Trips booked from a plan (617) ─────────────────────────────────
+// The trip form ties a new trip to its pieces (?pieces=&leg=); when the trip
+// is done they are delivered, or back at the workshop; cancelled, free again.
+
+export type TripLeg = 'delivery' | 'return'
+export function planTripHref(o: { planId: string; projectId: string; name: string; leg: TripLeg; pieces: string[]; workOrderId?: string | null }) {
+  const q = new URLSearchParams({ project_id: o.projectId, name: o.name, leg: o.leg, pieces: o.pieces.join(','), plan: o.planId })
+  if (o.workOrderId) q.set('work_order', o.workOrderId)
+  return `/transportation/new?${q.toString()}`
+}
 /** A trip from the event back to the workshop, for the job order that takes it down, so it shows under that job's requests. */
-export const returnTripHref = (projectId: string, project: string, workOrderId?: string | null) =>
-  `/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Return from the event: ${project}`)}${workOrderId ? `&work_order=${workOrderId}` : ''}`
+export const returnTripHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id'>, project: string, workOrderId: string | null | undefined, pieces: string[]) =>
+  planTripHref({ planId: pkg.id, projectId: pkg.project_id, name: `Return from the event: ${project}`, leg: 'return', pieces, workOrderId })
+export const deliveryTripHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id'>, piece: Pick<WorkshopPiece, 'id' | 'name'>) =>
+  planTripHref({ planId: pkg.id, projectId: pkg.project_id, name: `Delivery: ${piece.name}`, leg: 'delivery', pieces: [piece.id] })
+
+export interface PieceTrip { id: string; request_name: string | null; job_status: string | null; requested_date: string | null }
+export const TRIP_STATUS: Record<string, { label: string; tone: 'green' | 'amber' | 'blue' | 'slate' | 'red' }> = {
+  requested: { label: 'Waiting for logistics', tone: 'amber' },
+  assigned: { label: 'Driver assigned', tone: 'blue' },
+  in_progress: { label: 'On the way', tone: 'blue' },
+  completed: { label: 'Done', tone: 'green' },
+  cancelled: { label: 'Cancelled', tone: 'red' },
+}
+export const tripStatus = (t: PieceTrip | undefined) => TRIP_STATUS[t?.job_status ?? 'requested'] ?? TRIP_STATUS.requested
+
+/** The trips the pieces of a plan are on, by id. */
+export function usePieceTrips(pieces: Pick<WorkshopPiece, 'delivery_trip_id' | 'return_trip_id'>[]) {
+  const ids = [...new Set(pieces.flatMap(p => [p.delivery_trip_id, p.return_trip_id]).filter(Boolean) as string[])].sort()
+  return useQuery({
+    queryKey: ['workshop-plan-trips', ids],
+    enabled: ids.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('transportation_requests').select('id, request_name, job_status, requested_date').in('id', ids)
+      if (error) throw error
+      return new Map(((data ?? []) as PieceTrip[]).map(t => [t.id, t]))
+    },
+  })
+}
 export const dismantleOrderHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id' | 'dismantle_date' | 'event_end'>, project: string) =>
   `/work-orders/new?project_id=${pkg.project_id}&title=${encodeURIComponent(`Dismantle: ${project}`)}${dismantleDay(pkg) ? `&target=${dismantleDay(pkg)}` : ''}&plan_dismantle=${pkg.id}`
 

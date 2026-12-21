@@ -419,11 +419,23 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
     }
     if (payload.transport_mode !== 'own_fleet') payload.vehicle_id = null
     if (payload.transport_mode !== 'hired') payload.hired_vehicle_class = null
+    // Booked from a work plan (617): the trip carries its pieces, so the plan
+    // follows it, delivered or back at the workshop once it's done.
+    const forPieces = (searchParams.get('pieces') ?? '').split(',').filter(Boolean)
+    const leg = searchParams.get('leg')
+    const forPlan = !isEdit && forPieces.length > 0 && (leg === 'delivery' || leg === 'return')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const op = isEdit ? supabase.from('transportation_requests').update(payload as any).eq('id', id!) : supabase.from('transportation_requests').insert([payload as any])
-    const { error: err } = await op
+    const insert = supabase.from('transportation_requests').insert([payload as any])
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const op = isEdit ? supabase.from('transportation_requests').update(payload as any).eq('id', id!) : forPlan ? insert.select('id').single() : insert
+    const { data: saved, error: err } = await op
     setSaving(false)
     if (err) { setError(err.message); toast(err.message, 'error'); return }
+    if (forPlan && saved) {
+      const { error: linkErr } = await supabase.rpc('link_trip_to_workshop_pieces', { p_trip: (saved as { id: string }).id, p_pieces: forPieces, p_leg: leg })
+      if (linkErr) toast(`Trip saved, but not tied to the work plan's pieces: ${linkErr.message}`, 'error')
+      for (const k of ['workshop-packages', 'workshop-package', 'workshop-plan-trips']) qc.invalidateQueries({ queryKey: [k] })
+    }
     dropRecordCache(qc, 'transport-request', 'sourcing-bundle-for-transport', 'transport-linked-expense')
     qc.invalidateQueries({ queryKey: ['transportation'] })
     qc.invalidateQueries({ queryKey: ['fleet-active-jobs'] })
@@ -432,7 +444,8 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
     if (isEdit) toast('Job updated', 'success')
     else if (selfHire) submitted(toast, 'Deal recorded', 'Logistics can see it, and the cashier can pay it at the gate')
     else submitted(toast, 'Transport job created', 'Logistics can see it now')
-    navigate(bundleId ? `/sourcing/${bundleId}` : '/transportation')
+    const plan = searchParams.get('plan')
+    navigate(bundleId ? `/sourcing/${bundleId}` : forPlan && plan ? `/work-plans/${plan}` : '/transportation')
   }
 
   const backTo = bundleId ? `/sourcing/${bundleId}` : '/transportation'

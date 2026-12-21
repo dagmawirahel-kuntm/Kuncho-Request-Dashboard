@@ -7,9 +7,10 @@ import { formatDate } from '@/lib/utils'
 import { Pill } from '@/components/record/Record'
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
+import { TripLine } from '@/components/workshop/TripLine'
 import {
   EVENT_STATES, LEFT_REASON, PIECE_STATE, STORE_OUTCOME, backCount, dismantleDay, dismantleOrderHref, eventDays, nothingBack, pieceLabel, returnTripHref, shortDay, woName, woTone,
-  type EventState, type LeftReason, type PackageStage, type PieceView, type StageOrder, type StoreOutcome, type WorkshopPackage, type WorkshopPiece,
+  type EventState, type LeftReason, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type StoreOutcome, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
 // The event part of a work plan (615): after QC a piece is at the event, then
@@ -39,8 +40,8 @@ const muted = 'flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border b
 
 type Run = (fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => Promise<boolean>
 
-export function EventSection({ pkg, project, views, byId, leadName, canArrange, canReturn, busy, run, onPlace, onPickDismantle }: {
-  pkg: WorkshopPackage; project: string; views: PieceView[]; byId: Map<string, StageOrder>; leadName: (id: string | null) => string
+export function EventSection({ pkg, project, views, byId, trips, leadName, canArrange, canReturn, busy, run, onPlace, onPickDismantle }: {
+  pkg: WorkshopPackage; project: string; views: PieceView[]; byId: Map<string, StageOrder>; trips: Map<string, PieceTrip>; leadName: (id: string | null) => string
   canArrange: boolean; canReturn: boolean; busy: boolean; run: Run
   onPlace: (pieceId: string, wo: StageOrder | null, stage: PackageStage) => void; onPickDismantle: () => void
 }) {
@@ -49,6 +50,9 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
   const whole = pkg.dismantle_work_order_id ? byId.get(pkg.dismantle_work_order_id) : undefined
   const toReturn = views.filter(v => v.state === 'to_return')
   const toCheck = views.filter(v => v.state === 'to_check')
+  // Coming back, not on a trip yet: the next return trip takes them (617).
+  const unbooked = views.filter(v => (v.state === 'to_return' || v.state === 'dismantle') && !v.piece.return_trip_id).map(v => v.piece.id)
+  const openTrips = [...new Set(views.filter(v => v.piece.return_trip_id && !v.piece.returned_at).map(v => v.piece.return_trip_id!))]
   const day = dismantleDay(pkg)
   const markBack = (ids: string[], undo = false) => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: ids, p_trip: null, p_undo: undo }),
     undo ? 'Marked not back yet' : ids.length === 1 ? `${views.find(v => v.piece.id === ids[0])?.piece.name ?? 'Piece'}: back at the workshop` : `${ids.length} pieces back at the workshop`)
@@ -61,7 +65,8 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
         <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200"><PartyPopper className="h-4 w-4 text-brand" /> After the event</h2>
         <span className="text-xs text-slate-500">{[eventDays(pkg) && `Event ${eventDays(pkg)}`, day && `dismantle ${shortDay(day)}`].filter(Boolean).join(' · ') || 'No dates yet'}</span>
         <span className="ml-auto flex flex-wrap gap-2">
-          {toReturn.length > 0 && <Link to={returnTripHref(pkg.project_id, project, pkg.dismantle_work_order_id)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-slate-600"><Truck className="h-3.5 w-3.5" /> Book the return trip</Link>}
+          {openTrips.map(id => <span key={id} className="inline-flex items-center rounded-md border px-2.5 py-1 dark:border-slate-600"><TripLine id={id} trip={trips.get(id)} /></span>)}
+          {toReturn.some(v => !v.piece.return_trip_id) && <Link to={returnTripHref(pkg, project, pkg.dismantle_work_order_id, unbooked)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-slate-600"><Truck className="h-3.5 w-3.5" /> Book the return trip</Link>}
           {canReturn && toReturn.length > 1 && <button disabled={busy} onClick={() => markBack(toReturn.map(v => v.piece.id))} className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">All {toReturn.length} back</button>}
           {canReturn && toCheck.length > 1 && <button disabled={busy} onClick={() => setChecking({ ids: toCheck.map(v => v.piece.id), outcome: 'reuse' })} className="rounded-md border px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-slate-600">Check all {toCheck.length}: reuse</button>}
         </span>
@@ -148,6 +153,7 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
                         <span className={`flex items-center gap-1 text-[13px] font-semibold ${nothingBack(p) ? 'text-slate-700 dark:text-slate-200' : 'text-emerald-800 dark:text-emerald-300'}`}><Truck className="h-3.5 w-3.5" /> {p.quantity != null && Number(p.left_qty ?? 0) > 0 ? `${n(backCount(p))} of ${n(p.quantity)} back` : 'Back at the workshop'}</span>
                         {Number(p.left_qty ?? 0) > 0 && <span className="block text-xs font-medium text-amber-800 dark:text-amber-300">{n(p.left_qty)} {p.left_reason ? LEFT_REASON[p.left_reason] : 'stayed'}{p.left_note ? `: ${p.left_note}` : ''}</span>}
                         <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.returned_at)}{p.returned_by_name ? ` · ${p.returned_by_name}` : ''}</span>
+                        {p.return_trip_id && <span className="mt-1 block"><TripLine id={p.return_trip_id} trip={trips.get(p.return_trip_id)} /></span>}
                         {canReturn && !p.store_outcome && <span className="mt-1 flex flex-wrap gap-x-3">
                           {p.quantity != null && <button disabled={busy} onClick={() => setCounting(p)} className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-200">Count again</button>}
                           <button disabled={busy} onClick={() => markBack([p.id], true)} className="text-xs text-slate-500 hover:underline">Not back yet</button>
@@ -156,7 +162,8 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
                     ) : at('dismantle') >= 0 ? (
                       <div className={`flex flex-col gap-1 rounded-lg border border-dashed px-3 py-2 text-xs ${v.state === 'to_return' ? 'border-blue-300 dark:border-blue-800' : 'border-slate-300 dark:border-slate-600'}`}>
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{v.state === 'to_return' ? 'Dismantled, to bring back' : 'Once it is taken down'}</span>
-                        <Link to={returnTripHref(pkg.project_id, project, v.dismantle[0]?.id ?? pkg.dismantle_work_order_id)} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
+                        {p.return_trip_id ? <TripLine id={p.return_trip_id} trip={trips.get(p.return_trip_id)} />
+                          : <Link to={returnTripHref(pkg, project, v.dismantle[0]?.id ?? pkg.dismantle_work_order_id, [p.id])} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>}
                         {canReturn && <button disabled={busy} onClick={() => p.quantity != null ? setCounting(p) : markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">{p.quantity != null ? 'Mark back: how many?' : 'Mark back'}</button>}
                       </div>
                     ) : <div className={muted}>After it is dismantled</div>}</Cell>
