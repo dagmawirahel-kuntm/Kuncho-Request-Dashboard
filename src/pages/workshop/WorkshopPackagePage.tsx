@@ -11,10 +11,11 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, dismantleOrderHref, eventDays, isFinished, returnTripHref, nextSteps, pieceFromOrder, pieceLabel, piecesView, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
-  type BuildStage, type EventState, type PackageStage, type PieceView, type StageOrder, type WorkshopPiece,
+  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, dismantleOrderHref, eventDays, isFinished, returnTripHref, nextSteps, usePieceTrips, pieceFromOrder, pieceLabel, piecesView, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
+  type BuildStage, type EventState, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 import { DismantleDialog, EventDialog, EventSection } from './EventStages'
+import { TripLine } from '@/components/workshop/TripLine'
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 const input = 'w-full rounded border px-2 py-1.5 text-sm outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
@@ -29,6 +30,7 @@ const DOT = { green: 'bg-emerald-600', amber: 'bg-amber-500', red: 'bg-red-600',
 
 const NO_ORDERS: StageOrder[] = []
 const NO_PIECES: WorkshopPiece[] = []
+const NO_TRIPS = new Map<string, PieceTrip>()
 
 type Placing = { wo: StageOrder | null; pieceId: string | null; stage: PackageStage }
 
@@ -61,6 +63,7 @@ export default function WorkshopPackagePage() {
   const plan = data?.pkg ?? null
   const byId = useMemo(() => new Map(orders.map(w => [w.id, w])), [orders])
   const views = useMemo(() => piecesView(data?.pieces ?? NO_PIECES, orders, plan), [data?.pieces, orders, plan])
+  const { data: trips = NO_TRIPS } = usePieceTrips(data?.pieces ?? NO_PIECES)
   const steps = useMemo(() => nextSteps(views, byId, leadName, leadTrade, plan), [views, byId, staffName, tradeOf, plan]) // eslint-disable-line react-hooks/exhaustive-deps
   // Not on a piece: the order that dismantles the whole event is placed on the plan itself.
   const unplaced = orders.filter(w => !w.package_piece_id && w.status !== 'cancelled' && w.id !== plan?.dismantle_work_order_id)
@@ -135,7 +138,7 @@ export default function WorkshopPackagePage() {
   // Once the event is on, what comes after it is the work: it goes first.
   const eventFirst = views.some(v => EVENT_STATES.includes(v.state as EventState))
   const eventSection = (
-    <EventSection pkg={pkg} project={project} views={views} byId={byId} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
+    <EventSection pkg={pkg} project={project} views={views} byId={byId} trips={trips} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
       onPlace={(pieceId, wo, stage) => setPlacing({ wo, pieceId, stage })} onPickDismantle={() => setPickDismantle(true)} />
   )
 
@@ -177,7 +180,7 @@ export default function WorkshopPackagePage() {
                 <span>Piece</span><span>1 · Fabrication</span><span>2 · Finishing</span><span>3 · Delivery</span><span>4 · Install</span><span>5 · QC</span>
               </div>
               {views.map(v => (
-                <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} projectId={pkg.project_id}
+                <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} pkg={pkg} trips={trips}
                   onEdit={() => setEditing(v.piece)} onPlace={(wo, stage) => setPlacing({ wo, pieceId: v.piece.id, stage })} onSkip={(stage, on) => skip(v.piece, stage, on)}
                   onQc={undo => signQc(v.piece, undo)} onDelivered={undo => delivered(v.piece, undo)} />
               ))}
@@ -198,7 +201,7 @@ export default function WorkshopPackagePage() {
                   const w = s.orderId ? byId.get(s.orderId) : null
                   let act: ReactNode = null
                   if (s.kind === 'qc' && v && canArrange) act = <button disabled={busy} onClick={() => signQc(v.piece)} className="text-sm font-semibold text-emerald-700 hover:underline">Sign off QC</button>
-                  else if (s.kind === 'deliver' && v) act = <span className="flex gap-3"><Link to={`/transportation/new?project_id=${pkg.project_id}&name=${encodeURIComponent(`Delivery: ${v.piece.name}`)}`} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link>{canArrange && <button disabled={busy} onClick={() => delivered(v.piece)} className="text-sm text-slate-500 hover:underline">Mark delivered</button>}</span>
+                  else if (s.kind === 'deliver' && v) act = <span className="flex flex-wrap items-center gap-3">{v.piece.delivery_trip_id ? <TripLine id={v.piece.delivery_trip_id} trip={trips.get(v.piece.delivery_trip_id)} /> : <Link to={deliveryTripHref(pkg, v.piece)} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link>}{canArrange && <button disabled={busy} onClick={() => delivered(v.piece)} className="text-sm text-slate-500 hover:underline">Mark delivered</button>}</span>
                   else if (s.kind === 'skip_finishing' && v && canArrange) act = <span className="flex gap-3"><button disabled={busy} onClick={() => skip(v.piece, 'finishing', true)} className="text-sm font-semibold text-emerald-700 hover:underline">No finishing</button><button onClick={() => setPlacing({ wo: null, pieceId: v.piece.id, stage: 'finishing' })} className="text-sm text-slate-500 hover:underline">Add finishing</button></span>
                   else if ((s.kind === 'add_finishing' || s.kind === 'add_fabrication' || s.kind === 'add_install') && v && canArrange) {
                     const stage: PackageStage = s.kind === 'add_finishing' ? 'finishing' : s.kind === 'add_install' ? 'install' : 'fabrication'
@@ -206,7 +209,7 @@ export default function WorkshopPackagePage() {
                   }
                   else if (s.kind === 'event_dates' && canArrange) act = <button onClick={() => setEventEdit(true)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Set the days</button>
                   else if (s.kind === 'add_dismantle' && canArrange) act = <span className="flex gap-3"><Link to={dismantleOrderHref(pkg, project)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Raise it</Link><button onClick={() => setPickDismantle(true)} className="text-sm text-slate-500 hover:underline">Pick one</button></span>
-                  else if (s.kind === 'return') act = <span className="flex gap-3"><Link to={returnTripHref(pkg.project_id, project, pkg.dismantle_work_order_id)} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link>{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
+                  else if (s.kind === 'return') act = <span className="flex flex-wrap items-center gap-3">{toReturn.some(v => !v.piece.return_trip_id) ? <Link to={returnTripHref(pkg, project, pkg.dismantle_work_order_id, toReturn.filter(v => !v.piece.return_trip_id).map(v => v.piece.id))} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link> : <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Trip booked</a>}{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
                   else if (s.kind === 'store_check') act = <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Check them</a>
                   else if (w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link>
                   return (
@@ -277,8 +280,9 @@ export default function WorkshopPackagePage() {
 type SkipStage = BuildStage | 'delivery'
 const SKIP_TEXT: Record<SkipStage, string> = { fabrication: 'Not needed: made before, or built on site', finishing: 'No finishing needed', delivery: 'Nothing to deliver: built on site', install: 'Nothing to install' }
 
-function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPlace, onSkip, onQc, onDelivered }: {
-  v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean; projectId: string
+function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, onEdit, onPlace, onSkip, onQc, onDelivered }: {
+  v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean
+  pkg: { id: string; project_id: string }; trips: Map<string, PieceTrip>
   onEdit: () => void; onPlace: (wo: StageOrder | null, stage: BuildStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
 }) {
   const p = v.piece
@@ -324,12 +328,14 @@ function PieceRow({ v, byId, leadName, canArrange, busy, projectId, onEdit, onPl
     <div className={`rounded-lg border px-3 py-2 ${TONE_CELL.green}`}>
       <span className="flex items-center gap-1 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300"><Truck className="h-3.5 w-3.5" /> Delivered</span>
       <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.delivered_at)}{p.delivered_by_name ? ` · ${p.delivered_by_name}` : ''}</span>
+      {p.delivery_trip_id && <span className="mt-1 block"><TripLine id={p.delivery_trip_id} trip={trips.get(p.delivery_trip_id)} /></span>}
       {canArrange && !p.qc_signed_at && <button disabled={busy} onClick={() => onDelivered(true)} className="mt-1 text-xs text-slate-500 hover:underline">Not delivered</button>}
     </div>
   ) : v.made ? (
     <div className="flex flex-col gap-1 rounded-lg border border-dashed border-blue-300 px-3 py-2 text-xs dark:border-blue-800">
       <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">Ready to deliver</span>
-      <Link to={`/transportation/new?project_id=${projectId}&name=${encodeURIComponent(`Delivery: ${p.name}`)}`} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
+      {p.delivery_trip_id ? <TripLine id={p.delivery_trip_id} trip={trips.get(p.delivery_trip_id)} />
+        : <Link to={deliveryTripHref(pkg, p)} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>}
       {canArrange && <span className="flex flex-wrap gap-x-3"><button disabled={busy} onClick={() => onDelivered(false)} className="font-semibold text-slate-700 hover:underline dark:text-slate-200">Mark delivered</button>{notNeeded('delivery')}</span>}
     </div>
   ) : (
