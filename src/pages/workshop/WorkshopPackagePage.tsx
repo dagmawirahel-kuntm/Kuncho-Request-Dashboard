@@ -66,10 +66,12 @@ export default function WorkshopPackagePage() {
   const unplaced = orders.filter(w => !w.package_piece_id && w.status !== 'cancelled' && w.id !== plan?.dismantle_work_order_id)
   const placed = orders.filter(w => (w.package_piece_id || w.id === plan?.dismantle_work_order_id) && w.status !== 'cancelled')
   const leads = useMemo(() => {
-    const m = new Map<string, { name: string; done: number; open: number; waiting: number }>()
+    const m = new Map<string, { key: string; name: string; done: number; open: number; waiting: number }>()
     for (const w of placed) {
       const k = w.assigned_lead_staff_id ?? 'none'
-      const r = m.get(k) ?? { name: leadName(w.assigned_lead_staff_id), done: 0, open: 0, waiting: 0 }
+      // Until the staff list has loaded, a lead's name isn't known yet: say so, not "no lead".
+      const name = w.assigned_lead_staff_id && !staffName.size ? '…' : leadName(w.assigned_lead_staff_id)
+      const r = m.get(k) ?? { key: k, name, done: 0, open: 0, waiting: 0 }
       if (w.status === 'completed') r.done++
       else if (waitingOn(w, byId)) r.waiting++
       else r.open++
@@ -250,7 +252,7 @@ export default function WorkshopPackagePage() {
             {leads.length === 0 ? <p className="text-sm text-slate-500">No work orders placed yet.</p> : (
               <ul className="divide-y dark:divide-slate-700">
                 {leads.map(l => (
-                  <li key={l.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <li key={l.key} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <span className="font-medium text-slate-700 dark:text-slate-200">{l.name}</span>
                     <span className="text-right text-xs text-slate-500">
                       {[l.done && `${l.done} done`, l.open && `${l.open} open`].filter(Boolean).join(' · ')}
