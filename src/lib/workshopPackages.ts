@@ -19,6 +19,9 @@ export type PackageStage = BuildStage | EventStage
 export const STAGE_LABEL: Record<PackageStage, string> = { fabrication: 'Fabrication', finishing: 'Finishing', install: 'Install', dismantle: 'Dismantle', repair: 'Repair' }
 
 export type StoreOutcome = 'reuse' | 'repair' | 'dispose'
+/** Why part of a piece stayed behind (616). */
+export type LeftReason = 'left_at_venue' | 'given_to_client' | 'broken_thrown'
+export const LEFT_REASON: Record<LeftReason, string> = { left_at_venue: 'left at the venue', given_to_client: 'given to the client', broken_thrown: 'broken, thrown away there' }
 export const STORE_OUTCOME: Record<StoreOutcome, { label: string; done: string; tone: 'green' | 'amber' | 'slate' }> = {
   reuse: { label: 'Reuse', done: 'Kept in store', tone: 'green' },
   repair: { label: 'Repair', done: 'To repair', tone: 'amber' },
@@ -43,6 +46,11 @@ export interface WorkshopPackage {
   dismantle_work_order_id: string | null
   projects?: { project_name: string } | null
 }
+
+/** How many came back: counted on bring back, else the piece's count (null when it has none). */
+export const backCount = (p: Pick<WorkshopPiece, 'returned_qty' | 'quantity'>) => p.returned_qty != null ? Number(p.returned_qty) : p.quantity != null ? Number(p.quantity) : null
+/** Marked back, but none of it came back: nothing for the store to check. */
+export const nothingBack = (p: Pick<WorkshopPiece, 'returned_at' | 'returned_qty'>) => !!p.returned_at && p.returned_qty != null && Number(p.returned_qty) === 0
 
 export type EventPlan = Pick<WorkshopPackage, 'is_event' | 'event_start' | 'event_end' | 'dismantle_date' | 'dismantle_work_order_id'>
 export const dismantleDay = (p: Pick<EventPlan, 'dismantle_date' | 'event_end'>) => p.dismantle_date ?? p.event_end
@@ -77,8 +85,17 @@ export interface WorkshopPiece {
   returned_at: string | null
   returned_by_name: string | null
   return_trip_id: string | null
-  store_outcome: StoreOutcome | null
+  /** One outcome, or 'mixed' when the count back is split (616). */
+  store_outcome: StoreOutcome | 'mixed' | null
   store_note: string | null
+  /** By count (616): how many came back, how many stayed and why. */
+  returned_qty: number | null
+  left_qty: number | null
+  left_reason: LeftReason | null
+  left_note: string | null
+  store_reuse_qty: number | null
+  store_repair_qty: number | null
+  store_dispose_qty: number | null
   store_checked_at: string | null
   store_checked_by_name: string | null
 }
@@ -277,7 +294,7 @@ export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[], plan?:
     if (plan?.is_event && !piece.no_dismantle && (piece.qc_signed_at || (plan.event_start && today >= plan.event_start))) {
       const day = dismantleDay(plan)
       const started = dismantle.some(w => w.status !== 'requested' || Number(w.current_progress_pct ?? 0) > 0)
-      if (piece.store_outcome) state = 'stored'
+      if (piece.store_outcome || nothingBack(piece)) state = 'stored'
       else if (piece.returned_at) state = 'to_check'
       else if (dismantled) state = 'to_return'
       else if (started || (day && today >= day)) state = 'dismantle'
