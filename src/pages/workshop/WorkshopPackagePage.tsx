@@ -311,7 +311,8 @@ export default function WorkshopPackagePage() {
                   const ink = !n ? 'text-emerald-700 dark:text-emerald-300' : l.late || l.waiting ? 'font-semibold text-red-700 dark:text-red-300' : l.risk ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-slate-500'
                   return (
                     <li key={l.id} className="py-2">
-                      <div className="flex items-baseline justify-between gap-3 text-sm"><span className="font-medium text-slate-700 dark:text-slate-200">{l.name}</span><span className={`shrink-0 text-xs ${ink}`}>{load}</span></div>
+                      <div className="flex items-baseline justify-between gap-3 text-sm">{canArrange ? <Link to={`/work-plans/mine?lead=${l.id}`} title="Their phone view, to send them on Telegram" className="font-medium text-slate-700 hover:text-brand hover:underline dark:text-slate-200">{l.name}</Link>
+                        : <span className="font-medium text-slate-700 dark:text-slate-200">{l.name}</span>}<span className={`shrink-0 text-xs ${ink}`}>{load}</span></div>
                       <p className="text-xs text-slate-500">{n ? `${l.where.slice(0, 3).join(' · ')}${n > 3 ? ` · and ${n - 3} more` : ''}` : `${l.done} done on this plan`}</p>
                     </li>
                   )
