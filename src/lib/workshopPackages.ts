@@ -342,7 +342,7 @@ export function piecesView(pieces: WorkshopPiece[], orders: StageOrder[], plan?:
   })
 }
 
-export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'qc' | 'deliver' | 'waiting' | 'skip_finishing' | 'add_finishing' | 'add_fabrication' | 'add_install' | 'not_started' | 'event_dates' | 'add_dismantle' | 'return' | 'store_check' }
+export interface NextStep { tone: 'green' | 'amber' | 'red' | 'slate'; text: string; sub: string; pieceId?: string; orderId?: string; kind: 'late' | 'risk' | 'dates' | 'qc' | 'deliver' | 'waiting' | 'skip_finishing' | 'add_finishing' | 'add_fabrication' | 'add_install' | 'not_started' | 'event_dates' | 'add_dismantle' | 'return' | 'store_check' }
 
 const pcs = (n: number) => n === 1 ? '1 piece' : `${n} pieces`
 
@@ -388,7 +388,7 @@ export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, lea
     if (((v.made && v.delivered) || (p.no_delivery && p.made_before)) && !p.no_install && !v.install.length) out.push({ kind: 'add_install', tone: 'amber', pieceId: p.id, text: `${name}: is it installed on site?`, sub: 'Add the install work order, or mark install not needed' })
     for (const w of [...v.fabrication, ...v.install]) if (w.status === 'requested' && !Number(w.current_progress_pct ?? 0) && !waitingOn(w, byId)) out.push({ kind: 'not_started', tone: 'slate', orderId: w.id, text: `${name}: ${w.code ?? ''} ${woName(w)} has not started.`, sub: `Lead: ${leadName(w.assigned_lead_staff_id)}` })
   }
-  const order = { waiting: 0, add_dismantle: 0, qc: 1, return: 1, store_check: 1, deliver: 2, event_dates: 2, add_install: 3, skip_finishing: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
+  const order: Record<NextStep['kind'], number> = { late: 0, risk: 0, dates: 1, waiting: 0, add_dismantle: 0, qc: 1, return: 1, store_check: 1, deliver: 2, event_dates: 2, add_install: 3, skip_finishing: 3, add_finishing: 3, add_fabrication: 4, not_started: 5 }
   return out.sort((a, b) => order[a.kind] - order[b.kind])
 }
 
@@ -508,4 +508,60 @@ export const HEALTH_PILL: Record<PlanHealth, string> = {
   on_track: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
   empty: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
   finished: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
+}
+
+const dayCount = (n: number) => `${n} day${n === 1 ? '' : 's'}`
+
+/** A stage's due line: "2 days late · due 19 Dec", "Due 23 Dec · at risk", "Due 7 Jan", "No date set" or "Done". */
+export function orderDue(w: Pick<StageOrder, 'status' | 'target_completion_date' | 'current_progress_pct'>, today = todayISO()): { health: OrderHealth; text: string } {
+  const health = orderHealth(w, today)
+  const due = w.target_completion_date
+  const text = health === 'done' ? 'Done'
+    : health === 'late' ? `${dayCount(daysBetween(due!, today))} late · due ${shortDay(due!)}`
+    : health === 'risk' ? `Due ${shortDay(due!)} · at risk`
+    : due ? `Due ${shortDay(due)}` : 'No date set'
+  return { health, text }
+}
+
+/** The plan's own due date, counted down; null when it has none. */
+export function planDue(pkg: Pick<WorkshopPackage, 'target_date'>, finished: boolean, today = todayISO()): { text: string; tone: 'red' | 'amber' | 'slate' | 'green' } | null {
+  if (!pkg.target_date) return null
+  const day = shortDay(pkg.target_date)
+  if (finished) return { text: `Due ${day} · finished`, tone: 'green' }
+  const n = daysBetween(today, pkg.target_date)
+  if (n < 0) return { text: `Was due ${day} · ${dayCount(-n)} over`, tone: 'red' }
+  if (n === 0) return { text: `Due today, ${day}`, tone: 'amber' }
+  return { text: `Due ${day} · ${dayCount(n)} left`, tone: n <= RISK_DAYS ? 'amber' : 'slate' }
+}
+
+/** Late and at-risk stages, then dates out of order: what is slipping on a plan, worst first. */
+export function timingSteps(s: PlanSummary, views: PieceView[], leadName: (id: string | null) => string, today = todayISO()): NextStep[] {
+  const pieceOf = new Map(views.flatMap(v => [...v.fabrication, ...v.finishing, ...v.install, ...v.dismantle, ...v.repair].map(w => [w.id, v.piece.name] as const)))
+  const stage = (w: StageOrder) => (w.package_stage ? STAGE_LABEL[w.package_stage] : 'Work').toLowerCase()
+  const where = (w: StageOrder) => `${pieceOf.get(w.id) ?? 'The whole event'} ${stage(w)}`
+  const pct = (w: StageOrder) => w.status === 'requested' && !orderPct(w) ? ' and not started' : `, at ${orderPct(w)}%`
+  return [
+    ...s.late.map((w): NextStep => ({ kind: 'late', tone: 'red', orderId: w.id,
+      text: `${where(w)} is ${dayCount(daysBetween(w.target_completion_date!, today))} late${pct(w)}`,
+      sub: `${w.code ?? 'Its order'} · ${leadName(w.assigned_lead_staff_id)} · was due ${shortDay(w.target_completion_date!)}` })),
+    ...s.risk.map((w): NextStep => {
+      const n = daysBetween(today, w.target_completion_date!)
+      return { kind: 'risk', tone: 'amber', orderId: w.id, text: `${where(w)} is ${orderPct(w)}% done, due ${n === 0 ? 'today' : `in ${dayCount(n)}`}`,
+        sub: `${w.code ?? 'Its order'} · ${leadName(w.assigned_lead_staff_id)}` }
+    }),
+    ...s.clashes.map((c): NextStep => ({ kind: 'dates', tone: 'amber', orderId: c.then.id, pieceId: c.piece.id,
+      text: `${c.piece.name}: ${stage(c.then)} is due before its ${stage(c.first)}`,
+      sub: `${STAGE_LABEL[c.then.package_stage!]} ${shortDay(c.then.target_completion_date!)}, ${stage(c.first)} ${shortDay(c.first.target_completion_date!)}: one date is wrong` })),
+  ]
+}
+
+/** What each lead has open on every plan, for "Leads this week". */
+export interface LeadLoad { id: string; open: StageOrder[]; late: number; risk: number; waiting: number; done: number }
+export function leadLoads(leadIds: string[], all: StageOrder[], byId: Map<string, StageOrder>, today = todayISO()): LeadLoad[] {
+  return leadIds.map(id => {
+    const mine = all.filter(w => w.assigned_lead_staff_id === id && w.status !== 'cancelled')
+    const open = mine.filter(w => w.status !== 'completed')
+    return { id, open, late: open.filter(w => orderHealth(w, today) === 'late').length, risk: open.filter(w => orderHealth(w, today) === 'risk').length,
+      waiting: open.filter(w => waitingOn(w, byId)).length, done: mine.length - open.length }
+  }).sort((a, b) => b.late - a.late || b.risk - a.risk || b.open.length - a.open.length)
 }

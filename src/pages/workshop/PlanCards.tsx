@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, X } from 'lucide-react'
 import {
-  HEALTH_PILL, PIECE_STATE, STAGE_LABEL, daysBetween, nextSteps, orderHealth, orderPct, pieceLabel, shortDay, todayISO,
+  HEALTH_PILL, PIECE_STATE, STAGE_LABEL, nextSteps, orderDue, orderHealth, orderPct, pieceLabel, shortDay, timingSteps, todayISO,
   type OrderHealth, type PieceView, type PlanSummary, type StageOrder,
 } from '@/lib/workshopPackages'
 
@@ -77,11 +77,7 @@ function orderCell(list: StageOrder[], leadName: (id: string | null) => string, 
   const top = list.length > 1 ? list.map(x => x.code ?? 'WO').join(', ')
     : `${w.code ?? 'Work order'} · ${w.status === 'completed' ? 'done' : w.status === 'requested' && !pct ? 'not started' : `${pct}%`}`
   const who = [...new Set(list.map(x => leadName(x.assigned_lead_staff_id)))].join(', ')
-  const due = w.target_completion_date
-  const sub = health === 'done' ? 'Done'
-    : health === 'late' ? `${plural(daysBetween(due!, today), 'day')} late · due ${shortDay(due!)}`
-    : health === 'risk' ? `Due ${shortDay(due!)} · at risk`
-    : due ? `Due ${shortDay(due)}` : 'No date set'
+  const sub = orderDue(w, today).text
   return { kind: health === 'ok' ? 'work' : health, top, who, sub, href: list.length === 1 ? `/work-orders/${w.id}` : undefined }
 }
 
@@ -130,20 +126,8 @@ export function PlanDetail({ s, color, views, byId, allOrders, leadName, onClose
   const today = todayISO()
   const planHref = `/work-plans/${s.pkg.id}`
   const pieceOf = new Map(views.flatMap(v => [...v.fabrication, ...v.finishing, ...v.install, ...v.dismantle, ...v.repair].map(w => [w.id, v.piece.name] as const)))
-  const stageName = (w: StageOrder) => (w.package_stage ? STAGE_LABEL[w.package_stage] : 'Work').toLowerCase()
-  const where = (w: StageOrder) => `${pieceOf.get(w.id) ?? 'The whole event'} ${stageName(w)}`
-
-  const attention: Attention[] = [
-    ...s.late.map(w => ({ key: `l${w.id}`, tone: 'red' as const, href: `/work-orders/${w.id}`,
-      text: `${where(w)} is ${plural(daysBetween(w.target_completion_date!, today), 'day')} late${w.status === 'requested' && !orderPct(w) ? ' and not started' : `, at ${orderPct(w)}%`}`,
-      sub: `${w.code ?? ''} · ${leadName(w.assigned_lead_staff_id)} · was due ${shortDay(w.target_completion_date!)}` })),
-    ...s.risk.map(w => ({ key: `r${w.id}`, tone: 'amber' as const, href: `/work-orders/${w.id}`,
-      text: `${where(w)} is ${orderPct(w)}% done, due ${daysBetween(today, w.target_completion_date!) === 0 ? 'today' : `in ${plural(daysBetween(today, w.target_completion_date!), 'day')}`}`,
-      sub: `${w.code ?? ''} · ${leadName(w.assigned_lead_staff_id)}` })),
-    ...s.clashes.map(c => ({ key: `c${c.then.id}`, tone: 'amber' as const, href: planHref,
-      text: `${c.piece.name}: ${stageName(c.then)} is due before its ${stageName(c.first)}`,
-      sub: `${STAGE_LABEL[c.then.package_stage!]} ${shortDay(c.then.target_completion_date!)}, ${stageName(c.first)} ${shortDay(c.first.target_completion_date!)}: one date is wrong` })),
-  ]
+  const where = (w: StageOrder) => `${pieceOf.get(w.id) ?? 'The whole event'} ${(w.package_stage ? STAGE_LABEL[w.package_stage] : 'Work').toLowerCase()}`
+  const attention: Attention[] = timingSteps(s, views, leadName, today).map((n, i) => ({ key: `${n.kind[0]}${n.orderId ?? i}`, tone: n.tone, text: n.text, sub: n.sub, href: n.kind === 'dates' ? planHref : `/work-orders/${n.orderId}` }))
   const seen = new Set(attention.map(a => a.key.slice(1)))
   for (const n of nextSteps(views, byId, leadName, undefined, s.pkg, today)) {
     if (attention.length >= 7) break
