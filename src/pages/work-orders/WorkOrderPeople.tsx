@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/contexts/ToastContext'
 import { useMyStaffId } from '@/hooks/useMyStaff'
+import { useStaffDirectory } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { RosterRequestPickerModal } from '@/components/shared/RosterRequestPickerModal'
 import { Pill } from '@/components/record/Record'
@@ -96,7 +97,7 @@ export function WorkOrderPeopleCard({ workOrderId, projectId, canManage, canAskF
       return (data ?? []) as WorkOrderLabourRow[]
     },
   })
-  const { data: candidates = [] } = useQuery({
+  const { data: onProject = [] } = useQuery({
     queryKey: ['wo-crew-candidates', projectId],
     enabled: adding,
     queryFn: async () => {
@@ -113,6 +114,19 @@ export function WorkOrderPeopleCard({ workOrderId, projectId, canManage, canAskF
       return [...m.entries()].map(([id, label]) => ({ id, label }))
     },
   })
+  // Anyone on our staff can join the crew, on this project or not yet (a new
+  // site, an event's dismantling): the people already on the project first.
+  // A Tier 2 casual worker joins only once allocated to the project
+  // (enforce_wo_crew_allocation); the others come through "From the roster".
+  const { data: directory = [] } = useStaffDirectory()
+  const candidates = useMemo(() => {
+    const here = new Map(onProject.map(c => [c.id, c.label]))
+    const rows = (directory as { id: string; employee_name: string; role: string | null; employment_type: string | null }[])
+      .filter(s => here.has(s.id) || s.employment_type !== 'tier_2_casual')
+      .map(s => ({ id: s.id, label: s.employee_name, sub: [here.has(s.id) ? 'On this project' : null, s.role].filter(Boolean).join(' · ') || undefined, on: here.has(s.id) }))
+    for (const [id, label] of here) if (!rows.some(r => r.id === id)) rows.push({ id, label, sub: 'On this project', on: true })
+    return rows.sort((a, b) => Number(b.on) - Number(a.on) || a.label.localeCompare(b.label))
+  }, [onProject, directory])
 
   const onCrew = people.filter(p => p.on_crew)
   const onCrewIds = new Set(onCrew.map(p => p.staff_id).filter(Boolean) as string[])
@@ -168,7 +182,10 @@ export function WorkOrderPeopleCard({ workOrderId, projectId, canManage, canAskF
       </div>
       {adding && (
         <div className="flex flex-col gap-2 border-b px-4 py-3 sm:flex-row dark:border-slate-700">
-          <div className="flex-1"><SearchableSelect value={pick} onChange={setPick} options={candidates.filter(c => !onCrewIds.has(c.id))} placeholder="Someone already on this project…" /></div>
+          <div className="flex-1">
+            <SearchableSelect value={pick} onChange={setPick} options={candidates.filter(c => !onCrewIds.has(c.id))} placeholder="Anyone on our staff…" />
+            <p className="mt-1 text-[11px] text-slate-500">People on this project come first. A casual (Tier 2) worker not on this project yet: use <button type="button" onClick={() => { setAdding(false); setRoster(true) }} className="font-semibold text-brand hover:underline">From the roster</button>.</p>
+          </div>
           <input value={role} onChange={e => setRole(e.target.value)} placeholder="Role on this job (optional)" className="rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 sm:w-48" />
           <button onClick={add} disabled={saving || !pick} className="rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{saving ? 'Adding…' : 'Add'}</button>
         </div>
