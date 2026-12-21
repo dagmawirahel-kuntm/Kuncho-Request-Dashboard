@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, CheckCircle2, Hammer, Pencil, Plus, Truck, Users, ListChecks, Clock, PartyPopper } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarClock, CheckCircle2, Hammer, Pencil, Plus, Truck, Users, ListChecks, Clock, PartyPopper } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useStaffDirectory } from '@/hooks/useLookups'
@@ -11,7 +11,8 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, dismantleOrderHref, eventDays, isFinished, returnTripHref, nextSteps, usePieceTrips, pieceFromOrder, pieceLabel, piecesView, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
+  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, dismantleOrderHref, eventDays, isFinished, leadLoads, returnTripHref, nextSteps, orderDue, orderPct, planColors, planDue, planSummary, timingSteps, todayISO,
+  usePieceTrips, pieceFromOrder, pieceLabel, piecesView, useAllPackages, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
   type BuildStage, type EventState, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 import { DismantleDialog, EventDialog, EventSection } from './EventStages'
@@ -27,6 +28,11 @@ const TONE_CELL = {
   slate: 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800',
 } as const
 const DOT = { green: 'bg-emerald-600', amber: 'bg-amber-500', red: 'bg-red-600', slate: 'bg-slate-400' } as const
+const PILL = {
+  green: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300', amber: 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+  red: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300', slate: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+} as const
+const DUE_INK = { done: 'text-emerald-700 dark:text-emerald-300', late: 'font-semibold text-red-700 dark:text-red-300', risk: 'font-semibold text-amber-800 dark:text-amber-300', ok: 'text-slate-500' } as const
 
 const NO_ORDERS: StageOrder[] = []
 const NO_PIECES: WorkshopPiece[] = []
@@ -38,7 +44,9 @@ type Placing = { wo: StageOrder | null; pieceId: string | null; stage: PackageSt
  * A project's work plan (606): one row per piece, one column per
  * stage. Each work order is one stage of a piece, given to the lead for its
  * trade; QC and delivery are signed on the piece. PMs and operations arrange
- * it; everyone can read it.
+ * it; everyone can read it. Each stage shows its lead, how far it is and
+ * when it is due; late and at-risk stages, and dates out of order, come
+ * first in what should happen next. The plan can carry its own due date.
  */
 export default function WorkshopPackagePage() {
   const { id } = useParams()
@@ -58,6 +66,10 @@ export default function WorkshopPackagePage() {
   const [busy, setBusy] = useState(false)
   const [eventEdit, setEventEdit] = useState(false)
   const [pickDismantle, setPickDismantle] = useState(false)
+  const [dueEdit, setDueEdit] = useState(false)
+  // Every plan: this project's colour (as on the Work plans cards) and each lead's load across all plans.
+  const { data: all } = useAllPackages()
+  const today = todayISO()
 
   const orders = data?.orders ?? NO_ORDERS
   const plan = data?.pkg ?? null
@@ -68,20 +80,34 @@ export default function WorkshopPackagePage() {
   // Not on a piece: the order that dismantles the whole event is placed on the plan itself.
   const unplaced = orders.filter(w => !w.package_piece_id && w.status !== 'cancelled' && w.id !== plan?.dismantle_work_order_id)
   const placed = orders.filter(w => (w.package_piece_id || w.id === plan?.dismantle_work_order_id) && w.status !== 'cancelled')
+  const summary = useMemo(() => plan ? planSummary(plan, views, today) : null, [plan, views, today])
+  const color = useMemo(() => planColors(all?.packages ?? []).get(id ?? '') ?? '#64748b', [all, id])
+  const clashPieces = new Set(summary?.clashes.map(c => c.piece.id))
+  // Late and at-risk stages and dates out of order first, then the rest (once per order).
+  const timing = summary ? timingSteps(summary, views, leadName, today) : []
+  const allSteps = [...timing, ...steps.filter(s => !s.orderId || !timing.some(t => t.orderId === s.orderId))]
+
+  // Leads this week: each lead on this plan, with their open stages on every plan.
   const leads = useMemo(() => {
-    const m = new Map<string, { key: string; name: string; done: number; open: number; waiting: number }>()
-    for (const w of placed) {
-      const k = w.assigned_lead_staff_id ?? 'none'
-      // Until the staff list has loaded, a lead's name isn't known yet: say so, not "no lead".
-      const name = w.assigned_lead_staff_id && !staffName.size ? '…' : leadName(w.assigned_lead_staff_id)
-      const r = m.get(k) ?? { key: k, name, done: 0, open: 0, waiting: 0 }
-      if (w.status === 'completed') r.done++
-      else if (waitingOn(w, byId)) r.waiting++
-      else r.open++
-      m.set(k, r)
+    const allOrders = all?.orders ?? orders
+    const ids = [...new Set(placed.map(w => w.assigned_lead_staff_id).filter((x): x is string => !!x))]
+    const pieceAll = new Map((all?.pieces ?? data?.pieces ?? []).map(p => [p.id, p]))
+    const pkgAll = new Map((all?.packages ?? []).map(p => [p.id, p]))
+    const mineHere = new Set(placed.map(w => w.id))
+    const where = (w: StageOrder) => {
+      const piece = w.package_piece_id ? pieceAll.get(w.package_piece_id) : null
+      const what = `${piece?.name ?? 'the whole event'} ${(w.package_stage ? STAGE_LABEL[w.package_stage] : 'work').toLowerCase()}`
+      const other = !mineHere.has(w.id) && piece ? pkgAll.get(piece.package_id)?.projects?.project_name?.trim() : null
+      const due = orderDue(w, today)
+      return `${other ? `${other}: ` : ''}${what}${due.health === 'late' ? ' (late)' : due.health === 'risk' ? ' (at risk)' : ''}`
     }
-    return [...m.values()].sort((a, b) => b.waiting - a.waiting || b.open - a.open)
-  }, [placed, byId, staffName]) // eslint-disable-line react-hooks/exhaustive-deps
+    return leadLoads(ids, allOrders, new Map(allOrders.map(w => [w.id, w])), today).map(l => ({
+      ...l,
+      // Until the staff list has loaded, a lead's name isn't known yet: say so, not "no lead".
+      name: staffName.size ? leadName(l.id) : '…',
+      where: [...l.open].sort((a, b) => Number(!mineHere.has(a.id)) - Number(!mineHere.has(b.id))).map(where),
+    }))
+  }, [placed, all, orders, data?.pieces, staffName, today]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLoading) return <p className="p-6 text-sm text-slate-500">Loading…</p>
   if (error) return <p className="p-6 text-sm text-red-600">{(error as Error).message}</p>
@@ -131,6 +157,8 @@ export default function WorkshopPackagePage() {
   const toReturn = views.filter(v => v.state === 'to_return')
 
   const counts = {
+    late: summary?.late.length ?? 0,
+    risk: summary?.risk.length ?? 0,
     qc: views.filter(v => v.state === 'qc').length,
     working: views.filter(v => ['fabrication', 'finishing', 'to_deliver', 'install', 'live', 'dismantle', 'to_return', 'to_check'].includes(v.state)).length,
     waiting: placed.filter(w => waitingOn(w, byId)).length,
@@ -144,25 +172,45 @@ export default function WorkshopPackagePage() {
       onPlace={(pieceId, wo, stage) => setPlacing({ wo, pieceId, stage })} onPickDismantle={() => setPickDismantle(true)} />
   )
 
+  const finished = summary?.health === 'finished'
+  const due = planDue(pkg, finished, today)
+  const pct = summary?.pct ?? 0
+
   return (
     <div className="space-y-4">
       <Link to="/work-plans" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-brand"><ArrowLeft className="h-3.5 w-3.5" /> Work plans</Link>
 
-      <section className={`${card} flex flex-wrap items-end gap-4 p-5`}>
-        <div className="min-w-0 flex-[999_1_420px]">
-          <p className="text-xs text-slate-500">{views.length} pieces · {placed.length} work orders · {leads.length} leads{pkg.target_date ? ` · due ${formatDate(pkg.target_date)}` : ''}</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-800 dark:text-slate-100">{project}: work plan</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Each work order is one stage of a piece, given to the lead for that trade. A piece moves right as each stage is done.{pkg.is_event ? ' After the event it is dismantled, brought back and checked in the store.' : ''}</p>
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            {pkg.is_event && <Pill tone="blue" icon={PartyPopper}>Event{eventDays(pkg) ? ` · ${eventDays(pkg)}` : ''}</Pill>}
-            {canArrange && <button onClick={() => setEventEdit(true)} className="font-semibold text-slate-500 hover:text-brand hover:underline">{pkg.is_event ? 'Event days' : 'Is it an event? (dismantled after)'}</button>}
-          </p>
-        </div>
-        <div className="grid flex-[1_1_460px] grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat label="For QC" value={counts.qc} tone={counts.qc ? 'green' : undefined} />
-          <Stat label="In progress" value={counts.working} />
-          <Stat label="Waiting" value={counts.waiting} tone={counts.waiting ? 'red' : undefined} />
-          <Stat label={pkg.is_event ? 'Finished' : 'QC passed'} value={counts.done} title={pkg.is_event ? 'Back in the store, or it stays with the client' : undefined} />
+      <section style={{ '--pc': color } as CSSProperties} className={`${card} overflow-hidden`}>
+        <div aria-hidden="true" className="h-1.5 bg-[var(--pc)]" />
+        <div className="flex flex-wrap items-end gap-4 p-5">
+          <div className="min-w-0 flex-[999_1_420px]">
+            <p className="text-xs text-slate-500">{[[views.length, 'piece'], [placed.length, 'work order'], [leads.length, 'lead']].map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(' · ')}</p>
+            <h1 className="mt-1 text-2xl font-bold text-slate-800 dark:text-slate-100">{project}: work plan</h1>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Each work order is one stage of a piece, given to the lead for that trade. A piece moves right as each stage is done.{pkg.is_event ? ' After the event it is dismantled, brought back and checked in the store.' : ''}</p>
+            <p className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+              {due ? <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold ${PILL[due.tone]}`}><CalendarClock className="h-3.5 w-3.5" />{due.text}</span>
+                : <span className="text-[13px] text-slate-500">No due date</span>}
+              {canArrange && <button onClick={() => setDueEdit(true)} className="font-semibold text-slate-500 hover:text-brand hover:underline">{due ? 'Change the due date' : 'Set a due date'}</button>}
+              {pkg.is_event && <Pill tone="blue" icon={PartyPopper}>Event{eventDays(pkg) ? ` · ${eventDays(pkg)}` : ''}</Pill>}
+              {canArrange && <button onClick={() => setEventEdit(true)} className="font-semibold text-slate-500 hover:text-brand hover:underline">{pkg.is_event ? 'Event days' : 'Is it an event? (dismantled after)'}</button>}
+            </p>
+            {placed.length > 0 && (
+              <div className="mt-3.5 max-w-xl">
+                <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300"><span>Plan done</span><span className="font-semibold tabular-nums">{pct}%</span></div>
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Plan done">
+                  <div className="h-full rounded-full bg-[var(--pc)]" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="grid flex-[1_1_520px] grid-cols-3 gap-2 sm:grid-cols-5">
+            <Stat label="Late" value={counts.late} tone={counts.late ? 'red' : undefined} title="Past their due date and not done" />
+            <Stat label="At risk" value={counts.risk} tone={counts.risk ? 'amber' : undefined} title="Due within 3 days and under half done" />
+            <Stat label="Working" value={counts.working} title="Pieces in progress" />
+            <Stat label="Waiting" value={counts.waiting} tone={counts.waiting ? 'red' : undefined} title="Waiting on a stage before it" />
+            <Stat label={pkg.is_event ? 'Finished' : 'QC passed'} value={counts.done} sub={counts.qc ? `${counts.qc} ready for QC` : undefined}
+              title={pkg.is_event ? 'Back in the store, or it stays with the client' : undefined} />
+          </div>
         </div>
       </section>
 
@@ -171,6 +219,7 @@ export default function WorkshopPackagePage() {
       <section className={`${card} overflow-hidden`}>
         <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
           <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{pkg.is_event ? 'Making it: each piece, stage by stage' : 'Each piece, stage by stage'}</h2>
+          <span className="text-xs text-slate-500">Each box: who leads it, how far it is, when it's due</span>
           {canArrange && <button onClick={() => setEditing('new')} className="ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200"><Plus className="h-3.5 w-3.5" /> Add a piece</button>}
         </header>
         {views.length === 0 ? (
@@ -182,7 +231,7 @@ export default function WorkshopPackagePage() {
                 <span>Piece</span><span>1 · Fabrication</span><span>2 · Finishing</span><span>3 · Delivery</span><span>4 · Install</span><span>5 · QC</span>
               </div>
               {views.map(v => (
-                <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} pkg={pkg} trips={trips}
+                <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} pkg={pkg} trips={trips} today={today} clash={clashPieces.has(v.piece.id)}
                   onEdit={() => setEditing(v.piece)} onPlace={(wo, stage) => setPlacing({ wo, pieceId: v.piece.id, stage })} onSkip={(stage, on) => skip(v.piece, stage, on)}
                   onQc={undo => signQc(v.piece, undo)} onDelivered={undo => delivered(v.piece, undo)} />
               ))}
@@ -195,10 +244,10 @@ export default function WorkshopPackagePage() {
 
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[999_1_520px] space-y-4">
-          <Panel title="What should happen next" icon={ListChecks} count={steps.length || null}>
-            {steps.length === 0 ? <p className="text-sm text-slate-500">Nothing waiting on anyone.</p> : (
+          <Panel title="What should happen next" icon={ListChecks} count={allSteps.length || null}>
+            {allSteps.length === 0 ? <p className="text-sm text-slate-500">Nothing waiting on anyone.</p> : (
               <ol className="divide-y dark:divide-slate-700">
-                {steps.map((s, i) => {
+                {allSteps.map((s, i) => {
                   const v = s.pieceId ? views.find(x => x.piece.id === s.pieceId) : null
                   const w = s.orderId ? byId.get(s.orderId) : null
                   let act: ReactNode = null
@@ -213,6 +262,7 @@ export default function WorkshopPackagePage() {
                   else if (s.kind === 'add_dismantle' && canArrange) act = <span className="flex gap-3"><Link to={dismantleOrderHref(pkg, project)} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Raise it</Link><button onClick={() => setPickDismantle(true)} className="text-sm text-slate-500 hover:underline">Pick one</button></span>
                   else if (s.kind === 'return') act = <span className="flex flex-wrap items-center gap-3">{toReturn.some(v => !v.piece.return_trip_id) ? <Link to={returnTripHref(pkg, project, pkg.dismantle_work_order_id, toReturn.filter(v => !v.piece.return_trip_id).map(v => v.piece.id))} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link> : <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Trip booked</a>}{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
                   else if (s.kind === 'store_check') act = <a href="#after-event" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Check them</a>
+                  else if (s.kind === 'dates' && w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Fix the dates</Link>
                   else if (w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link>
                   return (
                     <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
@@ -251,24 +301,29 @@ export default function WorkshopPackagePage() {
         </div>
 
         <div className="min-w-0 flex-[1_1_300px]">
-          <Panel title="Leads on this plan" icon={Users} count={leads.length || null}>
+          <Panel title="Leads this week" icon={Users} count={leads.length || null}>
+            <p className="-mt-1 mb-1 text-xs text-slate-500">Open stages on every work plan, not just this one</p>
             {leads.length === 0 ? <p className="text-sm text-slate-500">No work orders placed yet.</p> : (
               <ul className="divide-y dark:divide-slate-700">
-                {leads.map(l => (
-                  <li key={l.key} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <span className="font-medium text-slate-700 dark:text-slate-200">{l.name}</span>
-                    <span className="text-right text-xs text-slate-500">
-                      {[l.done && `${l.done} done`, l.open && `${l.open} open`].filter(Boolean).join(' · ')}
-                      {l.waiting > 0 && <span className="ml-1 font-semibold text-red-600">{l.waiting} waiting</span>}
-                    </span>
-                  </li>
-                ))}
+                {leads.map(l => {
+                  const n = l.open.length
+                  const load = !n ? 'Free' : [`${n} open`, l.late && `${l.late} late`, !l.late && l.risk && 'at risk', l.waiting && `${l.waiting} waiting`].filter(Boolean).join(' · ')
+                  const ink = !n ? 'text-emerald-700 dark:text-emerald-300' : l.late || l.waiting ? 'font-semibold text-red-700 dark:text-red-300' : l.risk ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-slate-500'
+                  return (
+                    <li key={l.id} className="py-2">
+                      <div className="flex items-baseline justify-between gap-3 text-sm">{canArrange ? <Link to={`/work-plans/mine?lead=${l.id}`} title="Their phone view, to send them on Telegram" className="font-medium text-slate-700 hover:text-brand hover:underline dark:text-slate-200">{l.name}</Link>
+                        : <span className="font-medium text-slate-700 dark:text-slate-200">{l.name}</span>}<span className={`shrink-0 text-xs ${ink}`}>{load}</span></div>
+                      <p className="text-xs text-slate-500">{n ? `${l.where.slice(0, 3).join(' · ')}${n > 3 ? ` · and ${n - 3} more` : ''}` : `${l.done} done on this plan`}</p>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </Panel>
         </div>
       </div>
 
+      {dueEdit && <DueDialog pkg={pkg} onClose={() => setDueEdit(false)} onSaved={() => { setDueEdit(false); refresh() }} />}
       {eventEdit && <EventDialog pkg={pkg} onClose={() => setEventEdit(false)} onSaved={() => { setEventEdit(false); refresh() }} />}
       {pickDismantle && <DismantleDialog pkg={pkg} orders={orders} leadName={leadName} onClose={() => setPickDismantle(false)} onSaved={() => { setPickDismantle(false); refresh() }} />}
       {placing && <PlaceDialog placing={placing} pieces={data.pieces} orders={orders} unplaced={unplaced} projectId={pkg.project_id} leadName={leadName} isEvent={pkg.is_event}
@@ -282,9 +337,9 @@ export default function WorkshopPackagePage() {
 type SkipStage = BuildStage | 'delivery'
 const SKIP_TEXT: Record<SkipStage, string> = { fabrication: 'Not needed: made before, or built on site', finishing: 'No finishing needed', delivery: 'Nothing to deliver: built on site', install: 'Nothing to install' }
 
-function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, onEdit, onPlace, onSkip, onQc, onDelivered }: {
+function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clash, onEdit, onPlace, onSkip, onQc, onDelivered }: {
   v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean
-  pkg: { id: string; project_id: string }; trips: Map<string, PieceTrip>
+  pkg: { id: string; project_id: string }; trips: Map<string, PieceTrip>; today: string; clash: boolean
   onEdit: () => void; onPlace: (wo: StageOrder | null, stage: BuildStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
 }) {
   const p = v.piece
@@ -301,17 +356,27 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, onEdit, onP
     <div className="flex flex-col gap-1.5">
       {list.map(w => {
         const t = woTone(w, byId)
+        const d = orderDue(w, today)
+        const waits = !!waitingOn(w, byId)
+        // Late or waiting: red. At risk: amber. Done: green. Otherwise plain, with its bar.
+        const cell = d.health === 'done' ? 'green' : waits || d.health === 'late' ? 'red' : d.health === 'risk' ? 'amber' : 'slate'
+        const pct = orderPct(w)
+        const bar = d.health === 'late' ? 'bg-red-500' : d.health === 'risk' ? 'bg-amber-500' : 'bg-slate-700 dark:bg-slate-300'
         return (
-          <div key={w.id} className={`rounded-lg border px-3 py-2 ${TONE_CELL[t.tone]}`}>
+          <div key={w.id} className={`rounded-lg border px-3 py-2 ${TONE_CELL[cell]}`}>
             <div className="flex items-start gap-2">
               <Link to={`/work-orders/${w.id}`} className="min-w-0 flex-1 hover:underline">
-                <span className="block font-mono text-[11px] text-slate-500">{w.code}</span>
+                <span className="block font-mono text-[11px] text-slate-500">{w.code}{d.health !== 'done' && pct > 0 ? <span className="font-sans font-semibold text-slate-700 dark:text-slate-200"> · {pct}%</span> : ''}</span>
                 <span className="block text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{woName(w)}</span>
               </Link>
               {canArrange && <button onClick={() => onPlace(w, stage)} aria-label={`Move ${w.code ?? 'work order'}`} className="rounded p-1 text-slate-400 hover:bg-white/60 hover:text-slate-600"><Pencil className="h-3.5 w-3.5" /></button>}
             </div>
             <span className="block text-xs text-slate-600 dark:text-slate-300">{leadName(w.assigned_lead_staff_id)}</span>
-            <span className="mt-1 inline-block"><Pill tone={t.tone}>{t.label}</Pill></span>
+            {d.health !== 'done' && w.status !== 'cancelled' && (
+              <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden="true"><span className={`block h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} /></span>
+            )}
+            <span className={`mt-1 block text-[11px] ${DUE_INK[d.health]}`}>{d.text}</span>
+            {(waits || t.label === 'Not started') && <span className="mt-1 inline-block"><Pill tone={t.tone}>{t.label}</Pill></span>}
           </div>
         )
       })}
@@ -346,10 +411,16 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, onEdit, onP
       {canArrange && <span className="flex">{notNeeded('delivery')}</span>}
     </div>
   )
+  // What is slipping on this piece: its first late or at-risk stage, or dates out of order.
+  const slipping = [...v.fabrication, ...v.finishing, ...v.install].map(w => ({ w, h: orderDue(w, today).health })).sort((a, b) => Number(a.h !== 'late') - Number(b.h !== 'late'))
+    .find(x => x.h === 'late' || x.h === 'risk')
+  const flag = slipping ? { text: `${STAGE_LABEL[slipping.w.package_stage ?? 'fabrication']} ${slipping.h === 'late' ? 'late' : 'at risk'}`, cls: slipping.h === 'late' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300' }
+    : clash ? { text: 'Dates out of order', cls: 'text-amber-800 dark:text-amber-300' } : null
   return (
     <div className="grid grid-cols-1 items-stretch gap-2 border-t pt-2 md:grid-cols-[170px_repeat(5,minmax(0,1fr))] dark:border-slate-700">
       <div className="flex flex-col justify-center gap-1">
         <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{pieceLabel(p)}</span>
+        {flag && <span className={`text-xs font-semibold ${flag.cls}`}>{flag.text}</span>}
         <span><Pill tone={st.tone}>{st.label}</Pill></span>
         {canArrange && <button onClick={onEdit} className="self-start text-xs text-slate-500 hover:text-brand hover:underline">Edit piece</button>}
       </div>
@@ -377,6 +448,27 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, onEdit, onP
 /** A stage cell; on a phone it says which stage it is, as the column heads are hidden. */
 function Cell({ n, children }: { n: string; children: ReactNode }) {
   return <div className="flex flex-col gap-1"><span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 md:hidden">{n}</span>{children}</div>
+}
+
+/** The plan's own due date: when the whole project's work should be done. */
+function DueDialog({ pkg, onClose, onSaved }: { pkg: { project_id: string; title: string; note: string | null; target_date: string | null }; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useToast()
+  const [date, setDate] = useState(pkg.target_date ?? '')
+  const [busy, setBusy] = useState(false)
+  async function save(target: string | null) {
+    setBusy(true)
+    const { error } = await supabase.rpc('save_workshop_package', { p_project: pkg.project_id, p_title: pkg.title, p_target: target, p_note: pkg.note })
+    setBusy(false)
+    if (error) { toast(error.message, 'error'); return }
+    toast(target ? `Due ${formatDate(target)}` : 'Due date taken off', 'success'); onSaved()
+  }
+  return (
+    <ActionDialog title={pkg.target_date ? 'Change the due date' : 'Set a due date'} description="When the whole plan should be done. Each stage keeps its own date on its work order."
+      confirmLabel="Save" busy={busy} canConfirm={!!date && date !== pkg.target_date} onConfirm={() => save(date)} onClose={onClose}>
+      <div><span className={label}>Due</span><input type="date" className={input} value={date} onChange={e => setDate(e.target.value)} /></div>
+      {pkg.target_date && <button disabled={busy} onClick={() => save(null)} className="text-xs font-semibold text-red-600 hover:underline">No due date</button>}
+    </ActionDialog>
+  )
 }
 
 function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, isEvent, onClose, onSaved }: {

@@ -106,6 +106,30 @@ export function useMyManagedProjects() {
 // open (not completed/cancelled) workshop work order. Widens or
 // narrows automatically as work_orders.assigned_lead_staff_id changes
 // — nothing here is a persisted grant.
+// Leads an open stage on a work plan (606): a work order on a piece, or the
+// one dismantling an event, with this person as its lead. Shows them My
+// Stages, their phone view of the work they lead.
+export function useLeadsPlanStage() {
+  const { data: staff } = useMyStaffId()
+  const staffId = staff?.id
+  const query = useQuery({
+    queryKey: ['leads-plan-stage', staffId],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from('work_orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('assigned_lead_staff_id', staffId!)
+        .not('package_stage', 'is', null)
+        .not('status', 'in', '(completed,cancelled)')
+      if (error) throw error
+      return (count ?? 0) > 0
+    },
+    enabled: !!staffId,
+    staleTime: 60000,
+  })
+  return query.data ?? false
+}
+
 export function useIsWorkshopLead() {
   const { data: staff } = useMyStaffId()
   const staffId = staff?.id

@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRight, Boxes, Plus } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Boxes, ListChecks, Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
@@ -163,6 +163,7 @@ export default function WorkshopPackagesPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">Each project's work, in the workshop and on site, as one plan. Every work order is one stage of a piece, given to the lead for that trade.</p>
         </div>
         <Segmented value={view} onChange={v => { setView(v); pick(null) }} options={[{ value: 'project', label: 'By project' }, { value: 'stage', label: 'By stage' }, { value: 'lead', label: 'By lead' }]} ariaLabel="Group by" />
+        <Link to="/work-plans/mine" className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700/40"><ListChecks className="h-4 w-4" /> {canArrange ? "A lead's stages" : 'My stages'}</Link>
         {canArrange && <button onClick={() => setStarting(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Start a work plan</button>}
       </div>
 

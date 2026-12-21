@@ -49,8 +49,10 @@ export default function LoginPage() {
   const { signIn } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const redirectedFrom = (location.state as { from?: Location })?.from?.pathname
-  const from = redirectedFrom ?? '/'
+  const fromLoc = (location.state as { from?: Location })?.from
+  const redirectedFrom = fromLoc?.pathname
+  // Back to the page asked for, with what came after it (a link's ?lang=am, a tab).
+  const from = fromLoc ? `${fromLoc.pathname}${fromLoc.search ?? ''}${fromLoc.hash ?? ''}` : '/'
 
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
