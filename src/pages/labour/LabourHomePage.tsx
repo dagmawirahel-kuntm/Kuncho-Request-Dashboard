@@ -237,7 +237,7 @@ export default function LabourHomePage() {
         { to: '/labour/crew/workers', label: 'Workers by PM' }, { to: '/labour/workers', label: 'Worker details', n: detailsReturned + detailsMissing }, { to: '/labour/rates', label: 'Trades & rates' }] },
     dayStarted
       ? { n: 2, word: 'Days', does: 'What they worked', main: { to: '/labour/day', label: "Today's day sheet" },
-          links: [{ to: '/labour/week-sheet', label: 'Week sheet' }, { to: '/labour/site-sheets', label: 'Site week sheets' }, { to: '/labour/site-staff', label: 'Our staff on site' },
+          links: [{ to: '/labour/week-sheet', label: 'Week sheet' }, { to: '/labour/week-by-job', label: 'Week by work order' }, { to: '/labour/site-sheets', label: 'Site week sheets' }, { to: '/labour/site-staff', label: 'Our staff on site' },
             { to: '/labour/days', label: 'Review days', n: dayTodo?.days }, { to: '/labour/record', label: 'Crew-leader jobs' }, { to: '/labour/overtime', label: 'Overtime' }] }
       : { n: 2, word: 'Days', does: 'What they worked', main: { to: '/labour/record', label: 'Record today' },
           links: [{ to: '/labour/record/week', label: 'Record a week' }, { to: '/labour/site-sheets', label: 'Site week sheets' }, { to: '/labour/site-staff', label: 'Our staff on site' }, { to: '/labour/overtime', label: 'Overtime' }] },
