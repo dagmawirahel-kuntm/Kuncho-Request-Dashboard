@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useMemo, useState, type CSSProperties } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Boxes, PartyPopper, Plus } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Boxes, Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
@@ -12,23 +12,27 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FoldButton, FoldedColumn } from '@/components/shared/FoldedColumn'
 import { useFolded } from '@/lib/useFolded'
 import {
-  EVENT_STATES, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, dismantleDay, eventDays, isFinished, shortDay, pieceLabel, piecesView, todayISO, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
+  HEALTH_PILL, PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, byPlanHealth, dismantleDay, eventDays, isFinished, shortDay, pieceLabel, piecesView, planColors, planSummary, todayISO, useAllPackages, useCanArrangePackages, waitingOn, woName, woTone,
   type EventState, type StageOrder, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
+import { PlanCards, PlanDetail, ProjectTag } from './PlanCards'
 
 const NO_PACKAGES: WorkshopPackage[] = []
 const NO_PIECES: WorkshopPiece[] = []
 const NO_ORDERS: StageOrder[] = []
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
-type View = 'stage' | 'lead'
-interface BoardCard { key: string; href: string; project: string; piece: string; title: string; who: string; tone: 'green' | 'amber' | 'red' | 'slate'; state: string }
+type View = 'project' | 'stage' | 'lead'
+const TONE_RANK = { red: 0, amber: 1, slate: 2, green: 3 } as const
+interface BoardCard { key: string; href: string; pkgId: string; project: string; piece: string; title: string; who: string; tone: 'green' | 'amber' | 'red' | 'slate'; state: string }
 
 /**
  * Every work plan (606), and every stage across them (607): the open work
  * orders in fabrication, finishing and install, the pieces ready to deliver
  * and the ones ready for QC. By lead, it is each lead's queue. Event plans
  * (615) add Live, Dismantle, Bring back and Back in store, a card per event.
+ * On top, a card per project in its own colour, late plans first; pressing
+ * one opens that plan's pieces stage by stage (?plan=<id>).
  */
 export default function WorkshopPackagesPage() {
   const navigate = useNavigate()
@@ -40,7 +44,8 @@ export default function WorkshopPackagesPage() {
   const { data: projects = [] } = useProjects()
   const staffName = useMemo(() => new Map((staff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name])), [staff])
   const leadName = (sid: string | null) => (sid && staffName.get(sid)) || 'No lead'
-  const [view, setView] = useState<View>('stage')
+  const [view, setView] = useState<View>('project')
+  const [params, setParams] = useSearchParams()
   const { isFolded, toggle } = useFolded('work-plans-stages')
   const [starting, setStarting] = useState(false)
   const [projectId, setProjectId] = useState<string | null>(null)
@@ -74,10 +79,10 @@ export default function WorkshopPackagesPage() {
     // On a piece, or the order that dismantles a whole event.
     const pkg = w.package_piece_id ? projectOfPiece(w.package_piece_id) : pkgOfDismantle.get(w.id)
     const t = woTone(w, byId)
-    return { key: w.id, href: `/work-orders/${w.id}`, project: pkg?.projects?.project_name?.trim() ?? '', piece: w.package_piece_id ? pieceOf.get(w.package_piece_id)?.name ?? '' : 'The whole event', title: `${w.code ?? ''} ${woName(w)}`.trim(), who: leadName(w.assigned_lead_staff_id), tone: t.tone, state: t.label }
+    return { key: w.id, href: `/work-orders/${w.id}`, pkgId: pkg?.id ?? '', project: pkg?.projects?.project_name?.trim() ?? '', piece: w.package_piece_id ? pieceOf.get(w.package_piece_id)?.name ?? '' : 'The whole event', title: `${w.code ?? ''} ${woName(w)}`.trim(), who: leadName(w.assigned_lead_staff_id), tone: t.tone, state: t.label }
   }
   const pieceCards = (state: 'qc' | 'to_deliver'): BoardCard[] => packages.flatMap(p => (viewsByPackage.get(p.id) ?? []).filter(v => v.state === state).map(v => ({
-    key: v.piece.id, href: `/work-plans/${p.id}`, project: p.projects?.project_name?.trim() ?? '', piece: pieceLabel(v.piece),
+    key: v.piece.id, href: `/work-plans/${p.id}`, pkgId: p.id, project: p.projects?.project_name?.trim() ?? '', piece: pieceLabel(v.piece),
     title: state === 'qc' ? 'Every stage done' : 'Made, not delivered yet', who: '', tone: state === 'qc' ? 'green' as const : 'amber' as const, state: PIECE_STATE[state].label,
   })))
   const columns: { name: string; cards: BoardCard[] }[] = [
@@ -97,7 +102,7 @@ export default function WorkshopPackagesPage() {
     const whole = p.dismantle_work_order_id ? byId.get(p.dismantle_work_order_id) : undefined
     const day = dismantleDay(p)
     const pcs = n === 1 ? '1 piece' : `${n} pieces`
-    const base = { key: `${p.id}:${state}`, href: `/work-plans/${p.id}`, project: name, piece: eventDays(p) || 'Event' }
+    const base = { key: `${p.id}:${state}`, href: `/work-plans/${p.id}`, pkgId: p.id, project: name, piece: eventDays(p) || 'Event' }
     if (state === 'live') return [{ ...base, title: `${pcs} at the event`, who: whole ? `Dismantle: ${leadName(whole.assigned_lead_staff_id)}` : 'No dismantle crew yet',
       tone: whole ? 'slate' : day && day <= today ? 'red' : 'amber', state: day ? `Comes down ${shortDay(day)}` : 'No dismantle day' }]
     if (state === 'dismantle') {
@@ -114,6 +119,19 @@ export default function WorkshopPackagesPage() {
     { name: 'Bring back', cards: events.flatMap(p => eventCard(p, 'to_return')) },
     { name: 'Back in store', cards: [...events.flatMap(p => eventCard(p, 'to_check')), ...repairs] },
   )
+  // The project cards: late and at-risk plans first, each in its own colour.
+  const summaries = useMemo(() => packages.map(p => planSummary(p, viewsByPackage.get(p.id) ?? [], today)).sort(byPlanHealth), [packages, viewsByPackage, today])
+  const colorOf = useMemo(() => planColors(packages), [packages])
+  const colorFor = (pkgId: string) => colorOf.get(pkgId) ?? '#64748b'
+  const picked = summaries.find(s => s.pkg.id === params.get('plan')) ?? null
+  const pick = (id: string | null) => {
+    setParams(prev => { const n = new URLSearchParams(prev); if (id) n.set('plan', id); else n.delete('plan'); return n }, { replace: true })
+    if (id) requestAnimationFrame(() => document.getElementById('plan-detail')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+  }
+  // By project: each plan's open cards, from every stage column, worst first.
+  const lanes = summaries.map(s => ({ s, cards: columns.flatMap(c => c.cards.filter(k => k.pkgId === s.pkg.id).map(k => ({ ...k, stage: c.name }))).sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]) }))
+    .filter(l => l.cards.length)
+
   const byLead = useMemo(() => {
     const m = new Map<string, StageOrder[]>()
     for (const w of open) m.set(leadName(w.assigned_lead_staff_id), [...(m.get(leadName(w.assigned_lead_staff_id)) ?? []), w])
@@ -144,7 +162,7 @@ export default function WorkshopPackagesPage() {
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><Boxes className="h-5 w-5 text-brand" /> Work plans</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">Each project's work, in the workshop and on site, as one plan. Every work order is one stage of a piece, given to the lead for that trade.</p>
         </div>
-        <Segmented value={view} onChange={setView} options={[{ value: 'stage', label: 'By stage' }, { value: 'lead', label: 'By lead' }]} ariaLabel="Group by" />
+        <Segmented value={view} onChange={v => { setView(v); pick(null) }} options={[{ value: 'project', label: 'By project' }, { value: 'stage', label: 'By stage' }, { value: 'lead', label: 'By lead' }]} ariaLabel="Group by" />
         {canArrange && <button onClick={() => setStarting(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Start a work plan</button>}
       </div>
 
@@ -155,7 +173,37 @@ export default function WorkshopPackagesPage() {
         </div>
       )}
 
-      {isLoading ? <p className="text-sm text-slate-500">Loading…</p> : view === 'stage' ? (
+      {isLoading ? <p className="text-sm text-slate-500">Loading…</p> : packages.length === 0 ? <p className={`${card} p-5 text-sm text-slate-500`}>No work plans yet.</p> : (
+        <PlanCards plans={summaries} colorOf={colorOf} picked={picked?.pkg.id ?? null} onPick={pick} />
+      )}
+
+      {isLoading || packages.length === 0 ? null : picked ? (
+        <PlanDetail key={picked.pkg.id} s={picked} color={colorFor(picked.pkg.id)} views={viewsByPackage.get(picked.pkg.id) ?? []} byId={byId} allOrders={orders} leadName={leadName} onClose={() => pick(null)} />
+      ) : view === 'project' ? (
+        <div className="space-y-3">
+          {lanes.length === 0 && <p className="text-sm text-slate-500">No open work on any plan.</p>}
+          {lanes.map(({ s, cards }) => (
+            <section key={s.pkg.id} style={{ '--pc': colorFor(s.pkg.id) } as CSSProperties} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-900/50">
+              <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-[6px] border-[var(--pc)] bg-[color-mix(in_srgb,var(--pc)_12%,white)] px-4 py-2.5 dark:bg-[color-mix(in_srgb,var(--pc)_22%,transparent)]">
+                <button type="button" onClick={() => pick(s.pkg.id)} className="text-base font-bold text-slate-900 hover:underline dark:text-slate-50">{s.name}</button>
+                <span className="text-sm text-slate-600 dark:text-slate-300">{s.kind}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${HEALTH_PILL[s.health]}`}>{s.label}</span>
+                <Link to={`/work-plans/${s.pkg.id}`} className="ml-auto inline-flex items-center gap-1 text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open the plan <ArrowRight className="h-4 w-4" /></Link>
+              </header>
+              <div className="grid gap-2 p-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))]">
+                {cards.map(k => (
+                  <Link key={k.key} to={k.href} className={`block space-y-1 rounded-lg border bg-white px-3 py-2.5 hover:shadow-sm dark:bg-slate-800 ${k.tone === 'red' ? 'border-red-300 dark:border-red-800' : 'border-transparent'}`}>
+                    <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{k.stage} · <span className="font-normal normal-case tracking-normal">{k.piece}</span></span>
+                    <span className="block text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{k.title}</span>
+                    {k.who && <span className="block text-xs text-slate-500">{k.who}</span>}
+                    <Pill tone={k.tone}>{k.state}</Pill>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : view === 'stage' ? (
         <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-start">
           {columns.map(c => isFolded(c.name) ? <FoldedColumn key={c.name} title={c.name} count={c.cards.length} onOpen={() => toggle(c.name)} /> : (
             <section key={c.name} className="min-w-0 space-y-2 rounded-xl bg-slate-100 p-2.5 md:flex-[1_1_180px] dark:bg-slate-900/50">
@@ -163,7 +211,8 @@ export default function WorkshopPackagesPage() {
               {c.cards.length === 0 && <p className="px-1 py-2 text-xs text-slate-500">Nothing here</p>}
               {c.cards.map(k => (
                 <Link key={k.key} to={k.href} className={`block space-y-1 rounded-lg border bg-white px-3 py-2.5 hover:shadow-sm dark:bg-slate-800 ${k.tone === 'red' ? 'border-red-300 dark:border-red-800' : 'border-transparent'}`}>
-                  <span className="block text-[11px] text-slate-500">{k.project} · {k.piece}</span>
+                  <ProjectTag name={k.project} color={colorFor(k.pkgId)} />
+                  <span className="block text-[11px] text-slate-500">{k.piece}</span>
                   <span className="block text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{k.title}</span>
                   {k.who && <span className="block text-xs text-slate-500">{k.who}</span>}
                   <Pill tone={k.tone}>{k.state}</Pill>
@@ -180,7 +229,8 @@ export default function WorkshopPackagesPage() {
               <ul className="divide-y dark:divide-slate-700">
                 {list.map(w => { const k = toCard(w); return (
                   <li key={w.id} className="py-2"><Link to={k.href} className="block hover:text-brand">
-                    <span className="block text-[11px] text-slate-500">{k.project} · {k.piece} · {STAGE_LABEL[w.package_stage ?? 'fabrication']}</span>
+                    <ProjectTag name={k.project} color={colorFor(k.pkgId)} />
+                    <span className="block text-[11px] text-slate-500">{k.piece} · {STAGE_LABEL[w.package_stage ?? 'fabrication']}</span>
                     <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">{k.title}</span>
                     <Pill tone={k.tone}>{k.state}</Pill>
                   </Link></li>
@@ -192,27 +242,8 @@ export default function WorkshopPackagesPage() {
       )}
 
       <div className="flex flex-wrap items-start gap-4">
-        <section className={`${card} min-w-0 flex-[999_1_480px] overflow-hidden`}>
-          <header className="border-b px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">Work plans</header>
-          {packages.length === 0 ? <p className="p-5 text-sm text-slate-500">No work plans yet.</p> : (
-            <ul className="divide-y dark:divide-slate-700">
-              {packages.map(p => {
-                const vs = viewsByPackage.get(p.id) ?? []
-                const finished = vs.filter(v => isFinished(v, p)).length
-                const after = vs.filter(v => EVENT_STATES.includes(v.state as EventState) && v.state !== 'stored').length
-                return (
-                  <li key={p.id}><Link to={`/work-plans/${p.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                    <span className="min-w-0 flex-[999_1_220px] text-sm font-medium text-slate-800 dark:text-slate-100">{p.projects?.project_name?.trim()}<span className="block text-xs font-normal text-slate-500">{vs.length} pieces{vs.length ? ` · ${finished} ${p.is_event ? 'finished' : 'QC passed'}` : ''}{after ? ` · ${after} after the event` : ''}</span></span>
-                    <span className="flex flex-wrap gap-1">{p.is_event && <Pill tone="blue" icon={PartyPopper}>Event{eventDays(p) ? ` · ${eventDays(p)}` : ''}</Pill>}{vs.filter(v => !isFinished(v, p)).slice(0, 4).map(v => <Pill key={v.piece.id} tone={PIECE_STATE[v.state].tone}>{v.piece.name}: {PIECE_STATE[v.state].label.charAt(0).toLowerCase() + PIECE_STATE[v.state].label.slice(1)}</Pill>)}</span>
-                  </Link></li>
-                )
-              })}
-            </ul>
-          )}
-        </section>
-
         {looseByProject.length > 0 && (
-          <section className={`${card} min-w-0 flex-[1_1_300px] overflow-hidden`}>
+          <section className={`${card} min-w-0 flex-[0_1_520px] overflow-hidden`}>
             <header className="flex items-center gap-2 border-b px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"><AlertTriangle className="h-4 w-4 text-amber-500" /> Open work orders not on a work plan</header>
             <ul className="divide-y dark:divide-slate-700">
               {looseByProject.map(([pid, r]) => (

@@ -113,10 +113,12 @@ export interface StageOrder {
   package_piece_id: string | null
   package_stage: PackageStage | null
   after_work_order_id: string | null
+  /** When the lead aims to finish this stage. */
+  target_completion_date: string | null
   updated_at: string
 }
 
-const WO_COLUMNS = 'id, code, title, scope_of_work, status, current_progress_pct, project_id, work_type, assigned_lead_staff_id, package_piece_id, package_stage, after_work_order_id, updated_at'
+const WO_COLUMNS = 'id, code, title, scope_of_work, status, current_progress_pct, project_id, work_type, assigned_lead_staff_id, package_piece_id, package_stage, after_work_order_id, target_completion_date, updated_at'
 
 export const woName = (w: Pick<StageOrder, 'title' | 'scope_of_work'>) => (w.title || w.scope_of_work || '').trim()
 export const pieceLabel = (p: Pick<WorkshopPiece, 'name' | 'quantity'>) => p.quantity ? `${p.name}, ${Number(p.quantity)} pcs` : p.name
@@ -417,4 +419,93 @@ export function pieceFromOrder(w: Pick<StageOrder, 'title' | 'scope_of_work' | '
   const name = (m ? title.replace(m[0], ' ') : title).replace(/\s{2,}/g, ' ').replace(/^[\s,.-]+|[\s,.-]+$/g, '') || title
   const onSite = w.work_type === 'site'
   return { name: name.slice(0, 120), quantity: quantity && quantity > 0 ? quantity : null, stage: onSite ? 'install' : 'fabrication', onSite }
+}
+
+// ── A plan at a glance (the Work plans page's project cards) ─────────
+
+/** A stage is at risk when it is due within this many days … */
+export const RISK_DAYS = 3
+/** … and less than this much of it is done. */
+export const RISK_PCT = 50
+
+export type OrderHealth = 'done' | 'late' | 'risk' | 'ok'
+/** Done, past its date, close to its date with little done, or fine. */
+export function orderHealth(w: Pick<StageOrder, 'status' | 'target_completion_date' | 'current_progress_pct'>, today = todayISO()): OrderHealth {
+  if (w.status === 'completed') return 'done'
+  const due = w.target_completion_date
+  if (!due || w.status === 'cancelled') return 'ok'
+  if (due < today) return 'late'
+  if (due <= addDays(today, RISK_DAYS) && Number(w.current_progress_pct ?? 0) < RISK_PCT) return 'risk'
+  return 'ok'
+}
+/** Whole days from a to b (YYYY-MM-DD). */
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5)
+export const orderPct = (w: Pick<StageOrder, 'status' | 'current_progress_pct'>) => w.status === 'completed' ? 100 : Math.max(0, Math.min(100, Math.round(Number(w.current_progress_pct ?? 0))))
+
+/** A later stage due before an earlier one on the same piece. */
+export interface DateClash { piece: WorkshopPiece; first: StageOrder; then: StageOrder }
+
+export type PlanHealth = 'late' | 'risk' | 'on_track' | 'empty' | 'finished'
+export interface PlanSummary {
+  pkg: WorkshopPackage
+  name: string
+  /** Workshop, Site work, Workshop and site, Event, or Plan started. */
+  kind: string
+  health: PlanHealth
+  label: string
+  /** Average progress of its stages, done ones counting 100. */
+  pct: number
+  orders: StageOrder[]
+  open: StageOrder[]
+  late: StageOrder[]
+  risk: StageOrder[]
+  clashes: DateClash[]
+  leadIds: string[]
+}
+const stages = (n: number) => n === 1 ? '1 stage' : `${n} stages`
+
+export function planSummary(pkg: WorkshopPackage, views: PieceView[], today = todayISO()): PlanSummary {
+  const byId = new Map<string, StageOrder>()
+  for (const v of views) for (const w of [...v.fabrication, ...v.finishing, ...v.install, ...v.dismantle, ...v.repair]) byId.set(w.id, w)
+  const orders = [...byId.values()]
+  const open = orders.filter(w => w.status !== 'completed')
+  const late = open.filter(w => orderHealth(w, today) === 'late')
+  const risk = open.filter(w => orderHealth(w, today) === 'risk')
+  const clashes: DateClash[] = []
+  for (const v of views) {
+    const steps = v.piece.no_delivery ? [v.install, v.finishing] : [v.fabrication, v.finishing, v.install]
+    for (let i = 0; i + 1 < steps.length; i++) {
+      const first = steps[i].filter(w => w.target_completion_date).sort((a, b) => b.target_completion_date!.localeCompare(a.target_completion_date!))[0]
+      const then = steps[i + 1].filter(w => w.target_completion_date && w.status !== 'completed').sort((a, b) => a.target_completion_date!.localeCompare(b.target_completion_date!))[0]
+      if (first && then && then.target_completion_date! < first.target_completion_date!) clashes.push({ piece: v.piece, first, then })
+    }
+  }
+  const site = orders.some(w => w.work_type === 'site'), shop = orders.some(w => w.work_type !== 'site')
+  const kind = pkg.is_event ? 'Event' : site && shop ? 'Workshop and site' : site ? 'Site work' : shop ? 'Workshop' : 'Plan started'
+  const finished = views.length > 0 && views.every(v => isFinished(v, pkg))
+  const health: PlanHealth = !views.length ? 'empty' : finished ? 'finished' : late.length ? 'late' : risk.length ? 'risk' : 'on_track'
+  const label = health === 'late' ? `${stages(late.length)} late` : health === 'risk' ? `${stages(risk.length)} at risk` : health === 'finished' ? 'Finished'
+    : health === 'empty' ? 'Nothing on it yet' : open.length ? 'On track' : 'Being finished'
+  const pct = finished ? 100 : orders.length ? Math.round(orders.reduce((s, w) => s + orderPct(w), 0) / orders.length) : 0
+  const leadIds = [...new Set(orders.map(w => w.assigned_lead_staff_id).filter((x): x is string => !!x))]
+  return { pkg, name: pkg.projects?.project_name?.trim() || pkg.title, kind, health, label, pct, orders, open, late, risk, clashes, leadIds }
+}
+const HEALTH_RANK: Record<PlanHealth, number> = { late: 0, risk: 1, on_track: 2, empty: 3, finished: 4 }
+/** Late plans first, then at risk, on track, empty and finished; newest first within each. */
+export const byPlanHealth = (a: PlanSummary, b: PlanSummary) => HEALTH_RANK[a.health] - HEALTH_RANK[b.health] || b.pkg.created_at.localeCompare(a.pkg.created_at)
+
+/** A colour for each project, the same on every view: given out in the order the plans were started. */
+export const PLAN_COLORS = ['#2563eb', '#ea580c', '#0d9488', '#7c3aed', '#db2777', '#0891b2', '#65a30d', '#c026d3']
+export function planColors(packages: Pick<WorkshopPackage, 'id' | 'created_at'>[]) {
+  const ordered = [...packages].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+  return new Map(ordered.map((p, i) => [p.id, PLAN_COLORS[i % PLAN_COLORS.length]]))
+}
+
+/** The status pill for a plan's health. */
+export const HEALTH_PILL: Record<PlanHealth, string> = {
+  late: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+  risk: 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+  on_track: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
+  empty: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
+  finished: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
 }

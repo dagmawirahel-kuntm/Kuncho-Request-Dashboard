@@ -1088,3 +1088,38 @@ button:not(:disabled):active { transform: translateY(1px); }
    steps the same hue for the dark surface. */
 .mt-index { --mt-series: #257de0; --mt-context: #8a8f98; --mt-fx: #475569; --mt-grid: #eef1f5; --mt-axis: #94a3b8; --mt-surface: #ffffff; }
 .dark .mt-index { --mt-series: #338ced; --mt-context: #7d8590; --mt-fx: #cbd5e1; --mt-grid: #334155; --mt-axis: #94a3b8; --mt-surface: #1e293b; }
+
+/* Work plans: a project's card. Snake-scale texture in the project's colour
+   (--pc), one gentle shake when the pointer arrives, and the details panel
+   sliding in when a card is pressed. */
+.plan-card { transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease; }
+.plan-card-scales {
+  background-image:
+    radial-gradient(circle at 50% 100%, transparent 58%, color-mix(in srgb, var(--pc) 24%, transparent) 60% 68%, transparent 70%),
+    radial-gradient(circle at 50% 100%, transparent 58%, color-mix(in srgb, var(--pc) 24%, transparent) 60% 68%, transparent 70%);
+  background-size: 22px 13px;
+  background-position: 0 0, 11px 6.5px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 70%);
+  mask-image: linear-gradient(to right, transparent, #000 70%);
+}
+@media (hover: hover) {
+  .plan-card:hover { transform: translateY(-4px); box-shadow: 0 12px 28px rgb(15 23 42 / .14); animation: plan-shake .45s ease-out 1; }
+  .plan-card:hover .plan-card-scales { animation: plan-slither 1.4s linear infinite; }
+}
+.plan-card:active { transform: translateY(-1px) scale(.98); }
+.plan-detail { animation: plan-open .28s ease-out; }
+@keyframes plan-shake {
+  0% { transform: translate(0, 0) rotate(0); }
+  15% { transform: translate(1px, -3px) rotate(.35deg); }
+  30% { transform: translate(-1px, -4px) rotate(-.3deg); }
+  45% { transform: translate(.7px, -4px) rotate(.2deg); }
+  60% { transform: translate(-.5px, -4px) rotate(-.12deg); }
+  78% { transform: translate(.25px, -4px) rotate(.05deg); }
+  100% { transform: translate(0, -4px) rotate(0); }
+}
+@keyframes plan-slither { from { background-position: 0 0, 11px 6.5px; } to { background-position: 22px 0, 33px 6.5px; } }
+@keyframes plan-open { from { opacity: 0; transform: translateY(-12px) scale(.985); } }
+@media (prefers-reduced-motion: reduce) {
+  .plan-card, .plan-card:hover, .plan-card:hover .plan-card-scales, .plan-detail { animation: none; transition: none; }
+  .plan-card:hover, .plan-card:active { transform: none; }
+}
