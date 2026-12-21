@@ -239,6 +239,7 @@ const LabourWeekPage = lazyPage(() => import('@/pages/labour/LabourWeekPage'))
 const LabourWorkersPage = lazyPage(() => import('@/pages/labour/LabourWorkersPage'))
 const LabourPayRequestPage = lazyPage(() => import('@/pages/labour/LabourPayRequestPage'))
 const LabourDaySheetPage = lazyPage(() => import('@/pages/labour/LabourDaySheetPage'))
+const LabourWeekByJobPage = lazyPage(() => import('@/pages/labour/LabourWeekByJobPage'))
 const LabourCrewPage = lazyPage(() => import('@/pages/labour/LabourCrewPage'))
 const LabourPmWorkersPage = lazyPage(() => import('@/pages/labour/LabourPmWorkersPage'))
 const LabourRatesPage = lazyPage(() => import('@/pages/labour/LabourRatesPage'))
@@ -904,6 +905,7 @@ export const router = createBrowserRouter([
           { path: 'labour/requests', element: <LabourPayRequestsPage /> },
           { path: 'labour/requests/:id', element: <LabourPayRequestPage /> },
           { path: 'labour/day', element: <LabourDaySheetPage /> },
+          { path: 'labour/week-by-job', element: <LabourWeekByJobPage /> },
           { path: 'labour/crew', element: <LabourCrewPage /> },
           { path: 'labour/crew/workers', element: <LabourPmWorkersPage /> },
           { path: 'labour/rates', element: <LabourRatesPage /> },

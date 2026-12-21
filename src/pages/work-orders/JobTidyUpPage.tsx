@@ -37,6 +37,7 @@ export default function JobTidyUpPage() {
   const jobs = stale.filter(j => !project || j.project_name === project)
   const pct = data && data.all_week ? Math.round((data.linked_week / data.all_week) * 100) : null
 
+  const [confirmClose, setConfirmClose] = useState<string | null>(null)
   const pickOf = (r: TidyRequest) => (r.id in picks ? picks[r.id] : suggestJob(r.what, r.jobs).job?.id ?? null)
 
   async function attach(r: TidyRequest) {
@@ -55,6 +56,17 @@ export default function JobTidyUpPage() {
     setBusy(null)
     if (error) { toast(error.message, 'error'); return }
     refreshRequests(qc)
+  }
+  // A labour request that's finished: close it, which ends its workers on it.
+  async function closeLabour(r: TidyRequest) {
+    setBusy(r.id)
+    const { error } = await supabase.rpc('close_labor_requisition', { p_id: r.id, p_reason: 'Done (weekly tidy-up)', p_end_workers: true })
+    setBusy(null)
+    setConfirmClose(null)
+    if (error) { toast(error.message, 'error'); return }
+    toast('Labour request closed', 'success')
+    refreshRequests(qc)
+    qc.invalidateQueries({ queryKey: ['labour-requests'] })
   }
   async function stillGoing(id: string) {
     setBusy(id)
@@ -80,7 +92,7 @@ export default function JobTidyUpPage() {
       {error ? <p className="text-sm text-red-600">{(error as Error).message}</p> : isLoading ? <p className="text-sm text-slate-400">Loading…</p> : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className={`${card} p-4`}><p className="text-2xl font-bold text-slate-800 dark:text-slate-100">{requests.length}</p><p className="text-xs text-slate-500">requests in the last 30 days with no job</p></div>
+            <div className={`${card} p-4`}><p className="text-2xl font-bold text-slate-800 dark:text-slate-100">{requests.length}</p><p className="text-xs text-slate-500">requests with no job: the last 30 days, and labour still open</p></div>
             <div className={`${card} p-4`}><p className="text-2xl font-bold text-slate-800 dark:text-slate-100">{stale.length}</p><p className="text-xs text-slate-500">open jobs with no update for 14+ days</p></div>
             <div className={`${card} p-4`}><p className="text-2xl font-bold text-slate-800 dark:text-slate-100">{pct == null ? '—' : `${pct}%`}</p><p className="text-xs text-slate-500">of this week's purchase requests name a job (aim: 70%)</p></div>
           </div>
@@ -104,7 +116,15 @@ export default function JobTidyUpPage() {
                     <li key={`${r.kind}-${r.id}`} className="grid grid-cols-1 items-center gap-2 px-4 py-2.5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.1fr)_19rem]">
                       <div className="min-w-0">
                         <Link to={requestHref(r.kind, r.id)} className="block truncate text-sm text-slate-800 hover:underline dark:text-slate-100">{r.what ?? KIND_LABEL[r.kind]}</Link>
-                        <p className="text-[11px] text-slate-500">{KIND_LABEL[r.kind]}{r.code ? ` · ${r.code}` : ''} · {r.project_name.trim()} · {shortDate(r.created_at)}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {KIND_LABEL[r.kind]}{r.code ? ` · ${r.code}` : ''} · {r.project_name.trim()} · {shortDate(r.created_at)}
+                          {r.open && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-px font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">still open</span>}
+                        </p>
+                        {r.copy_of && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                            Looks like a copy of <Link to={requestHref('labour', r.copy_of)} className="underline">an earlier open request</Link> (same work, same price). Close the one not used.
+                          </p>
+                        )}
                       </div>
                       <SearchableSelect value={pick} onChange={v => setPicks(p => ({ ...p, [r.id]: v }))}
                         options={r.jobs.map(j => ({ id: j.id, label: jobLabel(j) }))} placeholder="Which job…" />
@@ -112,6 +132,9 @@ export default function JobTidyUpPage() {
                         <button onClick={() => attach(r)} disabled={!pick || busy === r.id} className={btnDark}><Link2 className="h-3.5 w-3.5" /> Attach</button>
                         {r.kind === 'purchase' && <button onClick={() => skip(r, 'stock')} disabled={busy === r.id} className={btnLine} title="Bought for the store: a job is charged when the store gives it out">For stock</button>}
                         <button onClick={() => skip(r, 'general')} disabled={busy === r.id} className={btnLine} title="Not for any one job">No job</button>
+                        {r.kind === 'labour' && r.open && (confirmClose === r.id
+                          ? <button onClick={() => closeLabour(r)} disabled={busy === r.id} className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40 dark:border-rose-700 dark:bg-rose-900/30 dark:text-rose-200">Yes, close it</button>
+                          : <button onClick={() => setConfirmClose(r.id)} disabled={busy === r.id} className={btnLine} title="The work is finished: close the request and end its workers on it">Done</button>)}
                       </div>
                     </li>
                   )

@@ -31,6 +31,9 @@ export interface TidyRequest {
   project_name: string
   created_at: string
   jobs: TidyJob[]
+  /** Labour only (612): still open, and an earlier open request it looks like a copy of. */
+  open?: boolean | null
+  copy_of?: string | null
 }
 export interface StaleJob {
   id: string
