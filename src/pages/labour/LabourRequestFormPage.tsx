@@ -15,6 +15,7 @@ import { useDaySettings } from '@/lib/labourDay'
 import { BASIS_HINT, BASIS_LABEL, estimateOf, fmtMoney, isoDay, overtimeSummary, useLabourSites, useOvertimeSettings, type OvertimeRule, type PayBasis, type PayCycle } from '@/lib/labour'
 import { autoApproveRequest } from '@/lib/labourGives'
 import { PieceRateHistory } from '@/components/labour/PieceRateHistory'
+import { priceLabel, useWorkTypePrices, useWorkTypes } from '@/lib/labourWork'
 import { ArrowLeft, ArrowRight, Check, HardHat, Plus, X, CalendarDays, Ruler, Tag } from 'lucide-react'
 
 const input = 'w-full rounded-lg border px-3 py-2.5 text-base sm:text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
@@ -34,7 +35,7 @@ function Label({ children, hint }: { children: React.ReactNode; hint?: string })
 
 /** An earlier request to start from: the same work, pay terms and people (515). */
 type Seed = {
-  site: string; work: string; scope: string; cycle: PayCycle; basis: PayBasis
+  site: string; work: string; workType: string | null; scope: string; cycle: PayCycle; basis: PayBasis
   dayRate: string; unit: string; unitRate: string; totalQty: string; price: string
   crew: boolean; leader: string | null; roster: { id: string; name: string }[]
 }
@@ -50,7 +51,7 @@ export default function LabourRequestFormPage() {
     enabled: !!again,
     queryFn: async (): Promise<Seed | null> => {
       const { data: r, error } = await supabase.from('labor_requisitions')
-        .select('project_id, role_needed, scope_of_work, pay_cycle, payment_basis, payment_model, gang_leader_vendor_id, estimated_day_rate, volume_unit, unit_rate, estimated_total_volume, fixed_price_amount')
+        .select('project_id, role_needed, work_type_id, scope_of_work, pay_cycle, payment_basis, payment_model, gang_leader_vendor_id, estimated_day_rate, volume_unit, unit_rate, estimated_total_volume, fixed_price_amount')
         .eq('id', again!).maybeSingle()
       if (error) throw error
       if (!r) return null
@@ -59,7 +60,7 @@ export default function LabourRequestFormPage() {
       const roster = ((people ?? []) as { staff_id: string | null; name: string }[])
         .filter(p => p.staff_id && !seen.has(p.staff_id) && seen.add(p.staff_id)).map(p => ({ id: p.staff_id!, name: p.name }))
       return {
-        site: r.project_id, work: r.role_needed ?? '', scope: r.scope_of_work ?? '', cycle: (r.pay_cycle ?? 'weekly') as PayCycle,
+        site: r.project_id, work: r.role_needed ?? '', workType: (r as { work_type_id?: string | null }).work_type_id ?? null, scope: r.scope_of_work ?? '', cycle: (r.pay_cycle ?? 'weekly') as PayCycle,
         basis: (r.payment_basis ?? 'per_day') as PayBasis, dayRate: str(r.estimated_day_rate), unit: r.volume_unit ?? 'm²',
         unitRate: str(r.unit_rate), totalQty: str(r.estimated_total_volume), price: str(r.fixed_price_amount),
         crew: r.payment_model === 'gang_leader', leader: r.gang_leader_vendor_id ?? null, roster,
@@ -99,6 +100,11 @@ function RequestForm({ seed }: { seed: Seed | null }) {
   })
   const workOrder = woId && siteOrders.some(o => o.id === woId) ? woId : (woId && !site ? woId : null)
   const [work, setWork] = useState(seed?.work ?? '')
+  // The kind of work from the list (612), so the same work keeps one name and unit.
+  const { data: workTypes = [] } = useWorkTypes()
+  const [workTypeId, setWorkTypeId] = useState<string | null>(seed?.workType ?? null)
+  const workType = workTypes.find(t => t.id === workTypeId) ?? null
+  const { data: typePrices = [] } = useWorkTypePrices(workTypeId)
   const [scope, setScope] = useState(seed?.scope ?? '')
   const [start, setStart] = useState(isoDay(new Date()))
   const [end, setEnd] = useState('')
@@ -119,6 +125,14 @@ function RequestForm({ seed }: { seed: Seed | null }) {
   const [unitRate, setUnitRate] = useState(seed?.unitRate ?? '')
   const [totalQty, setTotalQty] = useState(seed?.totalQty ?? '')
   const [price, setPrice] = useState(seed?.price ?? '')
+  function pickWorkType(id: string | null) {
+    setWorkTypeId(id)
+    const t = workTypes.find(x => x.id === id)
+    if (!t) return
+    setWork(t.name)
+    setBasis(t.basis)
+    if (t.basis === 'per_volume' && t.unit) setUnit(t.unit)
+  }
   // From the day-sheet start date, day-rate workers paid one by one are
   // asked for in the crew request (489, 492); this form is for volume,
   // fixed-price and crew-leader jobs, recorded on the PM's day sheet, and a
@@ -181,7 +195,7 @@ function RequestForm({ seed }: { seed: Seed | null }) {
     setSaving(true)
     try {
       const { data: req, error } = await supabase.from('labor_requisitions').insert({
-        project_id: site, role_needed: work.trim(), headcount, start_date: start, end_date: end || null,
+        project_id: site, role_needed: work.trim(), work_type_id: workTypeId, headcount, start_date: start, end_date: end || null,
         scope_of_work: scope.trim() || null, notes: notes.trim() || null,
         payment_basis: basis, payment_model: crew ? 'gang_leader' : 'individual', gang_leader_vendor_id: crew ? leader : null,
         pay_cycle: cycle,
@@ -272,14 +286,23 @@ function RequestForm({ seed }: { seed: Seed | null }) {
             </div>
           )}
           <div>
-            <Label hint="Tap one, or type your own.">What work?</Label>
+            <Label hint="Pick it from the list, so the same work always has one name and one unit.">What work?</Label>
+            <SearchableSelect value={workTypeId} onChange={pickWorkType}
+              options={workTypes.map(t => ({ id: t.id, label: t.name_am ? `${t.name} · ${t.name_am}` : t.name, sub: t.basis === 'per_volume' ? `per ${t.unit ?? 'unit'}` : t.basis === 'fixed_price' ? 'fixed price' : 'per day' }))}
+              placeholder="Zecolo, Ceramic, Scaffolding…" />
+            {workType && typePrices.length > 0 && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Last paid: {typePrices.map((p, i) => <span key={p.requisition_id}>{i ? ' · ' : ''}<b className="text-slate-700 dark:text-slate-200">{priceLabel(p)}</b> {p.project_name?.trim() ?? ''} ({new Date(`${p.created_on}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})</span>)}
+              </p>
+            )}
+            <p className="mb-1 mt-3 text-[11px] text-slate-500">Not in the list? A day role, or type it:</p>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {COMMON_WORK.map(w => (
-                <button key={w} type="button" onClick={() => setWork(w)}
+                <button key={w} type="button" onClick={() => { setWork(w); setWorkTypeId(null) }}
                   className={`rounded-full border px-3 py-1 text-xs ${work === w ? 'border-brand bg-brand text-white' : 'text-slate-600 hover:border-brand dark:border-slate-600 dark:text-slate-300'}`}>{w}</button>
               ))}
             </div>
-            <input className={input} value={work} onChange={e => setWork(e.target.value)} placeholder="e.g. Mason for block C walls" />
+            <input className={input} value={work} onChange={e => { setWork(e.target.value); if (workType && e.target.value.trim() !== workType.name) setWorkTypeId(null) }} placeholder="e.g. Mason for block C walls" />
           </div>
           <div>
             <Label>What exactly? <span className="font-normal text-slate-400">(optional)</span></Label>
