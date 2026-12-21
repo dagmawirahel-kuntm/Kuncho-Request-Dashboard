@@ -51,7 +51,7 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
         <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200"><PartyPopper className="h-4 w-4 text-brand" /> After the event</h2>
         <span className="text-xs text-slate-500">{[eventDays(pkg) && `Event ${eventDays(pkg)}`, day && `dismantle ${shortDay(day)}`].filter(Boolean).join(' · ') || 'No dates yet'}</span>
         <span className="ml-auto flex flex-wrap gap-2">
-          {toReturn.length > 0 && <Link to={returnTripHref(pkg.project_id, project)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-slate-600"><Truck className="h-3.5 w-3.5" /> Book the return trip</Link>}
+          {toReturn.length > 0 && <Link to={returnTripHref(pkg.project_id, project, pkg.dismantle_work_order_id)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-slate-600"><Truck className="h-3.5 w-3.5" /> Book the return trip</Link>}
           {canReturn && toReturn.length > 1 && <button disabled={busy} onClick={() => markBack(toReturn.map(v => v.piece.id))} className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">All {toReturn.length} back</button>}
           {canReturn && toCheck.length > 1 && <button disabled={busy} onClick={() => setChecking({ ids: toCheck.map(v => v.piece.id), outcome: 'reuse' })} className="rounded-md border px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-slate-600">Check all {toCheck.length}: reuse</button>}
         </span>
@@ -142,7 +142,7 @@ export function EventSection({ pkg, project, views, byId, leadName, canArrange, 
                     ) : at('dismantle') >= 0 ? (
                       <div className={`flex flex-col gap-1 rounded-lg border border-dashed px-3 py-2 text-xs ${v.state === 'to_return' ? 'border-blue-300 dark:border-blue-800' : 'border-slate-300 dark:border-slate-600'}`}>
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{v.state === 'to_return' ? 'Dismantled, to bring back' : 'Once it is taken down'}</span>
-                        <Link to={returnTripHref(pkg.project_id, project)} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
+                        <Link to={returnTripHref(pkg.project_id, project, v.dismantle[0]?.id ?? pkg.dismantle_work_order_id)} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>
                         {canReturn && <button disabled={busy} onClick={() => markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">Mark back</button>}
                       </div>
                     ) : <div className={muted}>After it is dismantled</div>}</Cell>
