@@ -4,10 +4,12 @@ import { LandingRedirect } from './LandingRedirect'
 import { ToTaxMonth } from './ToTaxMonth'
 import { AppShell } from '@/components/layout/AppShell'
 import { lazyPage } from './lazyPage'
+import { RouteError } from './RouteError'
 import OldPackageLink from '@/pages/workshop/OldPackageLink'
 
 // Each page loads when it is first opened, so the app starts with only
-// the shell (see AppShell's Suspense); lazyPage reloads once after a deploy.
+// the shell (see AppShell's Suspense); lazyPage reloads after a deploy, and
+// RouteError shows a page that still won't load, inside the app's frame.
 const DailySiteReportPage = lazyPage(() => import('@/pages/site-foreman/DailySiteReportPage'))
 const SiteDailyReportsViewerPage = lazyPage(() => import('@/pages/site-foreman/SiteDailyReportsViewerPage'))
 const LogMaterialReceiptPage = lazyPage(() => import('@/pages/site-foreman/LogMaterialReceiptPage'))
@@ -297,10 +299,12 @@ export const router = createBrowserRouter([
   { path: '/vo/:token', element: <VariationAcceptPage /> },
   {
     element: <ProtectedRoute />,
+    errorElement: <RouteError />,
     children: [
       {
         element: <AppShell />,
-        children: [
+        // A page that breaks shows its error inside the app's frame.
+        children: [{ errorElement: <RouteError />, children: [
           { index: true, element: <LandingRedirect /> },
           { path: 'home', element: <MyDashboardPage /> },
           { path: 'ops-health', element: <OpsHealthPage /> },
@@ -1069,7 +1073,7 @@ export const router = createBrowserRouter([
               { path: 'rent/:id/edit', element: <PropertyFormPage /> },
             ],
           },
-        ],
+        ] }],
       },
     ],
   },
