@@ -357,6 +357,23 @@ const STATE_COL: Partial<Record<PieceView['state'], number>> = {
   live: 6, dismantle: 7, to_return: 8, to_check: 9, stored: 9,
 }
 
+/**
+ * A stage's work orders in the order they are done: one that comes after
+ * another in the same stage (paint after the sanding) goes below it.
+ */
+function inChain(list: StageOrder[]) {
+  const ids = new Set(list.map(w => w.id))
+  const out: StageOrder[] = []
+  const add = (w: StageOrder) => {
+    if (out.includes(w)) return
+    out.push(w)
+    list.filter(x => x.after_work_order_id === w.id).forEach(add)
+  }
+  list.filter(w => !w.after_work_order_id || !ids.has(w.after_work_order_id)).forEach(add)
+  list.forEach(add) // anything left over, e.g. two that wait for each other
+  return out
+}
+
 /** Scrolls sideways so the column where the work is now sits near the left, next to the piece names. */
 function StageScroller({ col, children }: { col: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -389,7 +406,7 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clas
   const notNeeded = (stage: SkipStage) => <button disabled={busy} onClick={() => onSkip(stage, true)} className="font-semibold text-slate-500 hover:underline">Not needed</button>
   const stageCell = (stage: BuildStage, list: StageOrder[], skip: boolean) => (
     <div className="flex flex-col gap-1.5">
-      {list.map(w => {
+      {inChain(list).map(w => {
         const t = woTone(w, byId)
         const d = orderDue(w, today)
         const waits = !!waitingOn(w, byId)
@@ -415,6 +432,11 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clas
           </div>
         )
       })}
+      {list.length > 0 && canArrange && !p.qc_signed_at && (
+        <button onClick={() => onPlace(null, stage)} title={`Another ${STAGE_LABEL[stage].toLowerCase()} work order on this piece, with its own lead`} className="flex items-center gap-1 self-start whitespace-nowrap rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700/40">
+          <Plus className="h-3 w-3" /> Add another
+        </button>
+      )}
       {list.length === 0 && (skip ? skipped(stage) : (
         <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500 dark:border-slate-600">
           No {STAGE_LABEL[stage].toLowerCase()} work order{stage === 'finishing' && p.no_delivery ? ' (on site, it comes after the install)' : ''}
@@ -515,7 +537,9 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, i
   const [woId, setWoId] = useState<string | null>(placing.wo?.id ?? null)
   const [pieceId, setPieceId] = useState<string | null>(placing.pieceId)
   const [stage, setStage] = useState<PackageStage>(placing.wo?.package_stage ?? placing.stage)
-  const [after, setAfter] = useState<string | null>(placing.wo?.after_work_order_id ?? null)
+  // A new order in a stage that has some already starts after the last of them.
+  const [after, setAfter] = useState<string | null>(() => placing.wo ? placing.wo.after_work_order_id
+    : inChain(orders.filter(w => w.package_piece_id === placing.pieceId && w.package_stage === placing.stage && w.status !== 'cancelled')).at(-1)?.id ?? null)
   const [busy, setBusy] = useState(false)
   const opt = (w: StageOrder) => ({ id: w.id, label: `${w.code ?? ''} ${woName(w)}`.trim(), sub: leadName(w.assigned_lead_staff_id) })
   const choices = placing.wo ? [opt(placing.wo)] : unplaced.map(opt)
@@ -526,7 +550,10 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, i
   const before: PackageStage[] = onSite
     ? (stage === 'finishing' ? ['install'] : [])
     : stage === 'install' ? ['finishing', 'fabrication'] : stage === 'finishing' ? ['fabrication'] : []
-  const suggested = pieceId ? before.map(b => orders.find(w => w.package_piece_id === pieceId && w.package_stage === b && w.id !== woId && w.status !== 'cancelled')).find(Boolean) : undefined
+  // Another order in a stage that has some already (a second coat, the
+  // upholstery after the paint) most likely follows the last one in it.
+  const same = pieceId ? inChain(orders.filter(w => w.package_piece_id === pieceId && w.package_stage === stage && w.id !== woId && w.status !== 'cancelled')) : []
+  const suggested = same.at(-1) ?? (pieceId ? before.map(b => orders.find(w => w.package_piece_id === pieceId && w.package_stage === b && w.id !== woId && w.status !== 'cancelled')).find(Boolean) : undefined)
 
   async function save(remove = false) {
     if (!woId) return
@@ -540,7 +567,9 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, i
   const site = stage === 'install' || stage === 'dismantle'
   const newHref = site ? `/work-orders/new?project_id=${projectId}` : `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
   return (
-    <ActionDialog title={placing.wo ? `Move ${placing.wo.code ?? 'work order'}` : 'Add a work order to this piece'} confirmLabel="Save" busy={busy} canConfirm={!!woId && !!pieceId}
+    <ActionDialog title={placing.wo ? `Move ${placing.wo.code ?? 'work order'}` : same.length ? `Add another ${STAGE_LABEL[stage].toLowerCase()} work order` : 'Add a work order to this piece'}
+      description={!placing.wo && same.length ? `It already has ${same.map(w => w.code ?? woName(w)).join(', ')}. Each is its own work order with its own lead, and the stage is done when all of them are.` : undefined}
+      confirmLabel="Save" busy={busy} canConfirm={!!woId && !!pieceId}
       onConfirm={() => save(false)} onClose={onClose}>
       <div>
         <span className={label}>Work order</span>

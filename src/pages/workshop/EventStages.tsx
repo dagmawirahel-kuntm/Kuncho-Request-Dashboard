@@ -147,6 +147,11 @@ export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange,
                             <span className="mt-1 flex flex-wrap items-center gap-2"><Pill tone={t.tone}>{t.label}</Pill>{canArrange && mine && <button onClick={() => onPlace(p.id, w, 'dismantle')} className="text-xs text-slate-500 hover:underline">Move</button>}</span>
                           </div>
                         ) })}
+                        {v.dismantle.length > 0 && canArrange && (
+                          <button onClick={() => onPlace(p.id, null, 'dismantle')} title="Another dismantle work order for this piece, with its own lead" className="flex items-center gap-1 self-start whitespace-nowrap rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700/40">
+                            <Plus className="h-3 w-3" /> {v.dismantle.some(w => w.package_piece_id === p.id) ? 'Add another' : 'Its own too'}
+                          </button>
+                        )}
                         {v.dismantle.length === 0 && (
                           <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500 dark:border-slate-600">
                             No dismantle job order
