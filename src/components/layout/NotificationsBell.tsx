@@ -78,7 +78,7 @@ export function NotificationsBell() {
       const items: TodoItem[] = [
         { label: 'Daily site reports you owe', count: myDays, to: '/site-foreman/daily-report' },
         { label: 'Daily site reports not in on your sites', count: pmDays, to: '/site-foreman/reports' },
-        { label: 'Expenses waiting for approval', count: c(toApprove), to: '/expenses/approvals' },
+        { label: 'Bills to approve', count: c(toApprove), to: '/expenses/approvals' },
         { label: 'Approved, waiting to be paid', count: c(toPay), to: '/finance/payments' },
         { label: 'High tax impact: escalated or overdue', count: tiCount, to: '/taxes/now?vat=ranking#vat' },
         { label: 'Purchase requests waiting', count: c(orders), to: '/purchase-requests' },

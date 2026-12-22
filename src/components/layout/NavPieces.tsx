@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Pin, PinOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { NavItem } from './navConfig'
@@ -10,7 +10,7 @@ import { accentVars } from './navAccent'
 export function NavItemLink({ item, active, pinned, onTogglePin, dense = false, onNavigate, section }: {
   item: NavItem
   // Worked out once for the whole nav (useActiveNav), so only the closest
-  // match lights up — /stock/counts is "Stock Counts", not also "Stock".
+  // match lights up (a Link: NavLink would mark every parent page too) — /stock/counts is "Stock Counts", not also "Stock".
   active: boolean
   pinned: boolean
   onTogglePin: (to: string) => void
@@ -21,7 +21,7 @@ export function NavItemLink({ item, active, pinned, onTogglePin, dense = false, 
 }) {
   return (
     <div className="group/item relative" style={section !== undefined ? accentVars(section) : undefined}>
-      <NavLink
+      <Link
         to={item.to}
         onClick={onNavigate}
         aria-current={active ? 'page' : undefined}
@@ -35,7 +35,7 @@ export function NavItemLink({ item, active, pinned, onTogglePin, dense = false, 
       >
         <item.icon className={cn('h-4 w-4 shrink-0', item.animateIcon)} />
         <span className="truncate">{item.label}</span>
-      </NavLink>
+      </Link>
       <button
         type="button"
         onClick={() => onTogglePin(item.to)}

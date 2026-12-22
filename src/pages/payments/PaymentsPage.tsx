@@ -19,7 +19,7 @@ import { ArrowRight, ChevronRight, FileText, HandCoins, Landmark } from 'lucide-
 // Now it reads as the pipeline money moves through:
 //   To approve → To pay → Sent, to confirm → Paid
 // One strip shows each stage's count, amount and what's overdue; one
-// workspace is open at a time. Approving lives in the Approval Queue.
+// workspace is open at a time. Approving lives in Bills to Approve.
 // A bank payment is paid when its FT reference is entered (migration 442);
 // the bank statement then checks it on the bank audit.
 
@@ -76,7 +76,7 @@ export default function PaymentsPage() {
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
           <Link to="/batch-payments" className="rounded-md border px-3 py-1.5 font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300">Batches</Link>
-          <Link to="/finance/payment-requests" className="rounded-md border px-3 py-1.5 font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300">Payment requests</Link>
+          <Link to="/finance/payment-requests" className="rounded-md border px-3 py-1.5 font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300">Issued payment requests</Link>
           <Link to="/finance/vendor-credits" className="rounded-md border px-3 py-1.5 font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300">Vendor credits</Link>
         </div>
       </div>
@@ -87,7 +87,7 @@ export default function PaymentsPage() {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Stage
           step="1" label="To approve" count={approve.length} amount={approve.reduce((s, r) => s + Number(r.amount_etb ?? 0), 0)}
-          note={approveBlocked ? `${approveBlocked} need a project or ledger first` : approveOld ? `${approveOld} waiting over 2 weeks` : 'In the Approval Queue'}
+          note={approveBlocked ? `${approveBlocked} need a project or ledger first` : approveOld ? `${approveOld} waiting over 2 weeks` : 'In Bills to Approve'}
           tone={approveOld ? 'amber' : undefined} to="/expenses/approvals" />
         <Stage
           step="2" label="To pay" count={pay.length} amount={pay.reduce((s, r) => s + toSend(r), 0)}

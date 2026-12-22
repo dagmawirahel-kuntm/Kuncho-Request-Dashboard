@@ -74,7 +74,7 @@ export default function PaymentRequestsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Payment Requests</h1>
+        <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Issued Payment Requests</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Every Payment Request issued for labor — single drafts and batches. Each one is stored as the
           document that was actually authorised, so a later correction produces a new revision instead of

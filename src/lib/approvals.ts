@@ -169,3 +169,67 @@ export function groupKey(r: ApprovalQueueRow, by: Exclude<GroupBy, 'age'>): { ke
     case 'type': return { key: r.expense_type, label: EXPENSE_TYPE_THEME[r.expense_type as ExpenseType]?.label ?? r.expense_type }
   }
 }
+
+// ── The other kinds of approval ─────────────────────────────────────────────
+/** Under this, bills with nothing odd about them are offered as one group. */
+export const SMALL_BILL = 2000
+
+export type ApprovalKind = 'bills' | 'orders' | 'labour' | 'batches'
+
+/** A purchase order, labour request or batch waiting to be approved on its own page. */
+export interface OtherApproval {
+  id: string
+  title: string
+  code: string | null
+  meta: string | null
+  amount: number
+  since: string | null
+  to: string
+}
+
+const oldestFirst = (a: OtherApproval, b: OtherApproval) => (a.since ?? '').localeCompare(b.since ?? '')
+
+export function useOtherApprovals() {
+  return useQuery({
+    queryKey: ['approval-context', 'other-kinds'],
+    queryFn: async (): Promise<Record<Exclude<ApprovalKind, 'bills'>, OtherApproval[]>> => {
+      const [po, lab, bat] = await Promise.all([
+        supabase.from('sourcing_bundles').select('id, bundle_code, vendor_name, total_value, submitted_at, vendors(vendor_name)').eq('status', 'submitted'),
+        supabase.from('labor_requisitions')
+          .select('id, role_needed, estimated_total_cost, payment_basis, headcount, estimated_day_rate, estimated_days, unit_rate, estimated_total_volume, created_at, projects(project_name)')
+          .eq('status', 'pending'),
+        supabase.from('batch_payments')
+          .select('id, payment_code, created_at, batch_payment_expenses(expense_id, expenses(amount_etb, payment_state))').is('transfer_id', null),
+      ])
+      for (const r of [po, lab, bat]) if (r.error) throw r.error
+      type Po = { id: string; bundle_code: string | null; vendor_name: string | null; total_value: number | null; submitted_at: string | null; vendors: { vendor_name: string } | null }
+      type Lab = {
+        id: string; role_needed: string | null; estimated_total_cost: number | null; payment_basis: string | null; headcount: number | null
+        estimated_day_rate: number | null; estimated_days: number | null; unit_rate: number | null; estimated_total_volume: number | null
+        created_at: string | null; projects: { project_name: string } | null
+      }
+      type Bat = { id: string; payment_code: string | null; created_at: string | null; batch_payment_expenses: { expenses: { amount_etb: number | null; payment_state: string | null } | null }[] | null }
+      return {
+        orders: ((po.data ?? []) as unknown as Po[]).map(b => ({
+          id: b.id, title: b.vendors?.vendor_name ?? b.vendor_name ?? 'Purchase order', code: b.bundle_code, meta: null,
+          amount: Number(b.total_value ?? 0), since: b.submitted_at, to: `/sourcing/${b.id}`,
+        })).sort(oldestFirst),
+        labour: ((lab.data ?? []) as unknown as Lab[]).map(r => ({
+          id: r.id, title: `${r.headcount && r.headcount > 1 ? `${r.headcount} × ` : ''}${r.role_needed ?? 'Labour request'}`, code: null, meta: r.projects?.project_name ?? null,
+          // estimated_total_cost only knows a day rate times days, so a job
+          // priced by volume stores 0: work it out as v_work_order_cost does.
+          amount: Number(r.estimated_total_cost) || (r.payment_basis === 'per_volume'
+            ? Number(r.unit_rate ?? 0) * Number(r.estimated_total_volume ?? 0)
+            : Number(r.estimated_day_rate ?? 0) * Number(r.estimated_days ?? 0) * Number(r.headcount ?? 1)),
+          since: r.created_at, to: `/labour/${r.id}`,
+        })).sort(oldestFirst),
+        batches: ((bat.data ?? []) as unknown as Bat[]).map(b => ({ b, lines: b.batch_payment_expenses ?? [] }))
+          .filter(x => x.lines.some(l => l.expenses?.payment_state === 'unpaid'))
+          .map(({ b, lines }) => ({
+            id: b.id, title: b.payment_code ?? 'Batch payment', code: null, meta: `${lines.length} bill${lines.length === 1 ? '' : 's'}, one payment`,
+            amount: lines.reduce((s, l) => s + Number(l.expenses?.amount_etb ?? 0), 0), since: b.created_at, to: `/batch-payments/${b.id}`,
+          })).sort(oldestFirst),
+      }
+    },
+  })
+}
