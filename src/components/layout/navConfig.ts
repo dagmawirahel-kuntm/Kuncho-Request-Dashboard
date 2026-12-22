@@ -138,6 +138,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Variations', to: '/variations', icon: GitPullRequestArrow, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'sales'] },
       { label: 'Subcontracts', to: '/subcontracts', icon: HardHat, roles: ['admin', 'executive', 'finance', 'project_manager', 'procurement_officer', 'operations_manager'] },
       { label: 'Work Orders', to: '/work-orders', icon: Hammer, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
+      { label: 'Control panel', to: '/control-panel', icon: Settings, roles: ['admin', 'operations_manager'] },
       { label: 'Work Plans', to: '/work-plans', icon: Boxes, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
       { label: 'My Stages', to: '/work-plans/mine', icon: ListChecks, roles: [], showIfPlanLead: true },
       { label: 'Workshop Day Sheet', to: '/workshop/sheet', icon: ClipboardCheck },
