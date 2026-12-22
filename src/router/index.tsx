@@ -39,6 +39,11 @@ const HRDashboardPage = lazyPage(() => import('@/pages/dashboard/HRDashboardPage
 const ManagementDashboardPage = lazyPage(() => import('@/pages/dashboard/ManagementDashboardPage'))
 const ExpensesPage = lazyPage(() => import('@/pages/expenses/ExpensesPage'))
 const ExpenseFormPage = lazyPage(() => import('@/pages/expenses/ExpenseFormPage'))
+const NewExpensePage = lazyPage(() => import('@/pages/expenses/NewExpensePage'))
+const ExpenseWorkPage = lazyPage(() => import('@/pages/expenses/ExpenseWorkPage'))
+const ExpenseMovingPage = lazyPage(() => import('@/pages/expenses/ExpenseMovingPage'))
+const ExpensePersonalPage = lazyPage(() => import('@/pages/expenses/ExpensePersonalPage'))
+const ExpenseSortPage = lazyPage(() => import('@/pages/expenses/ExpenseSortPage'))
 const ExpenseDetailPage = lazyPage(() => import('@/pages/expenses/ExpenseDetailPage'))
 const FuelRequestFormPage = lazyPage(() => import('@/pages/expenses/FuelRequestFormPage'))
 const ExpenseApprovalQueuePage = lazyPage(() => import('@/pages/expenses/ExpenseApprovalQueuePage'))
@@ -340,7 +345,11 @@ export const router = createBrowserRouter([
           { path: 'no-department', element: <NoDepartmentPage /> },
           { path: 'requests', element: <RequestsDashboardPage /> },
           { path: 'expenses', element: <ExpensesPage /> },
-          { path: 'expenses/new', element: <ExpenseFormPage /> },
+          // What it is for comes first, then the form that asks the right things (618).
+          { path: 'expenses/new', element: <NewExpensePage /> },
+          { path: 'expenses/new/work', element: <ExpenseWorkPage /> },
+          { path: 'expenses/new/moving', element: <ExpenseMovingPage /> },
+          { path: 'expenses/new/personal', element: <ExpensePersonalPage /> },
           { path: 'expenses/fuel/new', element: <FuelRequestFormPage /> },
           {
             // Finance's queue and record fixer (395); executive sees both.
@@ -348,6 +357,7 @@ export const router = createBrowserRouter([
             children: [
               { path: 'expenses/approvals', element: <ExpenseApprovalQueuePage /> },
               { path: 'expenses/fix', element: <ExpenseFixPage /> },
+              { path: 'expenses/sort', element: <ExpenseSortPage /> },
             ],
           },
           { path: 'expenses/needs-project', element: <NeedsProjectPage /> },
