@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Plane, Truck, Wallet } from 'lucide-react'
+import { ArrowRight, CarTaxiFront, Plane, Truck, Wallet } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects } from '@/hooks/useLookups'
@@ -52,6 +52,13 @@ export default function ExpenseMovingPage() {
         <span className="min-w-0 flex-1">
           <span className="block text-base font-semibold text-slate-800 dark:text-slate-100">Trips already written down</span>
           <span className="block text-sm text-slate-600 dark:text-slate-300">Open the trip and pay it. Several rounds for one driver are paid trip by trip, so each lands on its project.</span>
+        </span><ArrowRight className="mt-1 h-4 w-4 text-slate-400" />
+      </Link>
+      <Link to={`/rides/new${project ? `?project_id=${project}` : ''}`} className={card}>
+        <CarTaxiFront className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold text-slate-800 dark:text-slate-100">A ride</span>
+          <span className="block text-sm text-slate-600 dark:text-slate-300">Someone going somewhere on Ride Plus. Ask first; admin approves it, and the fare goes on the project.</span>
         </span><ArrowRight className="mt-1 h-4 w-4 text-slate-400" />
       </Link>
       <button type="button" className={`${card} w-full`} onClick={() => setParams(p => { p.set('for', 'ticket'); return p }, { state: { draft } })}>
