@@ -7,6 +7,7 @@ import {
   LocateFixed,
   FolderInput,
   ListChecks,
+  CarTaxiFront,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useIsDriver, useLeadsPlanStage, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -117,6 +118,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Purchase Requests', to: '/purchase-requests', icon: ShoppingCart },
       { label: 'Needs a Project', to: '/expenses/needs-project', icon: FolderInput },
       { label: 'Transport Jobs', to: '/transportation', icon: Truck },
+      { label: 'Rides', to: '/rides', icon: CarTaxiFront },
       { label: 'Purchase Allocation', to: '/purchase-allocation', icon: Layers },
     ],
   },

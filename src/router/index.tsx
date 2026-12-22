@@ -57,6 +57,13 @@ const StockItemFormPage = lazyPage(() => import('@/pages/stock/StockItemFormPage
 const StockItemDetailPage = lazyPage(() => import('@/pages/stock/StockItemDetailPage'))
 const StockMovementPage = lazyPage(() => import('@/pages/stock/StockMovementPage'))
 const StockToolsPage = lazyPage(() => import('@/pages/stock/StockToolsPage'))
+// Rides on Ride Plus, asked for and approved here (619).
+const RidesPage = lazyPage(() => import('@/pages/rides/RidesPage'))
+const RideAskPage = lazyPage(() => import('@/pages/rides/RideAskPage'))
+const RidePage = lazyPage(() => import('@/pages/rides/RidePage'))
+const RideDeskPage = lazyPage(() => import('@/pages/rides/RideDeskPage'))
+const RideBillsPage = lazyPage(() => import('@/pages/rides/RideBillsPage'))
+const RideBillPage = lazyPage(() => import('@/pages/rides/RideBillPage'))
 const TransportationPage = lazyPage(() => import('@/pages/transportation/TransportationPage'))
 const VariationsPage = lazyPage(() => import('@/pages/variations/VariationsPage'))
 const VariationFormPage = lazyPage(() => import('@/pages/variations/VariationFormPage'))
@@ -399,6 +406,12 @@ export const router = createBrowserRouter([
               { path: 'stock/:id/edit', element: <StockItemFormPage /> },
             ],
           },
+          { path: 'rides', element: <RidesPage /> },
+          { path: 'rides/new', element: <RideAskPage /> },
+          { path: 'rides/desk', element: <RideDeskPage /> },
+          { path: 'rides/bills', element: <RideBillsPage /> },
+          { path: 'rides/bills/:id', element: <RideBillPage /> },
+          { path: 'rides/:id', element: <RidePage /> },
           { path: 'transportation', element: <TransportationPage /> },
           { path: 'transportation/new', element: <TransportFormPage /> },
           { path: 'transportation/drivers', element: <DriversPage /> },

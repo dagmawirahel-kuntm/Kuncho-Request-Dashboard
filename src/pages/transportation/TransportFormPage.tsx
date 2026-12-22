@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { dropRecordCache } from '@/lib/queryCache'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { RoutePriceHint } from '@/components/transport/RoutePriceHint'
 import { PickupAdvice } from '@/components/transport/PickupAdvice'
 import { TripCrewPanel } from '@/components/transport/TripCrew'
@@ -510,11 +510,11 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
         <Field label="Transport Mode">
           <select className={inputCls} value={form.transport_mode ?? 'own_fleet'} onChange={e => set('transport_mode', e.target.value)}>
             <option value="own_fleet">Own fleet (IVECO / Toyota / e-bike)</option>
-            <option value="ride_hailing" disabled={!rideHailingAllowed}>
-              Ride-hailing{!rideHailingAllowed ? ' (not authorized)' : ''}
-            </option>
+            {/* New rides are asked for on the Rides page (619); old ones keep their mode. */}
+            {form.transport_mode === 'ride_hailing' && <option value="ride_hailing">Ride-hailing</option>}
             <option value="hired">Hired third-party (when fleet is busy/offline)</option>
           </select>
+          <p className="mt-1 text-[11px] text-slate-500">Only people going somewhere? <Link to="/rides/new" className="font-medium text-brand hover:underline">Ask for a ride</Link> instead.</p>
         </Field>
       )}
 
