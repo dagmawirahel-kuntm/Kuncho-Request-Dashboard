@@ -159,6 +159,7 @@ export function waitsFor(r: PaymentRequest, now: number, x: {
     return x.mine ? 'Finance can’t approve this until it has a project. Which one is it for?' : `No project yet, so it can’t be approved. ${x.requester ?? 'Whoever raised it'} can pick it, or pick it here.`
   }
   if (x.need === 'answer') return x.mine ? `${x.question?.asked_by_name ?? 'Finance'} asks: “${x.question?.question}”` : `Waiting for ${x.requester ?? 'the requester'} to answer: “${x.question?.question}”`
+  if (x.issues?.includes('no_job')) return `Waiting for the project manager to say which job it was for. Finance can approve it after that.`
   if (x.ownerName && r.approval_status === 'pending') return `Waiting for ${x.ownerName}, who owns this budget, to approve it first.${nothing}`
   if (x.question?.answered_at) return x.mine ? 'Your answer is with finance. Waiting for them to approve.' : 'Answered. Waiting for finance to approve.'
   if (x.issues?.includes('no_ledger')) return `Waiting for finance to pick the ledger and approve.${nothing}`

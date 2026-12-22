@@ -12,12 +12,15 @@ import type { Tone } from '@/components/record/Record'
 export const OVERHEAD = '__overhead__'
 
 export type ExpenseIssue =
-  | 'no_project' | 'no_ledger' | 'no_payee' | 'typed_payee' | 'vague_ledger' | 'mixed_unsorted'
+  | 'no_project' | 'no_ledger' | 'no_job' | 'no_payee' | 'typed_payee' | 'vague_ledger' | 'mixed_unsorted'
   | 'no_receipt' | 'no_bank_ref' | 'possible_duplicate'
 
 export const ISSUE: Record<ExpenseIssue, { label: string; hint: string; tone: Tone; blocksApproval?: boolean; dismissable?: boolean }> = {
   no_project:   { label: 'No project', hint: 'Pick the project, or mark it company overhead.', tone: 'red', blocksApproval: true },
   no_ledger:    { label: 'No ledger', hint: 'Nothing to post the cost to — pick a general ledger.', tone: 'red', blocksApproval: true },
+  // Added by useApprovalQueue: the database refuses the approval (618) but
+  // does not list it among the expense's issues.
+  no_job:       { label: 'No job order', hint: 'Paid for someone’s work. The project manager was asked which job it was for.', tone: 'red', blocksApproval: true },
   no_payee:     { label: 'No payee', hint: 'Nobody is named as paid.', tone: 'red' },
   typed_payee:  { label: 'Payee typed in', hint: 'Named in free text — link the vendor so it counts on their statement.', tone: 'amber', dismissable: true },
   vague_ledger: { label: 'Vague ledger', hint: 'Filed under Multiple or Petty — one ledger would say what it was.', tone: 'amber', dismissable: true },
@@ -97,9 +100,17 @@ export function useApprovalQueue() {
   return useQuery({
     queryKey: ['expense-approval-queue'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('v_expense_approval_queue').select('*').order('created_at', { ascending: true })
-      if (error) throw error
-      return (data ?? []) as ApprovalQueueRow[]
+      const [queue, work] = await Promise.all([
+        supabase.from('v_expense_approval_queue').select('*').order('created_at', { ascending: true }),
+        // Payments for work with no job order yet: these cannot be approved (618).
+        supabase.from('expense_work').select('expense_id, expenses!inner(approval_status, projects(is_internal))')
+          .is('work_order_id', null).eq('moved', false).in('expenses.approval_status', ['pending', 'manager_approved']),
+      ])
+      if (queue.error) throw queue.error
+      if (work.error) throw work.error
+      const noJob = new Set(((work.data ?? []) as unknown as { expense_id: string; expenses: { projects: { is_internal: boolean | null } | null } | null }[])
+        .filter(w => w.expenses?.projects && !w.expenses.projects.is_internal).map(w => w.expense_id))
+      return ((queue.data ?? []) as ApprovalQueueRow[]).map(r => noJob.has(r.id) ? { ...r, issues: [...r.issues, 'no_job' as const] } : r)
     },
   })
 }

@@ -22,7 +22,9 @@ function bookLink(p: { pickup: string | null; dropoff: string | null; option: Op
   const q = new URLSearchParams()
   if (p.pickup) q.set('pickup', p.pickup)
   if (p.dropoff) q.set('dropoff', p.dropoff)
-  q.set('mode', p.option === 'ride_hailing' ? 'ride_hailing' : 'hired')
+  // A ride is asked for and approved on its own page (619).
+  if (p.option === 'ride_hailing') return `/rides/new?${q.toString()}`
+  q.set('mode', 'hired')
   const cls = OPTION_CLASS[p.option]
   if (cls) q.set('class', cls)
   if (p.driver) q.set('driver', p.driver)

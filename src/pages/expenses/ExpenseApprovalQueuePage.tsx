@@ -243,8 +243,8 @@ export default function ExpenseApprovalQueuePage() {
     setBulkBusy(false)
     if (error) { toast(error.message, 'error'); return }
     const n = data?.length ?? 0
-    const stillFix = pickedToPlace.filter(r => r.issues.includes('no_ledger')).length
-    toast(`${n} bill${n === 1 ? '' : 's'} on ${name}${stillFix ? `. ${stillFix} still need${stillFix === 1 ? 's' : ''} a ledger` : ', ready to approve'}`, 'success')
+    const stillFix = pickedToPlace.filter(r => r.issues.some(i => i !== 'no_project' && ISSUE[i]?.blocksApproval)).length
+    toast(`${n} bill${n === 1 ? '' : 's'} on ${name}${stillFix ? `. ${stillFix} still need${stillFix === 1 ? 's' : ''} something else` : ', ready to approve'}`, 'success')
     setPicked(new Set())
     refresh()
   }
@@ -680,7 +680,7 @@ function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, sho
       <div className="flex items-start gap-3">
         {canApprove && (
           <input type="checkbox" className="mt-1" disabled={!canPick} checked={picked && canPick} onChange={e => onPick(e.target.checked)}
-            title={fixing ? (canPick ? 'Select to put several on one project' : 'Pick its ledger below') : ownerBlocks ? `Waiting for ${owner?.owner_name ?? 'the bucket owner'}` : isBlocked ? 'Fix what is missing first' : 'Select to approve together, or to put in one batch'} />
+            title={fixing ? (canPick ? 'Select to put several on one project' : 'It has a project; see what is missing below') : ownerBlocks ? `Waiting for ${owner?.owner_name ?? 'the bucket owner'}` : isBlocked ? 'Fix what is missing first' : 'Select to approve together, or to put in one batch'} />
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -781,6 +781,11 @@ function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, sho
           {r.issues.includes('no_project') && (
             <ProjectOrOverheadSelect value={projectChoice(r.project_id, r.is_overhead)}
               onChange={v => v && update(fromProjectChoice(v), 'Project set')} />
+          )}
+          {r.issues.includes('no_job') && (
+            <p className="text-xs text-amber-900 dark:text-amber-200 sm:col-span-2">
+              The project manager was asked which job it was for. <Link to={`/expenses/${r.id}`} className="font-semibold underline">Open it</Link> to see the work.
+            </p>
           )}
           {r.issues.includes('no_ledger') && (
             <div>

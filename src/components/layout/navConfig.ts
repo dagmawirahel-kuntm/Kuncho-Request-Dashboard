@@ -1,12 +1,13 @@
 import {
   LayoutDashboard, Banknote, Receipt, ShoppingCart, Truck, FolderKanban, Users, DollarSign, CreditCard, TrendingUp, FileText, Package, MapPin, Clock, Wallet, BarChart3, Building2, Layers, Archive, Shield, Globe2, BookOpen, ArrowLeftRight, PieChart, Scale, Warehouse, Wrench, ClipboardList, CalendarDays, Car, Route, PenTool, FileSignature, Target, CalendarClock, ClipboardCheck, FileBarChart, UserCheck, AlertTriangle, HardHat, Network, Send, Hammer, Award, Briefcase, Upload, Landmark, PackageCheck, Settings, Tag, Copy, ShieldCheck, Activity, History,
-  Boxes, CalendarRange, IdCard, LayoutGrid,
+  Boxes, CalendarRange, IdCard, LayoutGrid, Shuffle,
   GitPullRequestArrow,
   Handshake,
   Gauge,
   LocateFixed,
   FolderInput,
   ListChecks,
+  CarTaxiFront,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useIsDriver, useLeadsPlanStage, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -114,9 +115,11 @@ export const navGroups: NavGroup[] = [
       { label: 'Payment Requests', to: '/expenses', icon: Receipt },
       { label: 'Bills to Approve', to: '/expenses/approvals', icon: Clock, roles: ['admin', 'executive', 'finance'] },
       { label: 'Fix Expense Records', to: '/expenses/fix', icon: Wrench, roles: ['admin', 'executive', 'finance'] },
+      { label: 'In the Wrong Place', to: '/expenses/sort', icon: Shuffle, roles: ['admin', 'executive', 'finance'] },
       { label: 'Purchase Requests', to: '/purchase-requests', icon: ShoppingCart },
       { label: 'Needs a Project', to: '/expenses/needs-project', icon: FolderInput },
       { label: 'Transport Jobs', to: '/transportation', icon: Truck },
+      { label: 'Rides', to: '/rides', icon: CarTaxiFront },
       { label: 'Purchase Allocation', to: '/purchase-allocation', icon: Layers },
     ],
   },
@@ -136,6 +139,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Variations', to: '/variations', icon: GitPullRequestArrow, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'sales'] },
       { label: 'Subcontracts', to: '/subcontracts', icon: HardHat, roles: ['admin', 'executive', 'finance', 'project_manager', 'procurement_officer', 'operations_manager'] },
       { label: 'Work Orders', to: '/work-orders', icon: Hammer, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
+      { label: 'Control panel', to: '/control-panel', icon: Settings, roles: ['admin', 'operations_manager'] },
       { label: 'Work Plans', to: '/work-plans', icon: Boxes, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
       { label: 'My Stages', to: '/work-plans/mine', icon: ListChecks, roles: [], showIfPlanLead: true },
       { label: 'Workshop Day Sheet', to: '/workshop/sheet', icon: ClipboardCheck },
