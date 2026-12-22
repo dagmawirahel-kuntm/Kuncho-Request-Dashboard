@@ -1,13 +1,12 @@
 import {
   LayoutDashboard, Banknote, Receipt, ShoppingCart, Truck, FolderKanban, Users, DollarSign, CreditCard, TrendingUp, FileText, Package, MapPin, Clock, Wallet, BarChart3, Building2, Layers, Archive, Shield, Globe2, BookOpen, ArrowLeftRight, PieChart, Scale, Warehouse, Wrench, ClipboardList, CalendarDays, Car, Route, PenTool, FileSignature, Target, CalendarClock, ClipboardCheck, FileBarChart, UserCheck, AlertTriangle, HardHat, Network, Send, Hammer, Award, Briefcase, Upload, Landmark, PackageCheck, Settings, Tag, Copy, ShieldCheck, Activity, History,
-  Boxes, CalendarRange, IdCard, LayoutGrid,
+  Boxes, CalendarRange, IdCard, LayoutGrid, Shuffle,
   GitPullRequestArrow,
   Handshake,
   Gauge,
   LocateFixed,
   FolderInput,
   ListChecks,
-  Shuffle,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useIsDriver, useLeadsPlanStage, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
