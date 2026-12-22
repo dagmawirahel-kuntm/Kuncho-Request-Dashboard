@@ -1,7 +1,7 @@
 import type { ElementType } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Banknote, CalendarClock, ClipboardList, Clock, FilePen, PackageCheck, Send, ShoppingCart, Truck, Undo2, Users, UserX,
+  Banknote, CalendarClock, Clock, FilePen, PackageCheck, Send, ShoppingCart, Truck, Undo2, Users, UserX,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import type { WidgetContext } from './types'
@@ -45,7 +45,7 @@ export function useWaitingOn(ctx: WidgetContext | null) {
       add({ id: 'leave-mine', title: 'Leave requests to approve', to: '/leave-requests', icon: CalendarClock, tone: 'violet' },
         await count(supabase.from('leave_requests').select('id', head).eq('assigned_approver_id', c.userId).eq('status', 'pending')))
       if (is(c, 'finance')) {
-        add({ id: 'fin-approve', title: 'Expenses awaiting finance approval', to: '/expenses/approvals', icon: Clock, tone: 'amber' },
+        add({ id: 'fin-approve', title: 'Bills to approve', to: '/expenses/approvals', icon: Clock, tone: 'amber' },
           await count(supabase.from('v_finance_pending_approval').select('id', head)))
         add({ id: 'fin-pay', title: 'Approved payments to send', to: '/finance/payments', icon: Send, tone: 'red' },
           await count(supabase.from('v_to_pay_queue').select('id', head)))
@@ -60,8 +60,6 @@ export function useWaitingOn(ctx: WidgetContext | null) {
         const { data: projects } = await supabase.from('projects').select('id').eq('project_manager_id', c.staffId)
         const ids = (projects ?? []).map(p => p.id)
         if (ids.length) {
-          add({ id: 'pm-prs', title: 'Purchase requests on your projects', to: '/purchase-requests', icon: ClipboardList, tone: 'amber' },
-            await count(supabase.from('orders').select('id', head).in('project_id', ids).eq('approval_status', 'pending').eq('is_archived', false)))
           add({ id: 'pm-deliveries', title: 'Deliveries to confirm on site', to: '/pm-view', icon: PackageCheck, tone: 'emerald' },
             await count(supabase.from('v_stock_delivery_confirmations').select('stock_issue_id', head).in('project_id', ids).eq('is_confirmed', false)))
         }

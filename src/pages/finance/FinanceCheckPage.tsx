@@ -90,14 +90,14 @@ const CARDS: CardDef[] = [
     target: 'Zero · no payee, no approval', shows: 'count', better: 'down',
     sub: m => m.item_count ? `${formatCurrencyCompact(m.value)} · pending or approved, not yet paid` : 'Every labour bill names its payee',
     tone: m => m.item_count ? 'red' : 'green',
-    listTitle: 'Labour bills with no vendor, payee name or staff member', goTo: { to: '/expenses/approvals', label: 'Open Approvals' },
+    listTitle: 'Labour bills with no vendor, payee name or staff member', goTo: { to: '/expenses/approvals', label: 'Open Bills to Approve' },
   },
   {
     key: 'approvals_7d', group: 2, title: 'Bills waiting for approval over 7 days', owner: 'Finance · daily',
     target: 'Nothing older than 7 days', shows: 'count', better: 'down',
     sub: m => m.item_count ? `${formatCurrencyCompact(m.value)} hidden from the P&L · oldest ${m.oldest_days} days` : 'Approvals are current',
     tone: m => m.item_count ? 'red' : 'green',
-    listTitle: 'Bills waiting for approval over 7 days', goTo: { to: '/expenses/approvals', label: 'Open Approvals' },
+    listTitle: 'Bills waiting for approval over 7 days', goTo: { to: '/expenses/approvals', label: 'Open Bills to Approve' },
   },
   {
     key: 'receivables_30d', group: 2, title: 'Invoices unpaid over 30 days', owner: 'Finance · weekly',

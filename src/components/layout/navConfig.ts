@@ -109,9 +109,10 @@ export const navGroups: NavGroup[] = [
     icon: Receipt,
     to: '/requests',
     items: [
-      { label: 'Approvals', to: '/expenses', icon: Receipt },
-      // Finance's queue, oldest first, and the record fixer (395).
-      { label: 'Approval Queue', to: '/expenses/approvals', icon: Clock, roles: ['admin', 'executive', 'finance'] },
+      // Where a request to pay something has got to, then finance's yes (both
+      // once called approvals), and the record fixer (395).
+      { label: 'Payment Requests', to: '/expenses', icon: Receipt },
+      { label: 'Bills to Approve', to: '/expenses/approvals', icon: Clock, roles: ['admin', 'executive', 'finance'] },
       { label: 'Fix Expense Records', to: '/expenses/fix', icon: Wrench, roles: ['admin', 'executive', 'finance'] },
       { label: 'Purchase Requests', to: '/purchase-requests', icon: ShoppingCart },
       { label: 'Needs a Project', to: '/expenses/needs-project', icon: FolderInput },
@@ -224,7 +225,7 @@ export const navGroups: NavGroup[] = [
     to: '/finance',
     items: [
       { subgroup: 'Pay', label: 'Payments', to: '/finance/payments', icon: Send, roles: ['admin', 'executive', 'finance'] },
-      { subgroup: 'Pay', label: 'Payment Requests', to: '/finance/payment-requests', icon: FileText, roles: ['admin', 'executive', 'finance'] },
+      { subgroup: 'Pay', label: 'Issued Payment Requests', to: '/finance/payment-requests', icon: FileText, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Pay', label: 'Pay Out at the Gate', to: '/finance/pay-out', icon: Banknote, roles: ['admin', 'finance'] },
       { subgroup: 'Pay', label: 'Batch Payments', to: '/batch-payments', icon: DollarSign, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Pay', label: 'Vendor Credits', to: '/finance/vendor-credits', icon: Tag, roles: ['admin', 'executive', 'finance'] },

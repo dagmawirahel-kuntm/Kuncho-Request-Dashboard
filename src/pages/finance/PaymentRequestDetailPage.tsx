@@ -135,7 +135,7 @@ export default function PaymentRequestDetailPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <button onClick={() => navigate(-1)} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-200">
-          <ArrowLeft className="h-4 w-4" /> Payment Requests
+          <ArrowLeft className="h-4 w-4" /> Issued Payment Requests
         </button>
         <div className="flex items-center gap-2">
           <button onClick={printDoc} className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700">

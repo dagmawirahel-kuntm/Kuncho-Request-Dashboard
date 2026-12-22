@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
-import { useCategories } from '@/hooks/useLookups'
+import { useCategories, useProjects } from '@/hooks/useLookups'
 import { subLedgerOptions, useLedgerGroups } from '@/lib/ledgerGroups'
 import { canApproveAsFinance } from '@/lib/expenseAccess'
 import { formatCurrency, formatCurrencyCompact, formatDate } from '@/lib/utils'
@@ -14,10 +14,12 @@ import { LoadingRows } from '@/components/shared/LoadingRows'
 import { IssueChips, ProjectOrOverheadSelect } from '@/components/expenses/ExpenseFields'
 import { AGE_BUCKETS, ISSUE, ageBucket, fromProjectChoice, projectChoice, useApprovalQueue, type ApprovalQueueRow } from '@/lib/expenseQuality'
 import {
-  GROUP_BY_LABEL, SIGNAL_META, SIGNAL_ORDER, groupKey, signalsOf, timesUsual, useApprovalContext, useCashCover,
-  type ApprovalContextRow, type GroupBy, type Signal,
+  GROUP_BY_LABEL, SIGNAL_META, SIGNAL_ORDER, SMALL_BILL, groupKey, signalsOf, timesUsual, useApprovalContext, useCashCover, useOtherApprovals,
+  type ApprovalContextRow, type ApprovalKind, type GroupBy, type OtherApproval, type Signal,
 } from '@/lib/approvals'
-import { CheckCircle2, Clock, HelpCircle, Landmark, Layers, MessageCircleQuestion, Paperclip, Search, Wallet, Wrench, X } from 'lucide-react'
+import { WHICH_PROJECT, daysSince } from '@/lib/paymentRequests'
+import { Segmented } from '@/components/shared/Segmented'
+import { CheckCircle2, ChevronRight, Clock, HelpCircle, Landmark, Layers, MessageCircleQuestion, Paperclip, Search, Wallet, Wrench, X } from 'lucide-react'
 import { chime, confetti, effectsAllowed } from '@/lib/celebrate'
 import { useRefreshTaxImpact, useTaxImpact, type ImpactItem } from '@/lib/taxImpact'
 import { TaxTag } from '@/components/tax/TaxTag'
@@ -27,7 +29,9 @@ import { useBucketOwners } from '@/lib/buckets'
 
 const pause = (ms: number) => new Promise(r => window.setTimeout(r, ms))
 
-// Approval queue (395): everything waiting for finance, oldest first, with
+// Bills to Approve (the approval queue, 395): everything waiting for finance,
+// oldest first: bills here, and purchase orders, labour requests and batches
+// listed beside them, each approved on its own page. Bills come with
 // what holds each one up. A missing project or ledger is fixed in the row,
 // then it approves.
 //
@@ -42,9 +46,13 @@ const pause = (ms: number) => new Promise(r => window.setTimeout(r, ms))
 // labour drafts are. They stay pending; the batch page approves and releases
 // them together once the payer and the account are chosen.
 
-type Filter = 'all' | 'ready' | 'fix' | Signal
+type Tab = 'ready' | 'fix'
+type Filter = 'all' | 'small' | 'transport' | Signal
 type Order = 'oldest' | 'impact'
 const blocked = (r: ApprovalQueueRow) => r.issues.some(i => ISSUE[i]?.blocksApproval)
+const noProject = (r: ApprovalQueueRow) => r.issues.includes('no_project')
+const hay = (r: ApprovalQueueRow) => `${r.expense_code ?? ''} ${r.item_service_description ?? ''} ${r.payee_name ?? ''} ${r.project_name ?? ''} ${r.requested_by_name ?? ''}`.toLowerCase()
+const isKind = (k: string | null): k is ApprovalKind => k === 'orders' || k === 'labour' || k === 'batches'
 
 interface Group { key: string; label: string; tone: Tone; note?: string; rows: ApprovalQueueRow[] }
 
@@ -52,7 +60,9 @@ export default function ExpenseApprovalQueuePage() {
   const { role, user } = useAuth()
   const me = user?.id ?? null
   const canApprove = canApproveAsFinance(role)
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const kind: ApprovalKind = isKind(params.get('kind')) ? params.get('kind') as ApprovalKind : 'bills'
+  const { data: others } = useOtherApprovals()
   const focusId = params.get('expense')
   const { data: rows = [], isLoading } = useApprovalQueue()
   // Back from an expense: same place in the queue.
@@ -61,6 +71,7 @@ export default function ExpenseApprovalQueuePage() {
   // Tax impact (migration 423): the same T-tags as the PO list and the payment queue.
   const { data: impact, byId: impactById, allowed: impactAllowed } = useTaxImpact()
   const refreshImpact = useRefreshTaxImpact()
+  const [tabPicked, setTabPicked] = useState<Tab | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [groupBy, setGroupBy] = useState<GroupBy>('age')
   const [order, setOrder] = useState<Order>('oldest')
@@ -75,17 +86,39 @@ export default function ExpenseApprovalQueuePage() {
 
   const signals = useMemo(() => new Map(rows.map(r => [r.id, signalsOf(r, ctx?.get(r.id), me)])), [rows, ctx, me])
   const has = (r: ApprovalQueueRow, s: Signal) => signals.get(r.id)?.includes(s) ?? false
+  // Ready to approve, or missing its project or ledger. A bill opened from a
+  // notification picks the tab it is on.
+  const focusRow = focusId ? rows.find(r => r.id === focusId) : undefined
+  const toFix = rows.filter(blocked).length
+  const tab: Tab = tabPicked ?? (focusRow ? (blocked(focusRow) ? 'fix' : 'ready') : toFix && toFix === rows.length ? 'fix' : 'ready')
+  const tabRows = useMemo(() => rows.filter(r => blocked(r) === (tab === 'fix')), [rows, tab])
   const signalCounts = useMemo(() => {
     const m = new Map<Signal, number>()
-    for (const list of signals.values()) for (const s of list) m.set(s, (m.get(s) ?? 0) + 1)
+    for (const r of tabRows) for (const s of signals.get(r.id) ?? []) m.set(s, (m.get(s) ?? 0) + 1)
     return m
-  }, [signals])
+  }, [tabRows, signals])
+  // Spending on a cost bucket waits for its owner before finance (503).
+  const { data: bucketOwners } = useBucketOwners()
+  const waitsOwner = (r: ApprovalQueueRow) => {
+    const o = r.project_id ? bucketOwners?.get(r.project_id) : undefined
+    return !!o && r.approval_status === 'pending' && o.owner_id !== me && role !== 'admin'
+  }
+  // Approved together: ready, not waiting on an answer, and not your own.
+  const bulkable = (r: ApprovalQueueRow) => !blocked(r) && !waitsOwner(r) && !has(r, 'asked') && !has(r, 'mine')
+  // Small, ready, and nothing on it that deserves a look by itself.
+  const small = rows.filter(r => Number(r.amount_etb ?? 0) < SMALL_BILL && bulkable(r) && !r.batch_payment_id
+    && !r.issues.includes('possible_duplicate') && !has(r, 'unverified') && !has(r, 'unusual'))
+  const smallIds = new Set(small.map(r => r.id))
+  const transport = rows.filter(r => r.expense_type === 'transportation' && noProject(r))
 
   const needle = q.trim().toLowerCase()
-  const shown = useMemo(() => rows.filter(r =>
-    (filter === 'all' || (filter === 'ready' ? !blocked(r) : filter === 'fix' ? blocked(r) : signals.get(r.id)?.includes(filter)))
-    && (!needle || `${r.expense_code ?? ''} ${r.item_service_description ?? ''} ${r.payee_name ?? ''} ${r.project_name ?? ''} ${r.requested_by_name ?? ''}`.toLowerCase().includes(needle))),
-  [rows, filter, needle, signals])
+  const matches = (r: ApprovalQueueRow, f: Filter) => f === 'all' || (f === 'small' ? smallIds.has(r.id)
+    : f === 'transport' ? r.expense_type === 'transportation' && noProject(r) : has(r, f))
+  const shown = useMemo(() => tabRows.filter(r => matches(r, filter)
+    && (!needle || hay(r).includes(needle))),
+    // matches() reads the signals and the small bills, both from rows and signals.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  [tabRows, filter, needle, signals, bucketOwners])
   const rankOf = (r: ApprovalQueueRow) => impactById.get(r.id)?.rank ?? Number.MAX_SAFE_INTEGER
   const sum = (list: ApprovalQueueRow[]) => list.reduce((s, r) => s + Number(r.amount_etb ?? 0), 0)
 
@@ -123,19 +156,21 @@ export default function ExpenseApprovalQueuePage() {
 
   const total = sum(rows)
   const old = rows.filter(r => r.age_days >= 15).length
-  const toFix = rows.filter(blocked).length
-  const asked = signalCounts.get('asked') ?? 0
-  // Spending on a cost bucket waits for its owner before finance (503).
-  const { data: bucketOwners } = useBucketOwners()
-  const waitsOwner = (r: ApprovalQueueRow) => {
-    const o = r.project_id ? bucketOwners?.get(r.project_id) : undefined
-    return !!o && r.approval_status === 'pending' && o.owner_id !== me && role !== 'admin'
-  }
   const pickedReady = shown.filter(r => picked.has(r.id) && !blocked(r) && !waitsOwner(r))
   // A bill already in a batch is approved with that batch.
   const pickedToBatch = pickedReady.filter(r => !r.batch_payment_id)
-  // Approved together: ready, not waiting on an answer, and not your own.
-  const bulkable = (r: ApprovalQueueRow) => !blocked(r) && !waitsOwner(r) && !has(r, 'asked') && !has(r, 'mine')
+  const unplaced = shown.filter(noProject)
+  const pickedToPlace = unplaced.filter(r => picked.has(r.id))
+
+  const inOtherTab = needle ? rows.filter(r => blocked(r) !== (tab === 'fix') && hay(r).includes(needle)).length : 0
+  const { data: projects = [] } = useProjects()
+  const projectName = (id: string) => (projects as { id: string; project_name: string | null }[]).find(p => p.id === id)?.project_name ?? 'that project'
+
+  function openTab(t: Tab, f: Filter = 'all') {
+    setTabPicked(t)
+    setFilter(f)
+    setPicked(new Set())
+  }
 
   // Opened from a notification (?expense=): bring that bill into view.
   useEffect(() => {
@@ -197,6 +232,23 @@ export default function ExpenseApprovalQueuePage() {
     await afterApproved(done)
   }
 
+  // One project for many bills at once: a week of taxis for the same site.
+  async function placeMany(choice: string | null) {
+    if (!choice || !pickedToPlace.length) return
+    const to = fromProjectChoice(choice)
+    const name = to.is_overhead ? 'company overhead' : projectName(choice)
+    if (!window.confirm(`Put ${pickedToPlace.length} bill${pickedToPlace.length === 1 ? '' : 's'} (${formatCurrency(sum(pickedToPlace))}) on ${name}?`)) return
+    setBulkBusy(true)
+    const { data, error } = await supabase.from('expenses').update(to).in('id', pickedToPlace.map(r => r.id)).is('project_id', null).select('id')
+    setBulkBusy(false)
+    if (error) { toast(error.message, 'error'); return }
+    const n = data?.length ?? 0
+    const stillFix = pickedToPlace.filter(r => r.issues.includes('no_ledger')).length
+    toast(`${n} bill${n === 1 ? '' : 's'} on ${name}${stillFix ? `. ${stillFix} still need${stillFix === 1 ? 's' : ''} a ledger` : ', ready to approve'}`, 'success')
+    setPicked(new Set())
+    refresh()
+  }
+
   // Grouped while pending, as labour drafts are: the batch is approved and
   // sent from its own page, where the payer and the account are picked.
   async function batchMany(list: ApprovalQueueRow[]) {
@@ -227,28 +279,20 @@ export default function ExpenseApprovalQueuePage() {
   }
 
   const filterChips: [Filter, string, number][] = [
-    ['all', 'All', rows.length],
-    ['ready', 'Ready', rows.length - toFix],
-    ['fix', 'Needs fixing', toFix],
+    ['all', 'All', tabRows.length],
+    ...(tab === 'ready' && small.length ? [['small', `Small, under ETB ${SMALL_BILL.toLocaleString()}`, small.length] as [Filter, string, number]] : []),
+    ...(tab === 'fix' && transport.length ? [['transport', 'Transport, no project', transport.length] as [Filter, string, number]] : []),
     ...SIGNAL_ORDER.filter(s => (signalCounts.get(s) ?? 0) > 0).map(s => [s, SIGNAL_META[s].label, signalCounts.get(s) ?? 0] as [Filter, string, number]),
   ]
 
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Approval Queue</h1>
+        <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Bills to Approve</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Expenses waiting for finance. Each says what approving it does and what is odd about it; fix what's missing in the row,
-          ask whoever raised it, or approve.
+          Everything waiting for finance’s yes, in one place.
+          {old > 0 && <> <span className="font-medium text-red-700 dark:text-red-400">{old} of the {rows.length} bills</span> have waited over 2 weeks.</>}
         </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <Tile label="Waiting" value={String(rows.length)} sub={formatCurrency(total)} />
-        <Tile label="Over 2 weeks" value={String(old)} tone={old ? 'red' : undefined} />
-        <Tile label="Need fixing first" value={String(toFix)} tone={toFix ? 'amber' : undefined} sub="No project or no ledger" />
-        <Tile label="Waiting on requester" value={String(asked)} sub={asked ? 'You asked a question' : 'No open questions'} />
-        <Tile label="Ready to approve" value={String(rows.length - toFix)} />
       </div>
 
       <CashStrip queueTotal={total} readyTotal={sum(rows.filter(r => !blocked(r)))} />
@@ -267,7 +311,52 @@ export default function ExpenseApprovalQueuePage() {
         </>
       )}
 
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="group" aria-label="What is waiting">
+        <KindTile label="Bills" n={rows.length} sub={formatCurrencyCompact(total)} on={kind === 'bills'} onClick={() => setParams({}, { replace: true })} />
+        <KindTile label="Purchase orders" n={others?.orders.length} sub={others && formatCurrencyCompact(others.orders.reduce((t, o) => t + o.amount, 0))} on={kind === 'orders'} onClick={() => setParams({ kind: 'orders' }, { replace: true })} />
+        <KindTile label="Labour requests" n={others?.labour.length} sub="Before the work starts" on={kind === 'labour'} onClick={() => setParams({ kind: 'labour' }, { replace: true })} />
+        <KindTile label="Batches" n={others?.batches.length} sub="Many bills, one payment" on={kind === 'batches'} onClick={() => setParams({ kind: 'batches' }, { replace: true })} />
+      </div>
+
+      {kind !== 'bills' ? <OtherList kind={kind} rows={others?.[kind]} /> : <>
+      {(small.length > 1 || transport.length > 1) && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {small.length > 1 && (
+            <section className="flex flex-col gap-3 rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-900/15">
+              <div>
+                <h2 className="text-sm font-bold text-green-900 dark:text-green-200">{small.length} small bills are ready</h2>
+                <p className="mt-0.5 text-sm text-green-900 dark:text-green-200">
+                  Each under ETB {SMALL_BILL.toLocaleString()}, {formatCurrency(sum(small))} together. Possible duplicates, unusual amounts and unchecked bank details are left out.
+                </p>
+              </div>
+              <div className="mt-auto flex flex-wrap gap-2">
+                <button type="button" onClick={() => openTab('ready', 'small')} className="min-h-9 rounded-lg border border-green-300 bg-white px-3 text-sm font-medium text-green-900 hover:border-green-600 dark:border-green-800 dark:bg-slate-800 dark:text-green-200">Look through</button>
+                {canApprove && (
+                  <button type="button" disabled={bulkBusy} onClick={() => approveMany(small, `Approve ${small.length} small bills, ${formatCurrency(sum(small))} together?`)}
+                    className="min-h-9 rounded-lg bg-green-700 px-3 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50">{bulkBusy ? 'Approving…' : `Approve all ${small.length}`}</button>
+                )}
+              </div>
+            </section>
+          )}
+          {transport.length > 1 && (
+            <section className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-900/15">
+              <div>
+                <h2 className="text-sm font-bold text-amber-900 dark:text-amber-200">{transport.length} transport bills have no project</h2>
+                <p className="mt-0.5 text-sm text-amber-900 dark:text-amber-200">
+                  {formatCurrency(sum(transport))} together. Pick a project for many at once. Whoever raised them also sees them under “Needs you” on Payment Requests.
+                </p>
+              </div>
+              <div className="mt-auto">
+                <button type="button" onClick={() => openTab('fix', 'transport')} className="min-h-9 rounded-lg bg-amber-800 px-3 text-sm font-semibold text-white hover:bg-amber-900 dark:bg-amber-700">Fix them</button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
       <div className="space-y-2">
+        <Segmented ariaLabel="Ready, or missing something" value={tab} onChange={t => openTab(t)}
+          options={[{ value: 'ready', label: `Ready · ${rows.length - toFix}` }, { value: 'fix', label: `Needs fixing · ${toFix}` }]} />
         <div className="flex flex-wrap gap-1">
           {filterChips.map(([k, label, n]) => (
             <button key={k} onClick={() => setFilter(k)}
@@ -297,13 +386,13 @@ export default function ExpenseApprovalQueuePage() {
               ))}
             </div>
           )}
-          {canApprove && pickedReady.length > 0 && (
+          {canApprove && tab === 'ready' && pickedReady.length > 0 && (
             <button disabled={bulkBusy} onClick={() => approveMany(pickedReady)}
               className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50">
               {bulkBusy ? 'Approving…' : `Approve ${pickedReady.length} selected`}
             </button>
           )}
-          {canApprove && pickedToBatch.length > 1 && (
+          {canApprove && tab === 'ready' && pickedToBatch.length > 1 && (
             <button disabled={bulkBusy} onClick={() => batchMany(pickedToBatch)}
               title="Group them into one payment — approved and sent together from the batch page"
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
@@ -311,10 +400,32 @@ export default function ExpenseApprovalQueuePage() {
             </button>
           )}
         </div>
+        {canApprove && tab === 'fix' && unplaced.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+            <label className="flex items-center gap-2 font-medium text-slate-700 dark:text-slate-200">
+              <input type="checkbox" checked={pickedToPlace.length === unplaced.length}
+                onChange={e => setPicked(e.target.checked ? new Set(unplaced.map(r => r.id)) : new Set())} />
+              All {unplaced.length} with no project
+            </label>
+            {pickedToPlace.length > 0 ? (
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
+                <span className="text-slate-600 dark:text-slate-300">{pickedToPlace.length} selected, {formatCurrency(sum(pickedToPlace))}</span>
+                <div className="w-full sm:w-72"><ProjectOrOverheadSelect value={null} disabled={bulkBusy} onChange={placeMany} placeholder={`Put ${pickedToPlace.length === 1 ? 'it' : `these ${pickedToPlace.length}`} on…`} /></div>
+              </div>
+            ) : <span className="text-slate-500 dark:text-slate-400">Tick the ones for the same project, then pick it once.</span>}
+          </div>
+        )}
       </div>
 
       {isLoading ? <LoadingRows rows={5} /> : groups.length === 0 ? (
-        <p className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing waiting here.</p>
+        <p className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          {needle ? 'Nothing matches here.' : <><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing waiting here.</>}
+          {needle && inOtherTab > 0 && (
+            <button type="button" onClick={() => openTab(tab === 'fix' ? 'ready' : 'fix')} className="font-medium text-brand hover:underline">
+              {inOtherTab} under {tab === 'fix' ? 'Ready' : 'Needs fixing'}
+            </button>
+          )}
+        </p>
       ) : groups.map(g => {
         const ready = g.rows.filter(bulkable)
         // Grouped by project, its contract goes on the group, not on every bill.
@@ -337,7 +448,7 @@ export default function ExpenseApprovalQueuePage() {
               {g.rows.map(r => (
                 <QueueRow key={r.id} row={r} ctx={ctx?.get(r.id)} signals={signals.get(r.id) ?? []} me={me}
                   impact={impactById.get(r.id)} period={impact?.period.label} canApprove={canApprove} showProject={!byProject} onDone={refresh}
-                  onApproved={() => approvedOne(r.id)} leaving={leaving.has(r.id)} focused={r.id === focusId}
+                  onApproved={() => approvedOne(r.id)} leaving={leaving.has(r.id)} fixing={tab === 'fix'} focused={r.id === focusId}
                   picked={picked.has(r.id)}
                   onPick={v => setPicked(p => { const n = new Set(p); if (v) n.add(r.id); else n.delete(r.id); return n })} />
               ))}
@@ -345,17 +456,60 @@ export default function ExpenseApprovalQueuePage() {
           </section>
         )
       })}
+      </>}
     </div>
   )
 }
 
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'red' | 'amber' }) {
+function KindTile({ label, n, sub, on, onClick }: { label: string; n?: number; sub?: string; on: boolean; onClick: () => void }) {
   return (
-    <div className="rounded-xl border bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800">
-      <p className="text-[11px] uppercase tracking-wide text-slate-400">{label}</p>
-      <p className={`text-lg font-bold tabular-nums ${tone === 'red' ? 'text-red-600' : tone === 'amber' ? 'text-amber-600' : 'text-slate-800 dark:text-slate-100'}`}>{value}</p>
-      {sub && <p className="truncate text-[11px] text-slate-400">{sub}</p>}
-    </div>
+    <button type="button" aria-pressed={on} onClick={onClick}
+      className={`rounded-xl border bg-white px-4 py-3 text-left transition-colors dark:bg-slate-800 ${on ? 'border-slate-900 ring-1 ring-slate-900 dark:border-slate-100 dark:ring-slate-100' : 'hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'}`}>
+      <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">{label}</span>
+      <span className="block text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{n ?? '…'}</span>
+      <span className="block text-xs text-slate-500 dark:text-slate-400">{sub ?? ''}</span>
+    </button>
+  )
+}
+
+const OTHER_KIND: Record<Exclude<ApprovalKind, 'bills'>, { how: string; empty: string }> = {
+  orders: { how: 'Open the order to pick its ledger and approve it, or ask for changes.', empty: 'No purchase order is waiting.' },
+  labour: { how: 'Operations, HR or an executive approves these before the work starts. The pay comes to finance later, as a bill.', empty: 'No labour request is waiting.' },
+  batches: { how: 'Open the batch to pick who pays and from which account, then approve it as one payment. Its bills are also in the Bills list.', empty: 'No batch is waiting.' },
+}
+
+// Purchase orders, labour requests and batches: each is approved on its own
+// page, where the ledger, the people or the account are picked.
+function OtherList({ kind, rows }: { kind: Exclude<ApprovalKind, 'bills'>; rows: OtherApproval[] | undefined }) {
+  const [now] = useState(() => Date.now())
+  if (!rows) return <LoadingRows rows={4} />
+  return (
+    <section className="space-y-2">
+      <p className="text-sm text-slate-600 dark:text-slate-300">{OTHER_KIND[kind].how}</p>
+      {rows.length === 0 ? (
+        <p className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {OTHER_KIND[kind].empty}</p>
+      ) : (
+        <div className="divide-y rounded-xl border bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800">
+          {rows.map(r => {
+            const days = daysSince(r.since, now)
+            return (
+              <Link key={r.id} to={r.to} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{r.title}</span>
+                  <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{[r.code, r.meta].filter(Boolean).join(' · ')}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">{r.amount > 0 ? formatCurrency(r.amount) : 'No estimate'}</span>
+                  {days != null && <span className={`block text-xs ${days >= 15 ? 'font-medium text-red-700 dark:text-red-400' : days >= 8 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                    {days === 0 ? 'since today' : `${days} day${days === 1 ? '' : 's'} waiting`}</span>}
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </Link>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -447,9 +601,9 @@ function ContractLine({ name, c, amount, header }: { name: string | null; c: App
   )
 }
 
-function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, showProject, onDone, onApproved, leaving, focused, picked, onPick }: {
+function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, showProject, onDone, onApproved, leaving, fixing, focused, picked, onPick }: {
   row: ApprovalQueueRow; ctx?: ApprovalContextRow; signals: Signal[]; me: string | null; impact?: ImpactItem; period?: string
-  canApprove: boolean; showProject: boolean; onDone: () => void; onApproved: () => void; leaving: boolean; focused: boolean; picked: boolean; onPick: (v: boolean) => void
+  canApprove: boolean; showProject: boolean; onDone: () => void; onApproved: () => void; leaving: boolean; fixing: boolean; focused: boolean; picked: boolean; onPick: (v: boolean) => void
 }) {
   const { toast } = useToast()
   const { data: categories = [] } = useCategories()
@@ -477,6 +631,8 @@ function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, sho
   const waitsOwner = !!owner && r.approval_status === 'pending' && owner.owner_id !== me
   const ownerBlocks = waitsOwner && role !== 'admin'
   const isBlocked = blocked(r) || ownerBlocks
+  // Under Needs fixing, ticks pick bills to put on one project.
+  const canPick = fixing ? noProject(r) : !isBlocked
   const mine = signals.includes('mine')
   const times = timesUsual(r, c)
 
@@ -510,7 +666,7 @@ function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, sho
         title={ownerBlocks ? `Waiting for ${owner?.owner_name ?? 'the bucket owner'} to approve it first` : isBlocked ? 'Fix what is missing first' : mine ? 'You raised this one' : undefined}
         className="rounded-md bg-green-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-40">Approve</button>
       <button disabled={busy || (!!c?.question_id && !c.answered_at) || !r.purchaser_user_id || r.purchaser_user_id === me}
-        onClick={() => setMode('ask')}
+        onClick={() => { setMode('ask'); if (noProject(r)) setText(WHICH_PROJECT) }}
         title={!r.purchaser_user_id || r.purchaser_user_id === me ? 'Nobody else to ask' : c?.question_id && !c.answered_at ? 'Waiting for the answer' : 'Ask whoever raised it'}
         className="inline-flex items-center gap-0.5 rounded-md bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-40 dark:bg-sky-900/20 dark:text-sky-300">
         <HelpCircle className="h-3 w-3" /> Ask
@@ -523,8 +679,8 @@ function QueueRow({ row: r, ctx: c, signals, me, impact, period, canApprove, sho
     <div id={`approval-${r.id}`} className={`space-y-2 px-3 py-3 ${leaving ? 'row-out' : ''} ${focused ? 'bg-brand/5 ring-2 ring-inset ring-brand/40' : ''}`}>
       <div className="flex items-start gap-3">
         {canApprove && (
-          <input type="checkbox" className="mt-1" disabled={isBlocked} checked={picked && !isBlocked} onChange={e => onPick(e.target.checked)}
-            title={ownerBlocks ? `Waiting for ${owner?.owner_name ?? 'the bucket owner'}` : isBlocked ? 'Fix what is missing first' : 'Select to approve together, or to put in one batch'} />
+          <input type="checkbox" className="mt-1" disabled={!canPick} checked={picked && canPick} onChange={e => onPick(e.target.checked)}
+            title={fixing ? (canPick ? 'Select to put several on one project' : 'Pick its ledger below') : ownerBlocks ? `Waiting for ${owner?.owner_name ?? 'the bucket owner'}` : isBlocked ? 'Fix what is missing first' : 'Select to approve together, or to put in one batch'} />
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

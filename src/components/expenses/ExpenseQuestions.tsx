@@ -57,7 +57,7 @@ export function ExpenseQuestions({ expense }: {
     const { error } = await supabase.rpc('ask_expense_question', { p_expense_id: expense.id, p_question: text })
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
-    toast('Asked — whoever raised it is notified, and the answer comes back to the approval queue', 'success')
+    toast('Asked — whoever raised it is notified, and the answer comes back to Bills to Approve', 'success')
     setQuestion('')
     setAsking(false)
     refresh()
