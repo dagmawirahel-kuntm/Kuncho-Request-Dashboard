@@ -21,6 +21,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { poTax } from '@/lib/poTax'
 import { Lock, Package, Fuel, Truck, EyeOff, Eye, ShoppingCart, Landmark } from 'lucide-react'
 import { ProjectOrOverheadSelect, ReceiptFields, VatQuestion } from '@/components/expenses/ExpenseFields'
+import { KIND_PATH, readsLike, useExpenseFormRules, type ExpenseDraft, type SpendKind } from '@/lib/expenseRouting'
 import { expenseFormProblems, findPossibleDuplicates, fromProjectChoice, projectChoice, useReceivedLedger, vatInside } from '@/lib/expenseQuality'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed'
@@ -57,6 +58,14 @@ const EXPENSE_TYPE_LABEL: Record<string, string> = {
   subcontract: 'subcontract certificate',
   maintenance: 'fleet record',
   property_rent: 'rent payment',
+}
+
+// The plain form keeps the three kinds with no form of their own (618).
+const KIND_COPY: Partial<Record<SpendKind, { title: string; what: string; eg: string; tip: string }>> = {
+  materials: { title: 'Materials', what: 'What did you buy? *', eg: 'e.g. Veneer, oak, 1.2 × 2.4 m', tip: 'Give the quantity and the unit too, so the price can be compared with the next time.' },
+  service: { title: 'A service', what: 'What was done? *', eg: 'e.g. Veneer sticking for 20 doors', tip: 'Give the size or the count, and add the invoice.' },
+  fees: { title: 'Taxes, fees and refunds', what: 'What is it, and for which month or payment? *', eg: 'e.g. Payroll tax for Hidar', tip: 'Add the paper: the tax slip, the bank advice or the request for the refund.' },
+  other: { title: 'Something else', what: 'Say what it is, in a full sentence *', eg: 'e.g. Flowers for the client’s opening day, as agreed with them', tip: 'Add a photo of the receipt. Finance puts it where it belongs.' },
 }
 
 const UOM_OPTIONS = ['Pcs', 'Kg', 'L', 'm', 'm²', 'm³', 'Hr', 'Day', 'Month', 'Set', 'Other']
@@ -254,6 +263,15 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
   linkedBankLine?: BankLinePrefill
 }) {
   const isEdit = !!id
+    // Typed on the first page (618), or on another form it was moved from.
+    const { state: navState } = useLocation()
+    const draft = !isEdit ? (navState as { draft?: ExpenseDraft } | null)?.draft : undefined
+    const [kindParams] = useSearchParams()
+    const kind = !isEdit ? (kindParams.get('kind') as SpendKind | null) : null
+    const copy = kind ? KIND_COPY[kind] : undefined
+    const go = useNavigate()
+    const { data: rules } = useExpenseFormRules()
+    const [plainReason, setPlainReason] = useState('')
     const { user, role } = useAuth()
     const taxPeriodOf = useTaxPeriodLabel()
     const { toast } = useToast()
@@ -448,6 +466,15 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
     project_id: new URLSearchParams(window.location.search).get('project_id') ?? undefined,
     approval_status: 'pending',
     date: new Date().toISOString().slice(0, 10),
+    ...(kind === 'materials' ? { purchase_type: 'Goods' } : kind === 'service' ? { purchase_type: 'Services' } : {}),
+    ...(draft ? {
+      item_service_description: draft.what,
+      amount_etb: draft.amount ?? undefined,
+      ...(draft.date ? { date: draft.date } : {}),
+      ...(draft.project_id ? { project_id: draft.project_id } : {}),
+      vendor_id: draft.vendor_id ?? undefined, paid_to_staff_id: draft.staff_id ?? undefined, vendors_name: draft.payee_name ?? undefined,
+      notes: draft.notes ?? undefined, receipt_url: draft.receipt_url ?? undefined, receipt_name: draft.receipt_name ?? undefined,
+    } : {}),
     // pre-fill from linked PR line item (estimate only — no sourcing yet)
     ...(linkedLineItem ? {
       item_service_description: linkedLineItem.item_name,
@@ -605,7 +632,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
 
     // Rarely used fields fold away; open when one already holds a value.
     const [showMore, setShowMore] = useState(false)
-    const moreOpen = showMore || !!(form.quantity || form.uom || form.purchase_type || form.description_of_item || form.sub_category_id
+    const moreOpen = showMore || !!((!kind && (form.quantity || form.uom || form.purchase_type)) || form.description_of_item || form.sub_category_id
       || form.location_id || form.vendors_location || form.delivery_notes || (form.delivery_status as string[] | undefined)?.length || form.completion_percentage)
 
   function handleVendorChange(id: string | null) {
@@ -670,8 +697,28 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
   const ledgerSource = form.category_id === record?.category_id ? record?.category_source ?? null : null
   const selectedVendorTin = (vendors as { id: string; tin: string | null }[]).find(v => v.id === form.vendor_id)?.tin ?? null
 
+  // Someone's work and transport have their own forms (618). Finance can keep
+  // one here and writes why; anyone else only when the words mislead.
+  const formType = form.expense_type ?? 'general'
+  const categoryName = (categories as { id: string; category_name: string }[]).find(c => c.id === form.category_id)?.category_name ?? null
+  const caught = isEdit || linkedBankLine ? null
+    : formType === 'labor_payment' ? 'labour' : formType === 'transportation' ? 'transport'
+    : formType === 'general' ? readsLike(form.item_service_description, categoryName) : null
+  const caughtByLedger = formType !== 'general' || readsLike('', categoryName) != null
+  const mayStay = !!rules?.can_keep_plain || !caughtByLedger
+  const stopped = (caught === 'labour' || caught === 'transport') && !(mayStay && plainReason.trim().length >= 5)
+  function moveTo(k: SpendKind) {
+    const moved: ExpenseDraft = {
+      what: form.item_service_description ?? undefined, amount: form.amount_etb ?? null, date: form.date ?? null, project_id: form.project_id ?? null,
+      vendor_id: form.vendor_id ?? null, staff_id: form.paid_to_staff_id ?? null, payee_name: form.vendor_id || form.paid_to_staff_id ? null : form.vendors_name ?? null,
+      notes: form.notes ?? null, receipt_url: form.receipt_url ?? null, receipt_name: form.receipt_name ?? null,
+    }
+    go(KIND_PATH[k], { state: { draft: moved } })
+  }
+
   async function handleSave(duplicateConfirmed = false) {
     setError('')
+    if (stopped) { setShowErrors(true); setError(caught === 'labour' ? "This is someone's work. Move it to the work form, or say below why it isn't." : "This is transport. Move it to the transport form, or say below why it isn't."); return }
     const firstProblem = Object.values(problems)[0]
     if (firstProblem) { setShowErrors(true); setError(firstProblem); return }
     // Same payee, same amount, within 3 days: ask before recording it twice.
@@ -689,6 +736,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
     const payload = {
       ...form,
       category_id: effectiveCategoryId,
+      ...(caught && plainReason.trim() ? { plain_reason: plainReason.trim() } : {}),
       // Only the chosen kind of payee is kept.
       ...(payeeMode === 'vendor' ? { paid_to_staff_id: null } : payeeMode === 'staff' ? { vendor_id: null, vendors_name: null } : { vendor_id: null, paid_to_staff_id: null }),
       receipt_available: form.receipt_url ? 'Yes' : form.receipt_available ?? null,
@@ -756,7 +804,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
   const canResubmit = isEdit && approvalStatus === 'rejected' && (role === 'admin' || role === 'executive' || record?.purchaser_user_id === user?.id)
 
   return (
-    <FormPage title={isEdit ? 'Edit Expense' : 'New Expense'} backTo={returnTo} onBack={onLeave} error={error} saving={saving} saveLabel={isEdit ? 'Save Changes' : 'Save Expense'} onSave={() => handleSave()}>
+    <FormPage title={isEdit ? 'Edit Expense' : copy?.title ?? 'New Expense'} backTo={returnTo} onBack={onLeave} error={error} saving={saving} saveLabel={isEdit ? 'Save Changes' : 'Save Expense'} onSave={() => handleSave()}>
 
       {isEdit && (
         <div className="rounded-lg border bg-slate-50 p-4 space-y-3">
@@ -958,10 +1006,41 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
         </div>
       )}
 
-      <SectionHeader title="What and how much" />
-      <Field label="What was it for? *" error={showErrors ? problems.description : undefined}>
-        <textarea rows={2} className={inputCls} value={form.item_service_description ?? ''} onChange={e => set('item_service_description', e.target.value)} placeholder="e.g. 20 bags of cement for the Bole site" />
+      <SectionHeader title="What and how much" subtitle={copy?.tip} />
+      <Field label={copy?.what ?? 'What was it for? *'} error={showErrors ? problems.description : undefined}>
+        <textarea rows={2} className={inputCls} value={form.item_service_description ?? ''} onChange={e => set('item_service_description', e.target.value)} placeholder={copy?.eg ?? 'e.g. 20 bags of cement for the Bole site'} />
       </Field>
+      {(caught === 'labour' || caught === 'transport') && (
+        <div className={`space-y-2 rounded-xl border p-3 ${stopped ? 'border-amber-300 bg-amber-50 dark:border-amber-700/50 dark:bg-amber-900/10' : 'bg-slate-50 dark:border-slate-600 dark:bg-slate-900/40'}`}>
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+            {caught === 'labour' ? "This is someone's work" : 'This is transport'}{!caughtByLedger && <span className="font-normal text-slate-600 dark:text-slate-300">, going by what you typed</span>}
+          </p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            {caught === 'labour' ? "It has its own form, with the job order and the quantity, so what the project's work really cost is known." : 'It has its own form, with from, to and the driver, so the trip lands on its project.'} What you filled in comes along.
+          </p>
+          <button type="button" onClick={() => moveTo(caught === 'labour' ? 'work' : 'moving')} className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white">{caught === 'labour' ? 'Move it to the work form' : 'Move it to the transport form'}</button>
+          {mayStay ? (
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">{rules?.can_keep_plain ? 'Or write why it stays a plain expense' : "It isn't? Say what it is"}</span>
+              <input className={inputCls} value={plainReason} onChange={e => setPlainReason(e.target.value)} placeholder={rules?.can_keep_plain ? 'e.g. An old debt with no job left open' : 'e.g. It is tape we bought'} />
+            </label>
+          ) : <p className="text-xs text-slate-500">The general ledger picked below says so too. Pick another ledger if this is something else.</p>}
+        </div>
+      )}
+      {(kind === 'materials' || kind === 'service') && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="How many"><FormattedNumberInput className={inputCls} value={form.quantity ?? null} onChange={n => set('quantity', n ?? null)} /></Field>
+          <Field label="Unit">
+            <select className={inputCls} value={form.uom ?? ''} onChange={e => set('uom', e.target.value)}>
+              <option value="">Pick the unit</option>
+              {UOM_OPTIONS.map(u => <option key={u}>{u}</option>)}
+            </select>
+          </Field>
+        </div>
+      )}
+      {(kind === 'materials' || kind === 'service') && !!form.quantity && form.amount_etb != null && (
+        <p className="text-xs text-slate-500">{formatCurrency(form.amount_etb / form.quantity)} for each {form.uom || 'one'}</p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Total paid (ETB, VAT included) *" error={showErrors ? problems.amount : undefined}>
           <FormattedNumberInput className={inputCls} value={form.amount_etb ?? null} onChange={n => set('amount_etb', n ?? null)} />

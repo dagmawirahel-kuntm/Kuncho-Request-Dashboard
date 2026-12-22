@@ -30,6 +30,8 @@ import { IssueChips } from '@/components/expenses/ExpenseFields'
 import { ISSUE, type ExpenseIssue, vatInside } from '@/lib/expenseQuality'
 import { ExpenseAdminActions, ExpenseAdminHistory } from '@/components/expenses/ExpenseAdminActions'
 import { ExpenseQuestions } from '@/components/expenses/ExpenseQuestions'
+import { ExpenseWorkCard } from '@/components/expenses/ExpenseWorkCard'
+import { useExpenseWork } from '@/lib/expenseRouting'
 import { useMarkEntityRead } from '@/lib/notifications'
 import { OpenAdvancesWarning } from '@/components/purchasing/OpenAdvancesWarning'
 import { ExpenseBreakdownPanel } from '@/components/expenses/ExpenseBreakdownPanel'
@@ -188,6 +190,7 @@ export default function ExpenseDetailPage() {
   const paidToStaffBank = expense?.paid_to_staff_id ? (bankByStaffId.get(expense.paid_to_staff_id)?.bank ?? null) : null
   const [whtOpen, setWhtOpen] = useState(false)
 
+  const { data: paidWork = null } = useExpenseWork(id)
   const { data: requisitionInfo = null } = useQuery({
     queryKey: ['expense-labor-requisition', expense?.rolled_up_from_requisition_id],
     queryFn: async () => {
@@ -381,7 +384,9 @@ export default function ExpenseDetailPage() {
   const prDocument = useMemo(() => {
     if (!expense) return null
     const isVolume = requisitionInfo?.payment_basis === 'per_volume'
-    const unitLabel = isVolume ? (requisitionInfo?.volume_unit ?? 'units') : 'days'
+    // Paid straight on a job order (618): its own unit, or the job as one.
+    const unitLabel = isVolume ? (requisitionInfo?.volume_unit ?? 'units')
+      : paidWork?.basis === 'per_volume' ? (paidWork.unit ?? 'units') : paidWork?.basis === 'fixed_price' ? (paidWork.unit ?? 'job') : 'days'
     const fuelLiters = expense.fuel_liters == null ? null : Number(expense.fuel_liters)
     // A vendor is only one kind of payee. Work billed by a Tier 2 individual
     // is paid to a staff record, and reading the vendor alone printed "Vendor"
@@ -658,7 +663,7 @@ export default function ExpenseDetailPage() {
       breakdownKind: laborWorkers.length > 0 ? ('labor' as const) : ('line_items' as const),
       typeLabel: TYPE_THEME[expense.expense_type ?? 'general']?.label ?? null,
     }
-  }, [expense, laborWorkers, requisitionInfo, paidToStaffName, paidToStaffAccount, paidToStaffBank, transportRoute,
+  }, [expense, laborWorkers, requisitionInfo, paidWork, paidToStaffName, paidToStaffAccount, paidToStaffBank, transportRoute,
       bundleItems, maintenanceRequest, subcontractClaimedElsewhere,
       creditApplied, creditNote])
 
@@ -876,6 +881,9 @@ export default function ExpenseDetailPage() {
 
         {/* Questions before approving (migration 444): whoever raised it answers here. */}
         <ExpenseQuestions expense={expense} />
+
+        {/* The job, part and price of a payment for work; a ticket; a move (618). */}
+        <ExpenseWorkCard expense={expense} />
 
         {/* Hero card */}
         <div className="rounded-2xl overflow-hidden" style={{ background: theme.bg }}>

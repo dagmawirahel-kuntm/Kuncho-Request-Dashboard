@@ -1146,6 +1146,7 @@ export default function ExpensesPage() {
             <>
               <Link to="/expenses/approvals" className="rounded-md border px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Approval queue</Link>
               <Link to="/expenses/fix" className="rounded-md border px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Fix records</Link>
+              <Link to="/expenses/sort" className="rounded-md border px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">In the wrong place</Link>
             </>
           )}
           {canCreate && (

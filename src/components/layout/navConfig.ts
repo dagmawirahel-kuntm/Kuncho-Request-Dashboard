@@ -7,6 +7,7 @@ import {
   LocateFixed,
   FolderInput,
   ListChecks,
+  Shuffle,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useIsDriver, useLeadsPlanStage, useMyManagedProjects, useMySiteForemanProjects } from '@/hooks/useMyStaff'
@@ -113,6 +114,7 @@ export const navGroups: NavGroup[] = [
       // Finance's queue, oldest first, and the record fixer (395).
       { label: 'Approval Queue', to: '/expenses/approvals', icon: Clock, roles: ['admin', 'executive', 'finance'] },
       { label: 'Fix Expense Records', to: '/expenses/fix', icon: Wrench, roles: ['admin', 'executive', 'finance'] },
+      { label: 'In the Wrong Place', to: '/expenses/sort', icon: Shuffle, roles: ['admin', 'executive', 'finance'] },
       { label: 'Purchase Requests', to: '/purchase-requests', icon: ShoppingCart },
       { label: 'Needs a Project', to: '/expenses/needs-project', icon: FolderInput },
       { label: 'Transport Jobs', to: '/transportation', icon: Truck },
