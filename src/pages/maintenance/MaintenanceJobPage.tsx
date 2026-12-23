@@ -19,6 +19,7 @@ import {
 } from '@/lib/maintenance'
 import type { DeliveryPhoto } from '@/types/database'
 import { Label, Sheet, TradePicker } from './MaintParts'
+import { JobPartsCard } from './MaintRequest'
 import {
   AlertOctagon, ArrowLeft, CheckCircle2, Clock, Package, Pause, Pencil, Play, Power, RotateCcw, Send, ShoppingCart, Trash2, User, XCircle,
 } from 'lucide-react'
@@ -66,6 +67,15 @@ export default function MaintenanceJobPage() {
     refreshMaint(qc, j!.id)
     if (msg) toast(msg, 'success')
     return true
+  }
+
+  async function uncancel() {
+    setBusy(true)
+    const { error } = await supabase.rpc('maint_uncancel', { p_job: j!.id })
+    setBusy(false)
+    if (error) { toast(error.message, 'error'); return }
+    refreshMaint(qc, j!.id)
+    toast('Reopened', 'success')
   }
 
   // Trade people first, then everyone else.
@@ -148,6 +158,13 @@ export default function MaintenanceJobPage() {
         </div>
       )}
 
+      {j.status === 'cancelled' && (canWork || isReporter) && (
+        <div className={`${maintCard} flex flex-wrap items-center gap-2 p-4 text-sm text-slate-600 dark:text-slate-300`}>
+          Cancelled by mistake? <Btn icon={RotateCcw} disabled={busy} onClick={uncancel}>Reopen</Btn>
+        </div>
+      )}
+
+      <JobPartsCard job={j} canWork={canWork} />
       <HoursCard job={j} canWork={canWork} manager={manager} myId={myId} directory={directory} />
       <MaterialsCard job={j} canWork={canWork} isKeeper={hasRole(...STORE_ROLES)} onAdd={setPrompt} />
 
@@ -342,14 +359,14 @@ function MaterialsCard({ job, canWork, isKeeper, onAdd }: { job: MaintJob; canWo
   if (!canWork && !isKeeper && rows.length === 0) return null
   return (
     <div className={`${maintCard} p-4`}>
-      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100"><Package className="h-4 w-4 text-slate-400" /> Materials</p>
-      {rows.length === 0 ? <p className="mb-2 text-sm text-slate-500">None yet.</p> : (
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100"><Package className="h-4 w-4 text-slate-400" /> Materials used</p>
+      {rows.length === 0 ? <p className="mb-2 text-sm text-slate-500">None used yet.</p> : (
         <ul className="mb-3 divide-y text-sm dark:divide-slate-700">
           {rows.map(m => (
             <li key={m.id} className="flex items-center gap-2 py-1.5">
               <span className="flex-1 text-slate-700 dark:text-slate-200">{m.description}</span>
               <span className="text-xs text-slate-500">{m.quantity != null ? `${Number(m.quantity)} ${m.unit ?? ''}` : ''}</span>
-              <span className="text-[11px] text-slate-400">{m.source === 'store' ? 'store' : 'bought'}</span>
+              <span className="text-[11px] text-slate-400">{m.source === 'store' ? 'store' : m.source === 'request' ? 'received' : 'bought'}</span>
               {m.amount != null && <span className="w-24 text-right tabular-nums">{etb(m.amount)}</span>}
               {canWork && m.source === 'bought' && open(job) && <button disabled={busy} onClick={() => remove(m.id)} aria-label={`Remove ${m.description}`} className="rounded p-1 text-slate-400 hover:text-red-500"><Trash2 className="h-3.5 w-3.5" /></button>}
             </li>
@@ -362,7 +379,7 @@ function MaterialsCard({ job, canWork, isKeeper, onAdd }: { job: MaintJob; canWo
           {isKeeper && <Btn icon={Package} onClick={() => onAdd('store')}>Give out from the store</Btn>}
         </div>
       )}
-      {canWork && !isKeeper && open(job) && <p className="mt-2 text-xs text-slate-500">Need something from the store? The storekeeper gives it out against {job.code} here, so it counts on this job.</p>}
+      {canWork && !isKeeper && open(job) && <p className="mt-2 text-xs text-slate-500">Need something? Use Request parts above. What arrives counts here by itself.</p>}
     </div>
   )
 }
@@ -384,7 +401,7 @@ function BoughtSheet({ job, onClose }: { job: MaintJob; onClose: () => void }) {
     onClose()
   }
   return (
-    <Sheet title="Bought for this job" sub="Bought with petty cash or on the way — not from the store." onClose={onClose}>
+    <Sheet title="Bought for this job" sub="Already bought with petty cash or on the way. For things still to buy, use Request parts." onClose={onClose}>
       <div className="space-y-3">
         <label className="block"><Label>What</Label><input value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="e.g. 32 A contactor, 10 m 4 mm² cable" className={fieldCls} autoFocus /></label>
         <div className="grid grid-cols-3 gap-2">

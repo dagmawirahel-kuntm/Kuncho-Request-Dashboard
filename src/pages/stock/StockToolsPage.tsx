@@ -2,18 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import type { StockItem, StockMainCategory, ToolUnit, ToolCondition } from '@/types/database'
+import { formatDate } from '@/lib/utils'
+import { machineLine, useMaintMachines } from '@/lib/maintenance'
+import type { StockItem, StockMainCategory } from '@/types/database'
 import {
-  Search, Wrench, CheckCircle2, AlertCircle, XCircle,
+  Search, Wrench, AlertCircle,
   ChevronRight, ArrowRightLeft, Package, Layers, Hash,
 } from 'lucide-react'
-
-const CONDITION_STYLES: Record<ToolCondition, { label: string; cls: string; icon: React.ReactNode }> = {
-  good:    { label: 'Good',    cls: 'text-green-700 bg-green-50 dark:bg-green-900/30',  icon: <CheckCircle2 className="h-3 w-3" /> },
-  fair:    { label: 'Fair',    cls: 'text-amber-700 bg-amber-50 dark:bg-amber-900/30',  icon: <AlertCircle className="h-3 w-3" /> },
-  damaged: { label: 'Damaged', cls: 'text-red-700 bg-red-50 dark:bg-red-900/30',        icon: <AlertCircle className="h-3 w-3" /> },
-  retired: { label: 'Retired', cls: 'text-slate-500 bg-slate-100 dark:bg-slate-700',    icon: <XCircle className="h-3 w-3" /> },
-}
 
 const CAT_LABEL: Record<StockMainCategory, string> = {
   wood_work:    'Wood Work',
@@ -26,11 +21,6 @@ const CAT_LABEL: Record<StockMainCategory, string> = {
 }
 
 type Tab = 'catalog' | 'units'
-
-type ToolUnitRow = ToolUnit & {
-  stock_items: { item_name: string; item_code: string | null; main_category: string | null } | null
-  staff: { employee_name: string } | null
-}
 
 export default function StockToolsPage() {
   const navigate = useNavigate()
@@ -70,18 +60,9 @@ export default function StockToolsPage() {
   }, [levels])
 
   // ── Individual tool units ─────────────────────────────────────────────────
-  const { data: toolUnits = [], isLoading: loadingUnits } = useQuery({
-    queryKey: ['tool-units'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('tool_units')
-        .select('*, stock_items(item_name, item_code, main_category), staff:current_holder_id(employee_name)')
-        .eq('active', true)
-        .order('asset_code')
-      if (error) throw error
-      return data as ToolUnitRow[]
-    },
-  })
+  // The one machine list (Maintenance, 620) holds every hand tool; this page shows them.
+  const { data: machines = [], isLoading: loadingUnits } = useMaintMachines()
+  const toolUnits = useMemo(() => machines.filter(m => m.is_tool && m.status !== 'retired'), [machines])
 
   // ── Filtered tool items ───────────────────────────────────────────────────
   const filteredItems = useMemo(() => {
@@ -97,17 +78,11 @@ export default function StockToolsPage() {
   // ── Filtered tool units ───────────────────────────────────────────────────
   const filteredUnits = useMemo(() => {
     let list = toolUnits
-    if (statusFilter === 'available')   list = list.filter(t => !t.current_holder_id)
-    if (statusFilter === 'checked_out') list = list.filter(t => !!t.current_holder_id)
+    if (statusFilter === 'available')   list = list.filter(t => !t.holder_staff_id)
+    if (statusFilter === 'checked_out') list = list.filter(t => !!t.holder_staff_id)
     if (search.trim()) {
       const q = search.toLowerCase()
-      list = list.filter(t =>
-        t.asset_code.toLowerCase().includes(q) ||
-        (t.serial_number ?? '').toLowerCase().includes(q) ||
-        (t.stock_items?.item_name ?? '').toLowerCase().includes(q) ||
-        (t.staff?.employee_name ?? '').toLowerCase().includes(q) ||
-        (t.stock_items?.item_code ?? '').toLowerCase().includes(q)
-      )
+      list = list.filter(t => [t.code, t.name, t.make, t.model, t.serial_number, t.holder_name].some(x => x?.toLowerCase().includes(q)))
     }
     return list
   }, [toolUnits, statusFilter, search])
@@ -115,9 +90,9 @@ export default function StockToolsPage() {
   const stats = useMemo(() => ({
     totalItems:  toolItems.length,
     totalUnits:  toolUnits.length,
-    available:   toolUnits.filter(t => !t.current_holder_id).length,
-    checkedOut:  toolUnits.filter(t => !!t.current_holder_id).length,
-    damaged:     toolUnits.filter(t => t.condition === 'damaged').length,
+    available:   toolUnits.filter(t => !t.holder_staff_id).length,
+    checkedOut:  toolUnits.filter(t => !!t.holder_staff_id).length,
+    toRepair:    toolUnits.filter(t => t.open_jobs > 0).length,
   }), [toolItems, toolUnits])
 
   return (
@@ -143,7 +118,7 @@ export default function StockToolsPage() {
           { label: 'Total Units',  value: stats.totalUnits  },
           { label: 'Available',    value: stats.available   },
           { label: 'Checked Out',  value: stats.checkedOut  },
-          { label: 'Damaged',      value: stats.damaged     },
+          { label: 'To Repair',    value: stats.toRepair    },
         ].map(s => (
           <div key={s.label} className="rounded-xl border dark:border-slate-700 bg-white dark:bg-slate-800 p-4 shadow-sm">
             <p className="text-xs text-slate-500 uppercase tracking-wide">{s.label}</p>
@@ -280,50 +255,34 @@ export default function StockToolsPage() {
             <Layers className="mx-auto h-8 w-8 text-slate-300 mb-3" />
             <p className="text-sm text-slate-500">{search || statusFilter !== 'all' ? 'No matching units.' : 'No individual tool units registered yet.'}</p>
             {!search && statusFilter === 'all' && (
-              <p className="text-xs text-slate-400 mt-2">
-                Register individual units (with serial numbers) from a tool item's detail page in the{' '}
-                <button onClick={() => setTab('catalog')} className="text-brand hover:underline">Tool Catalog</button>.
-              </p>
+              <p className="text-xs text-slate-400 mt-2">Add them in <Link to="/maintenance?tab=machines&show=tools" className="text-brand hover:underline">Maintenance, Machines</Link>.</p>
             )}
           </div>
         ) : (
           <div className="rounded-xl border dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700/60 shadow-sm">
-            {filteredUnits.map(tool => {
-              const cond = CONDITION_STYLES[tool.condition]
-              return (
-                <div
-                  key={tool.id}
-                  className="group flex items-center gap-3 px-4 py-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors cursor-pointer"
-                  onClick={() => navigate(`/stock/${tool.stock_item_id}`)}
-                >
-                  <div className={`flex-shrink-0 rounded-lg p-2 ${tool.current_holder_id ? 'bg-amber-50 text-amber-500' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
-                    <Wrench className="h-4 w-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-sm font-semibold text-brand">{tool.asset_code}</span>
-                      <span className="text-sm text-slate-700 dark:text-slate-200">{tool.stock_items?.item_name ?? '—'}</span>
-                      {tool.stock_items?.item_code && (
-                        <span className="rounded px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 dark:bg-slate-700 text-slate-500">
-                          {tool.stock_items.item_code}
-                        </span>
-                      )}
-                      <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${cond.cls}`}>
-                        {cond.icon}{cond.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-400 flex-wrap">
-                      {tool.serial_number && <span>S/N: {tool.serial_number}</span>}
-                      {tool.current_holder_id
-                        ? <span className="text-amber-600 dark:text-amber-400">With: {tool.staff?.employee_name ?? '—'} since {tool.checked_out_since ?? '?'}</span>
-                        : <span className="text-green-600 dark:text-green-400">Available in stock</span>
-                      }
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-400 flex-shrink-0 transition-colors" />
+            {filteredUnits.map(tool => (
+              <Link key={tool.id} to={`/maintenance?tab=machines&show=tools&m=${tool.id}`}
+                className="group flex items-center gap-3 px-4 py-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-colors">
+                <div className={`flex-shrink-0 rounded-lg p-2 ${tool.holder_staff_id ? 'bg-amber-50 text-amber-500' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
+                  <Wrench className="h-4 w-4" />
                 </div>
-              )
-            })}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-sm font-semibold text-brand">{tool.code}</span>
+                    <span className="text-sm text-slate-700 dark:text-slate-200">{tool.name}</span>
+                    {machineLine(tool) && <span className="text-xs text-slate-400">{machineLine(tool)}</span>}
+                    {tool.open_jobs > 0 && <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-900/30"><AlertCircle className="h-3 w-3" />To repair</span>}
+                  </div>
+                  <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-400 flex-wrap">
+                    {tool.serial_number && <span>S/N: {tool.serial_number}</span>}
+                    {tool.holder_staff_id
+                      ? <span className="text-amber-600 dark:text-amber-400">With: {tool.holder_name ?? '—'}{tool.held_since ? ` since ${formatDate(tool.held_since)}` : ''}</span>
+                      : <span className="text-green-600 dark:text-green-400">Available</span>}
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-400 flex-shrink-0 transition-colors" />
+              </Link>
+            ))}
           </div>
         )
       )}

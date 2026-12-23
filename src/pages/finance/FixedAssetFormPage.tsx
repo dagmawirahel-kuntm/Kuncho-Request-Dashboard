@@ -9,6 +9,7 @@ import { FormattedNumberInput } from '@/components/shared/FormattedNumberInput'
 import { useVendors, useLocations, useStaff, locationPickerOptions } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency } from '@/lib/utils'
+import { useAssetsToRegister } from '@/lib/maintenance'
 import { CAPITALIZATION_THRESHOLD, CATEGORY_LABELS, DEFAULT_USEFUL_LIFE, METHOD_LABELS } from '@/lib/fixedAssetLabels'
 import type { FixedAsset, FixedAssetInsert, FixedAssetAttachment, FixedAssetCategory, DepreciationMethod } from '@/types/database'
 import { X, Paperclip } from 'lucide-react'
@@ -56,7 +57,12 @@ export default function FixedAssetFormPage() {
     enabled: !!grnItem,
   })
 
-  if ((isEdit && isLoading) || (grnItem && grnLoading)) {
+  // Registering a machine from the workshop's list (620): start from its purchase.
+  const machineId = isEdit ? null : params.get('machine')
+  const { data: toRegister = [], isLoading: machinesLoading } = useAssetsToRegister(!!machineId)
+  const machine = toRegister.find(m => m.machine_id === machineId)
+
+  if ((isEdit && isLoading) || (grnItem && grnLoading) || (machineId && machinesLoading)) {
     return <FormPage title={isEdit ? 'Edit Asset' : 'New Asset'} backTo="/finance/fixed-assets" loading onSave={() => {}} />
   }
 
@@ -70,12 +76,26 @@ export default function FixedAssetFormPage() {
     useful_life_years: DEFAULT_USEFUL_LIFE.workshop_machinery,
     grn_item_id: fromGrn.grn_item_id,
     notes: `Received on ${fromGrn.grn_code ?? 'a GRN'} (${fromGrn.bundle_code ?? ''})${Number(fromGrn.quantity) > 1 ? `, 1 of ${Number(fromGrn.quantity)}` : ''}. Cost is the unit price before tax.`,
+  } : machine ? {
+    asset_name: [machine.name, machine.make].filter(Boolean).join(' · '),
+    category: 'workshop_machinery',
+    manufacturer: machine.make,
+    model: machine.model,
+    serial_number: machine.serial_number,
+    purchase_date: machine.received_on ?? undefined,
+    depreciation_start_date: machine.received_on ?? undefined,
+    purchase_cost_etb: Number(machine.unit_price),
+    purchase_vendor_id: machine.vendor_id,
+    purchase_expense_id: machine.expense_id,
+    useful_life_years: DEFAULT_USEFUL_LIFE.workshop_machinery,
+    condition: machine.condition ?? 'good',
+    notes: `${machine.code} on the workshop's machine list, bought on ${machine.bundle_code}. Cost is the unit price before tax.`,
   } : undefined
 
-  return <FixedAssetFormPageBody id={id} record={record} prefill={prefill} />
+  return <FixedAssetFormPageBody id={id} record={record} prefill={prefill} machineId={machine?.machine_id} />
 }
 
-function FixedAssetFormPageBody({ id, record, prefill }: { id?: string; record?: FixedAsset; prefill?: Partial<FixedAssetInsert> }) {
+function FixedAssetFormPageBody({ id, record, prefill, machineId }: { id?: string; record?: FixedAsset; prefill?: Partial<FixedAssetInsert>; machineId?: string }) {
   const isEdit = !!id
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -246,6 +266,13 @@ function FixedAssetFormPageBody({ id, record, prefill }: { id?: string; record?:
         const { error: linkErr } = await supabase.from('vehicles').update({ fixed_asset_id: assetId }).eq('id', linkedVehicleId)
         if (linkErr) { setSaving(false); toast(`Asset saved, but linking the vehicle failed: ${linkErr.message}`, 'error'); return }
       }
+    }
+
+    if (machineId) {
+      const { error: linkErr } = await supabase.rpc('maint_link_asset', { p_machine: machineId, p_asset: assetId })
+      if (linkErr) { setSaving(false); toast(`Asset saved, but linking the machine failed: ${linkErr.message}`, 'error'); return }
+      qc.invalidateQueries({ queryKey: ['maint-assets-to-register'] })
+      qc.invalidateQueries({ queryKey: ['maint-machines'] })
     }
 
     setSaving(false)

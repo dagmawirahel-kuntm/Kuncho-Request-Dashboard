@@ -159,7 +159,7 @@ export default function StockItemDetailPage() {
     { id: 'history' as const, label: 'History', icon: History, count: moves.length },
     { id: 'where' as const, label: 'Where it went', icon: MapPin, count: byProject.length },
     { id: 'prices' as const, label: 'Prices', icon: Tag, count: priced.length },
-    { id: 'units' as const, label: 'Tool units', icon: Layers, count: toolUnits.length, hidden: !item.is_tool },
+    { id: 'units' as const, label: 'Tool units', icon: Layers, count: toolUnits.length, hidden: toolUnits.length === 0 },
   ]
 
   return (

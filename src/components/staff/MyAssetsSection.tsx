@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
-import { formatCurrency } from '@/lib/utils'
+import { formatCurrency, formatDate } from '@/lib/utils'
+import { useMaintMachines } from '@/lib/maintenance'
 import { CATEGORY_LABELS, CONDITION_LABELS, CONDITION_CLS } from '@/lib/fixedAssetLabels'
 import type { FixedAssetCurrent, FixedAssetCategory, FixedAssetCondition } from '@/types/database'
 import { Box, Flag, X } from 'lucide-react'
@@ -19,13 +20,26 @@ export function MyAssetsSection({ staffId, isOwnProfile }: { staffId: string; is
   })
   const [flagging, setFlagging] = useState<FixedAssetCurrent | null>(null)
 
+  const { data: machines = [] } = useMaintMachines()
+  const tools = machines.filter(m => m.holder_staff_id === staffId)
+
   if (isLoading) return null
-  if (assets.length === 0 && !isOwnProfile) return null
+  if (assets.length === 0 && tools.length === 0 && !isOwnProfile) return null
 
   return (
     <div className="rounded-2xl border dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm space-y-3">
       <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"><Box className="h-4 w-4 text-slate-400" /> My Assets</h3>
-      {assets.length === 0 ? (
+      {tools.length > 0 && (
+        <ul className="space-y-1.5">
+          {tools.map(t => (
+            <li key={t.id} className="rounded-lg border px-3 py-2 text-sm dark:border-slate-700">
+              <Link to={`/maintenance?tab=machines&m=${t.id}`} className="font-medium text-slate-700 hover:text-brand dark:text-slate-200">{[t.name, t.make].filter(Boolean).join(' · ')}</Link>
+              <p className="text-[11px] text-slate-400">{t.code} · hand tool{t.held_since ? ` · since ${formatDate(t.held_since)}` : ''}{t.held_due ? ` · back by ${formatDate(t.held_due)}` : ''}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {assets.length === 0 ? tools.length > 0 ? null : (
         <p className="text-xs text-slate-400">No assets currently assigned.</p>
       ) : (
         <ul className="space-y-1.5">
