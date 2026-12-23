@@ -62,7 +62,21 @@ export interface MaintMachine {
   make: string | null; model: string | null; serial_number: string | null; fixed_asset_id: string | null
   status: 'in_use' | 'stored' | 'retired'; notes: string | null; photos: DeliveryPhoto[]
   is_down: boolean; open_jobs: number; faults_12m: number; down_hours_12m: number; last_fault_at: string | null; next_check: string | null
+  // 620: one machine list, hand tools included.
+  kind: string | null; is_tool: boolean; spec: string | null; condition: MachineCondition | null; purchase_date: string | null; to_check: string | null
+  holder_staff_id: string | null; holder_name: string | null; held_since: string | null; held_due: string | null
+  held_project_id: string | null; held_project_name: string | null
 }
+export type MachineCondition = 'new' | 'good' | 'fair' | 'poor'
+export const CONDITION: Record<MachineCondition, { label: string; hint: string }> = {
+  new: { label: 'New', hint: 'Just bought' },
+  good: { label: 'Good', hint: 'Works as it should' },
+  fair: { label: 'Used', hint: 'Works, but worn' },
+  poor: { label: 'Poor', hint: 'Barely usable' },
+}
+/** "INGCO AG110028 · 1100 w" */
+export const machineLine = (m: Pick<MaintMachine, 'make' | 'model' | 'spec'>) =>
+  [[m.make, m.model].filter(Boolean).join(' '), m.spec].filter(Boolean).join(' · ')
 export interface MaintTime { id: string; job_id: string; staff_id: string; work_date: string; hours: number; note: string | null }
 export interface MaintMaterial { id: string; source: 'store' | 'bought'; description: string; quantity: number | null; unit: string | null; amount: number | null; created_at: string }
 export interface MaintCost { job_id: string; labour: number; materials: number; total: number; hours: number; unpriced_hours: number }
@@ -162,6 +176,63 @@ export function useIsMaintManager() {
     },
   })
 }
+/** Keeps the machine list and gives tools out: managers, the store, the technician. */
+export function useKeepsMachines() {
+  return useQuery({
+    queryKey: ['maint-keeps-machines'],
+    staleTime: 300000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_keeps_machines')
+      if (error) throw error
+      return !!data
+    },
+  })
+}
+export interface ToolLoan {
+  id: string; machine_id: string; staff_id: string; given_at: string; due_date: string | null; note: string | null
+  returned_at: string | null; condition_in: MachineCondition | null; return_note: string | null
+}
+export function useToolLoans(machineId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-tool-loans', machineId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('maint_tool_loans')
+        .select('id, machine_id, staff_id, given_at, due_date, note, returned_at, condition_in, return_note')
+        .eq('machine_id', machineId!).order('given_at', { ascending: false }).limit(20)
+      if (error) throw error
+      return (data ?? []) as ToolLoan[]
+    },
+    enabled: !!machineId,
+  })
+}
+/** Where it was bought and for how much; empty for anyone who doesn't see job costs. */
+export function useMachinePurchase(machineId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-machine-purchase', machineId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_machine_purchase', { p_machine: machineId! })
+      if (error) throw error
+      return ((data ?? [])[0] ?? null) as { bundle_code: string; supplier: string | null; unit_price: number | null; received_on: string | null; expense_id: string | null; expense_code: string | null } | null
+    },
+    enabled: !!machineId,
+  })
+}
+export interface AssetToRegister {
+  machine_id: string; code: string; name: string; make: string | null; model: string | null; serial_number: string | null; condition: MachineCondition | null
+  is_tool: boolean; bundle_code: string; supplier: string | null; vendor_id: string | null; expense_id: string | null; unit_price: number; received_on: string | null
+}
+/** Machines bought at or above the capitalisation threshold and not in the asset register (admin and finance only). */
+export function useAssetsToRegister(enabled = true) {
+  return useQuery({
+    queryKey: ['maint-assets-to-register'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_assets_to_register')
+      if (error) throw error
+      return (data ?? []) as AssetToRegister[]
+    },
+    enabled,
+  })
+}
 export function useMaintTime(jobId: string | undefined) {
   return useQuery({
     queryKey: ['maint-time', jobId],
@@ -220,6 +291,6 @@ export function useMaintCheckRuns(checkId: string | undefined) {
 }
 
 export function refreshMaint(qc: QueryClient, jobId?: string) {
-  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month']) qc.invalidateQueries({ queryKey: [k] })
+  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month', 'maint-tool-loans', 'my-tools']) qc.invalidateQueries({ queryKey: [k] })
   if (jobId) for (const k of ['maint-job', 'maint-time', 'maint-materials']) qc.invalidateQueries({ queryKey: [k, jobId] })
 }

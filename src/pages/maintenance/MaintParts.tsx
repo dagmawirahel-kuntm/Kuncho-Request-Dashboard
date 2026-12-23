@@ -117,7 +117,7 @@ export function ReportSheet({ onClose, machineId, propertyId }: { onClose: () =>
           <label className="block"><Label hint="(if it's a machine)">Machine</Label>
             <select value={machine} onChange={e => setMachine(e.target.value)} className={fieldCls}>
               <option value="">Not a machine</option>
-              {placeMachines.map(m => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
+              {placeMachines.map(m => <option key={m.id} value={m.id}>{m.code} · {m.name}{m.make ? ` (${m.make})` : ''}</option>)}
             </select>
           </label>
         </div>

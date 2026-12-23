@@ -123,7 +123,7 @@ export default function MaintenancePage() {
         : tab === 'mine' ? <MyWork jobs={mineJobs} checks={myChecks} costs={costs} />
         : tab === 'open' ? <JobGrid jobs={open.filter(match)} costs={costs} empty={<><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing open. Report a fault when something breaks.</>} />
         : tab === 'checks' ? <ChecksTab manager={manager} />
-        : tab === 'machines' ? <MachinesTab manager={manager} />
+        : tab === 'machines' ? <MachinesTab />
         : tab === 'done' ? <JobGrid jobs={done.filter(match).slice(0, 120)} costs={costs} empty="Nothing fixed yet." />
         : <CostsTab />}
 

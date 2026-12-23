@@ -176,19 +176,18 @@ export function MyPay({ ctx }: WidgetProps) {
 export function MyTools({ ctx }: WidgetProps) {
   return (
     <QueryListWidget
-      title="Tools you hold" icon={Wrench} to="/stock/tools" queryKey={['my-tools', ctx.staffId]} enabled={!!ctx.staffId}
+      title="Tools you hold" icon={Wrench} to="/maintenance?tab=machines&show=out" queryKey={['my-tools', ctx.staffId]} enabled={!!ctx.staffId}
       empty="You have no tools checked out."
       fetch={async () => {
-        const { data, error } = await supabase.from('tool_checkouts')
-          .select('id, issue_date, expected_return_date, projects(project_name), tool_units(asset_code, stock_items(item_name))')
-          .eq('issued_to_staff_id', ctx.staffId!).eq('returned', false).order('issue_date')
+        const { data, error } = await supabase.from('v_maint_machines')
+          .select('id, code, name, make, held_since, held_due, held_project_name')
+          .eq('holder_staff_id', ctx.staffId!).order('held_since')
         if (error) throw error
         const today = new Date().toISOString().slice(0, 10)
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return { rows: ((data ?? []) as any[]).map(t => ({
-          id: t.id, title: t.tool_units?.stock_items?.item_name ?? t.tool_units?.asset_code ?? 'Tool',
-          subtitle: [t.tool_units?.asset_code, t.projects?.project_name, `since ${formatDate(t.issue_date)}`].filter(Boolean).join(' · '),
-          badge: t.expected_return_date && t.expected_return_date < today ? { text: 'overdue', tone: 'red' as const } : null,
+        return { rows: (data ?? []).map(t => ({
+          id: t.id, title: [t.name, t.make].filter(Boolean).join(' · '), to: `/maintenance?tab=machines&m=${t.id}`,
+          subtitle: [t.code, t.held_project_name, t.held_since && `since ${formatDate(t.held_since)}`].filter(Boolean).join(' · '),
+          badge: t.held_due && t.held_due < today ? { text: 'overdue', tone: 'red' as const } : null,
         })) }
       }}
     />

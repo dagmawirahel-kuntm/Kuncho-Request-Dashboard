@@ -9,6 +9,7 @@ import { useStaff, useLocations } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { MultiSelect } from '@/components/shared/MultiSelect'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { useAssetsToRegister } from '@/lib/maintenance'
 import {
   CATEGORY_LABELS, CONDITION_LABELS, CONDITION_CLS, DISPOSAL_METHOD_LABELS,
 } from '@/lib/fixedAssetLabels'
@@ -29,6 +30,36 @@ function daysAgo(dateStr: string | null): number | null {
 }
 
 type DisposedRow = FixedAsset
+
+// Machines on the workshop's list that cost enough to be a fixed asset
+// (620). Only a suggestion: nothing enters the books until it is registered.
+function MachinesToRegister() {
+  const { data: rows = [] } = useAssetsToRegister()
+  const [open, setOpen] = useState(false)
+  if (rows.length === 0) return null
+  return (
+    <section className="rounded-xl border border-amber-200 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-900/10">
+      <button onClick={() => setOpen(o => !o)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm">
+        <span className="text-slate-700 dark:text-slate-200"><b>{rows.length} machine{rows.length === 1 ? '' : 's'}</b> on the workshop's list could be registered: {formatCurrency(rows.reduce((t, r) => t + Number(r.unit_price), 0))} before VAT</span>
+        <span className="flex-none text-xs font-semibold text-brand">{open ? 'Hide' : 'Review'}</span>
+      </button>
+      {open && (
+        <ul className="divide-y border-t bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800">
+          {rows.map(r => (
+            <li key={r.machine_id} className="flex items-center gap-3 px-4 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{r.name}{r.make ? ` · ${r.make}` : ''}{r.model ? ` ${r.model}` : ''}</p>
+                <p className="text-xs text-slate-500">{r.code} · {r.bundle_code}{r.received_on ? ` · ${formatDate(r.received_on)}` : ''}{r.supplier ? ` · ${r.supplier}` : ''}</p>
+                <p className="mt-0.5 text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(Number(r.unit_price))}</p>
+              </div>
+              <Link to={`/finance/fixed-assets/new?machine=${r.machine_id}`} className="flex-none rounded-md border px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-300">Register</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
 
 // ── Page ─────────────────────────────────────────────────────────
 export default function FixedAssetsPage() {
@@ -180,6 +211,8 @@ export default function FixedAssetsPage() {
           )}
         </div>
       </div>
+
+      {canManage && <MachinesToRegister />}
 
       {/* Header strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
