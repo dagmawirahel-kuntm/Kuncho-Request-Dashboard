@@ -145,6 +145,17 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
     },
   })
   const jobById = useMemo(() => new Map(jobs.map(j => [j.id, j])), [jobs])
+  // Parts for a repair (622).
+  const repairId = (order as Order & { maint_job_id?: string | null }).maint_job_id
+  const { data: repair } = useQuery({
+    queryKey: ['order-repair', repairId],
+    enabled: !!repairId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('v_maint_jobs').select('id, code, title, machine_name').eq('id', repairId!).maybeSingle()
+      if (error) throw error
+      return data as { id: string; code: string; title: string; machine_name: string | null } | null
+    },
+  })
   // The letterhead for the printed request.
   useCompanyProfile()
 
@@ -544,6 +555,7 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
                 { label: 'Bought for', value: (() => {
                   const o = order as Order & { for_stock?: boolean; work_order_id?: string | null }
                   if (o.for_stock) return 'Stock for the store'
+                  if (repair) return <Link to={`/maintenance/${repair.id}`} className="text-brand hover:underline">Repair {repair.code} · {repair.machine_name ?? repair.title}</Link>
                   const j = o.work_order_id ? jobById.get(o.work_order_id) : undefined
                   if (j) return <Link to={`/work-orders/${j.id}`} className="text-brand hover:underline">{j.code ? `${j.code} · ` : ''}{j.title || j.scope_of_work}</Link>
                   const n = new Set(items.map(i => (i as { work_order_id?: string | null }).work_order_id).filter(Boolean)).size

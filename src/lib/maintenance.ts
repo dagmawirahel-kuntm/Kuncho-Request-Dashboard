@@ -78,7 +78,7 @@ export const CONDITION: Record<MachineCondition, { label: string; hint: string }
 export const machineLine = (m: Pick<MaintMachine, 'make' | 'model' | 'spec'>) =>
   [[m.make, m.model].filter(Boolean).join(' '), m.spec].filter(Boolean).join(' · ')
 export interface MaintTime { id: string; job_id: string; staff_id: string; work_date: string; hours: number; note: string | null }
-export interface MaintMaterial { id: string; source: 'store' | 'bought'; description: string; quantity: number | null; unit: string | null; amount: number | null; created_at: string }
+export interface MaintMaterial { id: string; source: 'store' | 'bought' | 'request'; description: string; quantity: number | null; unit: string | null; amount: number | null; created_at: string }
 export interface MaintCost { job_id: string; labour: number; materials: number; total: number; hours: number; unpriced_hours: number }
 export interface MaintMonthCost { month: string; place_name: string; trade: Trade; jobs: number; faults: number; labour: number | null; materials: number | null; total: number | null; down_hours: number }
 
@@ -255,6 +255,24 @@ export function useMaintMaterials(jobId: string | undefined) {
     enabled: !!jobId,
   })
 }
+export type RequestLineState = 'waiting' | 'moving' | 'done' | 'cancelled'
+export interface MaintRequest {
+  id: string; code: string; by_name: string | null; created_at: string; needed_by: string | null; state: RequestLineState; state_label: string
+  amount: number | null; amount_is_estimate: boolean
+  items: { name: string; quantity: number | null; unit: string | null; state: RequestLineState; label: string; due: string | null }[]
+}
+/** Purchase requests made for a job (622). */
+export function useMaintJobRequests(jobId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-job-requests', jobId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_job_requests', { p_job: jobId! })
+      if (error) throw error
+      return (data ?? []) as MaintRequest[]
+    },
+    enabled: !!jobId,
+  })
+}
 /** Costs per job; empty for anyone who doesn't see job costs. */
 export function useMaintCosts(enabled = true) {
   return useQuery({
@@ -291,6 +309,6 @@ export function useMaintCheckRuns(checkId: string | undefined) {
 }
 
 export function refreshMaint(qc: QueryClient, jobId?: string) {
-  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month', 'maint-tool-loans', 'my-tools']) qc.invalidateQueries({ queryKey: [k] })
-  if (jobId) for (const k of ['maint-job', 'maint-time', 'maint-materials']) qc.invalidateQueries({ queryKey: [k, jobId] })
+  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month', 'maint-tool-loans', 'my-tools', 'maint-loose-requests']) qc.invalidateQueries({ queryKey: [k] })
+  if (jobId) for (const k of ['maint-job', 'maint-time', 'maint-materials', 'maint-job-requests']) qc.invalidateQueries({ queryKey: [k, jobId] })
 }

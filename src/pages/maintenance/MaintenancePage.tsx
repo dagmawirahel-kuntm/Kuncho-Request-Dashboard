@@ -14,8 +14,9 @@ import { Empty, JobCard, ReportSheet } from './MaintParts'
 import { ChecksTab, CheckRunSheet } from './MaintChecks'
 import { MachinesTab } from './MaintMachines'
 import { CostsTab } from './MaintCosts'
+import { RequestPartsSheet } from './MaintRequest'
 import { TradePeopleSheet } from './MaintTradePeople'
-import { AlertOctagon, CheckCircle2, ClipboardCheck, Hammer, Plus, Search, Users, Wrench } from 'lucide-react'
+import { AlertOctagon, CheckCircle2, ClipboardCheck, Hammer, Plus, Search, ShoppingCart, Users, Wrench } from 'lucide-react'
 
 type Tab = 'mine' | 'open' | 'checks' | 'machines' | 'done' | 'costs'
 const COST_ROLES = ['admin', 'executive', 'operations_manager', 'project_manager', 'finance'] as const
@@ -37,6 +38,7 @@ export default function MaintenancePage() {
   const { data: places = [] } = useMaintPlaces()
   const [reporting, setReporting] = useState(false)
   const [peopleOpen, setPeopleOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
   const [q, setQ] = useState('')
   const [trade, setTrade] = useState('')
   const [place, setPlace] = useState('')
@@ -77,6 +79,11 @@ export default function MaintenancePage() {
           {manager && (
             <button onClick={() => setPeopleOpen(true)} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
               <Users className="h-4 w-4" /> Who does each trade
+            </button>
+          )}
+          {(manager || myTrades.size > 0) && (
+            <button onClick={() => setAsking(true)} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
+              <ShoppingCart className="h-4 w-4" /> Request parts
             </button>
           )}
           <button onClick={() => setReporting(true)} className="hidden items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 sm:inline-flex">
@@ -134,6 +141,7 @@ export default function MaintenancePage() {
       </button>
 
       {reporting && <ReportSheet onClose={() => setReporting(false)} />}
+      {asking && <RequestPartsSheet onClose={() => setAsking(false)} />}
       {peopleOpen && <TradePeopleSheet onClose={() => setPeopleOpen(false)} />}
     </div>
   )
