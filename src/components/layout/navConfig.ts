@@ -214,6 +214,7 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Stock', label: 'Duplicates', to: '/stock/duplicates', icon: Copy, roles: ['admin', 'executive', 'stock_manager', 'procurement_officer'] },
       { subgroup: 'Stock', label: 'Dispatch Queue', to: '/stock/dispatch-queue', icon: Truck, roles: ['admin', 'executive', 'stock_manager', 'procurement_officer'] },
       { subgroup: 'Stock', label: 'Tools', to: '/stock/tools', icon: Wrench, roles: ['admin', 'executive', 'stock_manager'] },
+      { subgroup: 'Stock', label: 'Fixture Stock', to: '/fixtures', icon: Boxes, roles: ['admin', 'executive', 'finance', 'sales', 'stock_manager', 'logistics_officer', 'operations_manager', 'project_manager'] },
       { subgroup: 'Fleet', label: 'My Trips', to: '/my-trips', icon: Route, roles: ['logistics_officer'], showIfLogisticsOfficer: true, showIfDriver: true },
       { subgroup: 'Fleet', label: 'Fleet & Logistics', to: '/logistics', icon: Car, animateIcon: 'car-twist-anim' },
       { subgroup: 'Fleet', label: 'Transport Insights', to: '/logistics/insights', icon: TrendingUp },
