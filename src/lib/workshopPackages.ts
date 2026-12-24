@@ -44,6 +44,9 @@ export interface WorkshopPackage {
   dismantle_date: string | null
   /** The site work order that takes the whole event down. */
   dismantle_work_order_id: string | null
+  /** An event that runs again on the same project (627): which run is on now, and since when. */
+  run_no?: number
+  run_started_at?: string | null
   projects?: { project_name: string } | null
 }
 
@@ -102,7 +105,13 @@ export interface WorkshopPiece {
   project_fixture_id?: string | null
   /** The BOQ line it was made from (626). */
   boq_item_id?: string | null
+  /** Where it comes from (627): made new, reused as it is, or remodeled from an earlier structure. */
+  origin?: PieceOrigin
+  from_piece_id?: string | null
+  from_fixture_type_id?: string | null
 }
+
+export type PieceOrigin = 'new' | 'reused' | 'remodeled'
 
 export interface StageOrder {
   id: string
