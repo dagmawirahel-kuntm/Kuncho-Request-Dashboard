@@ -70,7 +70,7 @@ function StockTab() {
                 <td className={`py-1.5 text-right tabular-nums ${r.repair > 0 ? 'text-amber-700' : ''}`}>{n(r.repair) || '—'}</td>
                 <td className={`py-1.5 text-right tabular-nums ${r.lost > 0 ? 'text-red-600' : ''}`}>{n(r.lost) || '—'}</td>
                 <td className="py-1.5 pl-3 text-xs text-slate-600 dark:text-slate-300">
-                  {r.at.map(a => <Link key={a.project_id} to={`/projects/${a.project_id}#section-closing`} className="mr-2 hover:underline">{a.project_name} ({n(a.qty)})</Link>)}
+                  {r.at.map(a => <Link key={a.project_id} to={`/projects/${a.project_id}?tab=scope`} className="mr-2 hover:underline">{a.project_name} ({n(a.qty)})</Link>)}
                 </td>
               </tr>
             ))}
