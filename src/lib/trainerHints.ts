@@ -195,7 +195,6 @@ export function resolveHint(input: HintInput): TrainerHint | null {
       // either way) and before the backfill checks below, keeping the
       // "forward hints beat backfill hints" guardrail intact.
       // (626) A job's BOQ now goes on its work plan (Plan tab), not a separate schedule: no hint to build one.
-      }
       // PR 9c: schedule baselined but nothing has any progress reported yet
       // — checked after the no-schedule hint above (a schedule has to exist
       // first) and before the backfill checks below, same "forward beats
