@@ -57,6 +57,7 @@ const StockItemFormPage = lazyPage(() => import('@/pages/stock/StockItemFormPage
 const StockItemDetailPage = lazyPage(() => import('@/pages/stock/StockItemDetailPage'))
 const StockMovementPage = lazyPage(() => import('@/pages/stock/StockMovementPage'))
 const StockToolsPage = lazyPage(() => import('@/pages/stock/StockToolsPage'))
+const FixtureStockPage = lazyPage(() => import('@/pages/stock/FixtureStockPage'))
 // Rides on Ride Plus, asked for and approved here (619).
 const RidesPage = lazyPage(() => import('@/pages/rides/RidesPage'))
 const RideAskPage = lazyPage(() => import('@/pages/rides/RideAskPage'))
@@ -393,6 +394,11 @@ export const router = createBrowserRouter([
             // The control panel (615): admin and operations; the database checks it too.
             element: <ProtectedRoute allowedRoles={['admin', 'operations_manager']} />,
             children: [{ path: 'control-panel', element: <ControlPanelPage /> }],
+          },
+          {
+            // Fixture stock, kits and new structures (625); the database checks it too.
+            element: <ProtectedRoute allowedRoles={['admin', 'executive', 'finance', 'sales', 'stock_manager', 'logistics_officer', 'operations_manager', 'project_manager']} />,
+            children: [{ path: 'fixtures', element: <FixtureStockPage /> }],
           },
           {
             // Match RLS: only these roles can write stock tables

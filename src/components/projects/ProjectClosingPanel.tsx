@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { Panel, Pill } from '@/components/record/Record'
 import { PhotoUploader } from '@/components/shared/PhotoUploader'
+import { JobKitPanel } from '@/components/projects/JobKitPanel'
 import { fmtMoney } from '@/lib/labour'
 import {
   CHARGE_STATUS, DEFAULT_CHECKLIST, STAGE_LABEL, halfDays,
@@ -88,6 +89,8 @@ export function ProjectClosingPanel({ projectId }: { projectId: string }) {
     qc.invalidateQueries({ queryKey: ['project-overview'] })
     qc.invalidateQueries({ queryKey: ['projects-lookup'] })
     qc.invalidateQueries({ queryKey: ['project-close-review'] })
+    qc.invalidateQueries({ queryKey: ['project-fixture-kit', projectId] })
+    qc.invalidateQueries({ queryKey: ['fixture-stock'] })
   }
   async function run(key: string, fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) {
     setBusy(key)
@@ -256,6 +259,7 @@ export function ProjectClosingPanel({ projectId }: { projectId: string }) {
       )}
 
       <DamageTerms c={c} projectId={projectId} onSaved={refresh} />
+      {!c.is_internal && <JobKitPanel projectId={projectId} onSaved={refresh} />}
       <FixtureList c={c} projectId={projectId} onSaved={refresh} disabled={closed} />
 
       {c.can_inspect && !closed && c.fixtures.length > 0 && (
