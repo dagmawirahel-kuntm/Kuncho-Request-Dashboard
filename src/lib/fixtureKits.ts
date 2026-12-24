@@ -247,6 +247,6 @@ export function storeSheetHtml(k: JobKit) {
     <div>${bi('የተመለሰውን የተቀበለው (መጋዘን) ፊርማ እና ቀን', 'Received back by (store): signature and date')}</div>
     <div>${bi('የመለሰው ፊርማ', 'Brought back by: signature')}</div>
   </div>
-  <footer>${biInline('ቅጹ ከተሞላ በኋላ ፎቶ ተነስቶ በሲስተሙ ውስጥ ከዚህ ኮድ ጋር ይገባል።', `After filling it in, take a photo and add it in Kuncho under this code (${esc(k.sheet_code ?? '')}), on the job's Closing tab.`)}</footer>
+  <footer>${biInline('ቅጹ ከተሞላ በኋላ ፎቶ ተነስቶ በሲስተሙ ውስጥ ከዚህ ኮድ ጋር ይገባል።', `After filling it in, take a photo and add it in Kuncho under this code (${esc(k.sheet_code ?? '')}), on the job's Scope &amp; close-out tab.`)}</footer>
   </body></html>`
 }
