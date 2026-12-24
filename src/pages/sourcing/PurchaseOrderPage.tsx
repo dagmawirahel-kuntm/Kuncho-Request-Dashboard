@@ -18,11 +18,10 @@ import type { SourcingBundleStatus, TransportJobStatus, VehicleCapacityClass, Su
 import { SDN_STATUS } from '@/lib/siteDeliveries'
 import { useVariantsForItems } from '@/hooks/useItemVariants'
 import { useCategories, useStaff } from '@/hooks/useLookups'
-import { ActionButton, FactList, Panel, Pill, RecordHeader, type RecordAction, type Tone } from '@/components/record/Record'
-import { PoTimeline, type TimelineStep } from '@/components/purchasing/PoTimeline'
+import { FactList, Panel, Pill, RecordHeader, RecordLayout, StatusSteps, type Tone } from '@/components/record/Record'
 import { priceVerdict, usePriceCompare, type PriceVerdict } from '@/lib/poPriceCheck'
 import {
-  Pencil, FileText, Clock, CheckCircle2, Building2, Trash2,
+  Pencil, FileText, Clock, CheckCircle2, Building2, Trash2, ArrowRightCircle,
   Package, TruckIcon, XCircle, Send, Check, AlertCircle, Printer, Receipt, Link2Off, Plus, ClipboardCheck, Undo2, HardHat, Scissors, TrendingUp, PackageCheck
 } from 'lucide-react'
 import { DELIVERY_MODES, deliveryWords, setPoDelivery, type DeliveryMode } from '@/lib/receiving'
@@ -782,76 +781,6 @@ export default function PurchaseOrderPage() {
         : `Received${bundle.fulfilled_at ? ` on ${formatDate(bundle.fulfilled_at)}` : ''}.`)
     : 'This purchase order was cancelled.'
 
-  // The step's own actions go in the timeline, under the step the order is at;
-  // the rest stay in the header and its menu.
-  const allActions: RecordAction[] = [
-          { label: 'Submit for approval', icon: Send, primary: true, disabled: transitioning, hidden: !canSubmit,
-            onClick: () => linesMissingVariant.length
-              ? toast(`Pick which variant was bought for: ${linesMissingVariant.map(i => i.order_items?.item_name ?? 'line').join(', ')} — edit the order`, 'error')
-              : transition('submitted') },
-          { label: 'Approve', icon: Check, onClick: () => (isFinance || isAdmin) && !approveLedger
-              ? toast('Pick the sub ledger — the payment is cleared with the approval', 'error')
-              : transition('approved', { finance_notes: financeNotes || null, ...((isFinance || isAdmin) ? { ledger_category_id: approveLedger } : {}) }),
-            primary: true, disabled: transitioning, hidden: !canApprove || showRejectPanel },
-          { label: 'Mark as ordered', icon: TruckIcon, onClick: () => { setDeliveryMode('hired'); setDeliveryDate(new Date().toISOString().slice(0, 10)); setDeliveryPanel('order') }, primary: true, disabled: transitioning, hidden: !canMarkOrdered || deliveryPanel === 'order' },
-          { label: 'Mark collected', icon: PackageCheck, to: `/sourcing/${id}/collected`, primary: true, hidden: !canCollect },
-          { label: 'Send to site', icon: HardHat, to: `/sourcing/${id}/sdn/new`, primary: !canCollect, hidden: !canIssueSdn },
-          { label: 'Full receipt form', icon: ClipboardCheck, to: `/sourcing/${id}/grn/new`, hidden: !canRecordGrn },
-          { label: 'Close short', icon: Scissors, onClick: handleCloseShort, hidden: !canCloseShort },
-          { label: 'Request changes', icon: Undo2, onClick: () => setShowRejectPanel(true), hidden: !canReject || showRejectPanel },
-          { label: 'Send back to drafting', icon: Undo2, onClick: () => setSendBackOpen(true), hidden: !canSendBack },
-          { label: 'Edit', icon: Pencil, to: `/sourcing/${id}/edit`, hidden: !canEdit },
-          { label: 'Book our truck', icon: TruckIcon, onClick: () => setShowQueuePanel(true), hidden: !canRequestTransport || mode !== 'own_truck' || showQueuePanel },
-          { label: 'Print draft', icon: Printer, onClick: () => printHtml(buildPoHtml({ ...poInput, draft: true }), `${bundle.bundle_code} draft`), hidden: poIssuable },
-          { label: 'Cancel purchase order', icon: XCircle, onClick: () => { if (window.confirm('Cancel this purchase order? Its items go back to their requests to be sourced again.')) transition('cancelled') }, danger: true, disabled: transitioning, hidden: !canCancel },
-          { label: 'Delete', icon: Trash2, onClick: handleDelete, danger: true, hidden: !((isAdmin || isManager) && status === 'drafting') },
-  ]
-  const STEP_ACTIONS = new Set(['Submit for approval', 'Approve', 'Request changes', 'Mark as ordered', 'Mark collected', 'Send to site', 'Full receipt form', 'Close short'])
-  const stepActions = allActions.filter(a => STEP_ACTIONS.has(a.label) && !a.hidden)
-  const headerActions = allActions.filter(a => !STEP_ACTIONS.has(a.label)).map(a => ({ ...a, primary: false }))
-
-  // The order's story for the timeline. A step is done once it has happened;
-  // the first one that hasn't is where the order is now, and carries the buttons.
-  const pay = bundle.expenses?.payment_state ?? null
-  const paid = pay === 'paid' || pay === 'advance' || pay === 'sent'
-  const daysLate = lateDelivery ? Math.max(1, Math.round((new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00`).getTime() - new Date(`${bundle.expected_delivery_date}T00:00:00`).getTime()) / 86_400_000)) : 0
-  // From the status, not the dates: an order sent back to drafting keeps its old dates.
-  // A cancelled order shows the steps it had reached before it was cancelled.
-  const stepIdx = (k: SourcingBundleStatus) => STATUS_ORDER.indexOf(k)
-  const happened: Record<string, boolean> = Object.fromEntries(STATUS_STEPS.map(st => [st.status,
-    status === 'cancelled' ? !!stepDates[st.status] && st.status !== 'fulfilled'
-      : st.status === 'fulfilled' ? status === 'fulfilled' : stepIdx(st.status) <= statusIdx]))
-  const nowKey = status === 'cancelled' || status === 'fulfilled' ? null : STATUS_STEPS.find(st => !happened[st.status])?.status ?? null
-  const LABEL: Record<string, [string, string]> = {   // [done, now]
-    drafting: ['Drafted', 'Drafting'],
-    submitted: ['Sent for approval', 'To send for approval'],
-    approved: ['Approved', 'Waiting for approval'],
-    ordered: ['Ordered', 'To order from the supplier'],
-    fulfilled: ['Received', receivedAny ? 'Part received' : lateDelivery ? `Received: ${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Waiting for the goods'],
-  }
-  const orderSteps: TimelineStep[] = STATUS_STEPS.map(st => {
-    const now = st.status === nowKey
-    return {
-      key: st.status,
-      label: LABEL[st.status][happened[st.status] ? 0 : 1],
-      when: happened[st.status] && stepDates[st.status] ? formatDate(stepDates[st.status]!)
-        : st.status === 'fulfilled' && bundle.expected_delivery_date && status !== 'cancelled' ? `due ${formatDate(bundle.expected_delivery_date)}` : null,
-      state: happened[st.status] ? 'done' : now ? (st.status === 'fulfilled' && lateDelivery ? 'late' : 'current') : 'todo',
-    }
-  })
-  const payStep: TimelineStep = {
-    key: 'paid',
-    label: paid ? (pay === 'advance' ? 'Paid in advance' : pay === 'sent' ? 'Sent to the bank' : 'Paid')
-      : pay === 'approved_to_pay' ? 'Approved to pay, not paid yet' : isPayInAdvance ? 'To pay in advance' : 'To pay',
-    state: paid ? 'done' : 'todo',
-    note: bundle.expenses ? `${formatCurrency(Number(bundle.expenses.amount_etb ?? netPayable))}${bundle.expenses.in_parts ? `, in parts: ${formatCurrency(Number(bundle.expenses.paid_to_date_etb ?? 0))} paid so far` : ''}`
-      : 'Prepared once the order is approved',
-  }
-  // Paid in advance comes before the goods; otherwise after they are received.
-  const timeline: TimelineStep[] = status === 'cancelled'
-    ? [...orderSteps.filter(st => st.state === 'done'), { key: 'cancelled', label: 'Cancelled', state: 'cancelled' }]
-    : isPayInAdvance ? [...orderSteps.slice(0, 3), payStep, ...orderSteps.slice(3)] : [...orderSteps, payStep]
-
   return (
     <div className="pb-20 sm:pb-0">
 
@@ -872,7 +801,28 @@ export default function PurchaseOrderPage() {
           ...(bundle.expected_delivery_date ? [{ icon: TruckIcon, value: `Delivery ${formatDate(bundle.expected_delivery_date)}`, tone: lateDelivery ? 'red' as const : undefined }] : []),
           ...(projectNames.length ? [{ icon: Building2, value: projectNames.length === 1 ? projectNames[0] : `${projectNames.length} projects` }] : []),
         ]}
-        actions={headerActions}
+        actions={[
+          { label: 'Submit for approval', icon: Send, primary: true, disabled: transitioning, hidden: !canSubmit,
+            onClick: () => linesMissingVariant.length
+              ? toast(`Pick which variant was bought for: ${linesMissingVariant.map(i => i.order_items?.item_name ?? 'line').join(', ')} — edit the order`, 'error')
+              : transition('submitted') },
+          { label: 'Approve', icon: Check, onClick: () => (isFinance || isAdmin) && !approveLedger
+              ? toast('Pick the sub ledger — the payment is cleared with the approval', 'error')
+              : transition('approved', { finance_notes: financeNotes || null, ...((isFinance || isAdmin) ? { ledger_category_id: approveLedger } : {}) }),
+            primary: true, disabled: transitioning, hidden: !canApprove || showRejectPanel },
+          { label: 'Mark as ordered', icon: TruckIcon, onClick: () => { setDeliveryMode('hired'); setDeliveryDate(new Date().toISOString().slice(0, 10)); setDeliveryPanel('order') }, primary: true, disabled: transitioning, hidden: !canMarkOrdered || deliveryPanel === 'order' },
+          { label: 'Mark collected', icon: PackageCheck, to: `/sourcing/${id}/collected`, primary: true, hidden: !canCollect },
+          { label: 'Send to site', icon: HardHat, to: `/sourcing/${id}/sdn/new`, primary: !canCollect, hidden: !canIssueSdn },
+          { label: 'Full receipt form', icon: ClipboardCheck, to: `/sourcing/${id}/grn/new`, hidden: !canRecordGrn },
+          { label: 'Close short', icon: Scissors, onClick: handleCloseShort, hidden: !canCloseShort },
+          { label: 'Request changes', icon: Undo2, onClick: () => setShowRejectPanel(true), hidden: !canReject || showRejectPanel },
+          { label: 'Send back to drafting', icon: Undo2, onClick: () => setSendBackOpen(true), hidden: !canSendBack },
+          { label: 'Edit', icon: Pencil, to: `/sourcing/${id}/edit`, hidden: !canEdit },
+          { label: 'Book our truck', icon: TruckIcon, onClick: () => setShowQueuePanel(true), hidden: !canRequestTransport || mode !== 'own_truck' || showQueuePanel },
+          { label: 'Print draft', icon: Printer, onClick: () => printHtml(buildPoHtml({ ...poInput, draft: true }), `${bundle.bundle_code} draft`), hidden: poIssuable },
+          { label: 'Cancel purchase order', icon: XCircle, onClick: () => { if (window.confirm('Cancel this purchase order? Its items go back to their requests to be sourced again.')) transition('cancelled') }, danger: true, disabled: transitioning, hidden: !canCancel },
+          { label: 'Delete', icon: Trash2, onClick: handleDelete, danger: true, hidden: !((isAdmin || isManager) && status === 'drafting') },
+        ]}
       />
 
       {sendBackOpen && (
@@ -903,6 +853,12 @@ export default function PurchaseOrderPage() {
         )}
         <TrainerHintBanner entityType="purchase_order" entityId={bundle.id} hint={bundleHint} />
 
+        <Panel>
+          <StatusSteps current={status === 'cancelled' ? (STATUS_STEPS[Math.max(0, statusIdx - 1)]?.status ?? 'drafting') : status}
+            done={status === 'fulfilled'} cancelled={status === 'cancelled'}
+            steps={STATUS_STEPS.map(s => ({ key: s.status, label: s.label, at: stepDates[s.status] ? formatDate(stepDates[s.status]) : null }))} />
+        </Panel>
+
         {dearLines.length > 0 && status !== 'cancelled' && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/40 dark:bg-amber-900/10">
             <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
@@ -913,7 +869,6 @@ export default function PurchaseOrderPage() {
             </p>
           </div>
         )}
-
 
         {bundle.finance_notes && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/40 dark:bg-amber-900/10">
@@ -935,104 +890,8 @@ export default function PurchaseOrderPage() {
           </div>
         )}
 
-        {/* Timeline first: on a wide screen the order's story is on the left with the
-            rest of the side panels under it, and the lines on the right; on a phone
-            the story comes first, then the lines, then the rest. */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-            <PoTimeline steps={timeline}>
-              <p className={`text-sm ${lateDelivery ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200'}`}>{nextStep}</p>
-
-              {(isFinance || isAdmin || isManager || canApprove) && isPayInAdvance && ['submitted', 'approved', 'ordered'].includes(status) && !bundle.expense_id && (
-                <div className="mt-3"><OpenAdvancesWarning vendorId={bundle.vendor_id} exceptBundleId={bundle.id} /></div>
-              )}
-
-              {['drafting', 'submitted', 'approved'].includes(status) && (
-                <div className="mt-3"><VendorOrdersToCollect vendorId={bundle.vendor_id} exceptBundleId={bundle.id} /></div>
-              )}
-
-              {status === 'ordered' && !deliveryPanel && (
-                <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-                  <TruckIcon className="h-3.5 w-3.5" /> {deliveryWords(bundle.delivery_mode, bundle.expected_delivery_date)}
-                  {canChangeDelivery && (
-                    <button onClick={() => { setDeliveryMode(mode); setDeliveryDate(bundle.expected_delivery_date ?? new Date().toISOString().slice(0, 10)); setDeliveryPanel('change') }}
-                      className="font-medium text-brand">Change</button>
-                  )}
-                </p>
-              )}
-              {deliveryPanel && (
-                <ActionDialog title={deliveryPanel === 'order' ? 'Mark as ordered' : 'How the goods come'} confirmLabel={deliveryPanel === 'order' ? 'Mark as ordered' : 'Save'}
-                  description="So the buyer is reminded on the right day, and the site knows when to expect it."
-                  busy={transitioning} canConfirm={!!deliveryDate} onClose={() => setDeliveryPanel(null)}
-                  onConfirm={async () => {
-                    if (deliveryPanel === 'order') {
-                      await transition('ordered', { delivery_mode: deliveryMode, expected_delivery_date: deliveryDate })
-                    } else {
-                      try { await setPoDelivery(bundle.id, deliveryMode, deliveryDate); qc.invalidateQueries({ queryKey: ['sourcing-bundle-detail', id] }); qc.invalidateQueries({ queryKey: ['goods-to-collect'] }); toast('Saved', 'success') }
-                      catch (e) { toast((e as Error).message, 'error'); return }
-                    }
-                    setDeliveryPanel(null)
-                  }}>
-                  <div className="flex flex-wrap gap-1.5">
-                    {DELIVERY_MODES.map(m => (
-                      <button key={m.value} onClick={() => setDeliveryMode(m.value)}
-                        className={`rounded-full border px-3 py-1.5 text-sm ${deliveryMode === m.value || (m.value === 'hired' && deliveryMode === 'collect') ? 'border-brand bg-brand/10 font-semibold text-brand' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-slate-500">{DELIVERY_MODES.find(m => m.value === (deliveryMode === 'collect' ? 'hired' : deliveryMode))?.hint}</p>
-                  <label className="block text-xs font-medium text-slate-500">{deliveryMode === 'vendor_delivers' ? 'Delivered on' : 'Collected on'}
-                    <input type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)}
-                      className="mt-1 block w-full rounded-md border px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
-                  </label>
-                </ActionDialog>
-              )}
-
-              {canApprove && !showRejectPanel && (isFinance || isAdmin) && (
-                <div className="mt-3 space-y-1">
-                  <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Sub ledger</label>
-                  {procurementGl && <p className="text-[11px] text-slate-500">Procurement's general ledger: <b>{procurementGl.code} · {procurementGl.name}</b> — its sub ledgers are listed first.</p>}
-                  <SearchableSelect value={approveLedger} onChange={setApproveLedger} options={ledgerOptions} placeholder="Pick the sub ledger…" />
-                  <p className="text-[11px] text-slate-500">Approving also clears the payment: the bill is ready to pay when it's made, to the account under Pay to. Someone else in finance pays it.</p>
-                </div>
-              )}
-              {canApprove && !showRejectPanel && !(isFinance || isAdmin) && (
-                <p className="mt-3 text-[11px] text-slate-500">You approve the order within your limit; finance approves the payment before the cashier pays it.</p>
-              )}
-
-              {canApprove && !showRejectPanel && (
-                <div className="mt-3 space-y-1">
-                  <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Note with the approval (optional)</label>
-                  <textarea value={financeNotes} onChange={e => setFinanceNotes(e.target.value)} rows={2} placeholder="Add a note when approving…"
-                    className="w-full resize-none rounded-md border bg-slate-50 px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand/40 dark:border-slate-600 dark:bg-slate-700/50 dark:text-slate-200" />
-                </div>
-              )}
-
-              {showRejectPanel && (
-                <div className="mt-3 space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/40 dark:bg-red-900/10">
-                  <p className="text-sm font-medium text-red-700 dark:text-red-400">Send back to drafting</p>
-                  <textarea value={financeNotes} onChange={e => setFinanceNotes(e.target.value)} rows={3} placeholder="What needs to be corrected…" autoFocus
-                    className="w-full resize-none rounded-md border border-red-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-400/40 dark:border-red-700/50 dark:bg-slate-800 dark:text-slate-200" />
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => transition('drafting', { finance_notes: financeNotes || null })} disabled={transitioning || !financeNotes.trim()}
-                      className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60">{transitioning ? 'Sending…' : 'Send back'}</button>
-                    <button onClick={() => { setShowRejectPanel(false); setFinanceNotes('') }} className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</button>
-                  </div>
-                </div>
-              )}
-
-              {isStockOrLogistics && !isAdmin && status !== 'ordered' && status !== 'fulfilled' && (
-                <p className="mt-2 text-xs text-slate-400">A GRN can be recorded once this purchase order is marked ordered.</p>
-              )}
-              {stepActions.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {stepActions.map(a => <ActionButton key={a.label} a={a} />)}
-                </div>
-              )}
-            </PoTimeline>
-          </div>
-          <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <RecordLayout
+          main={<>
             <Panel title="Lines" icon={Package} count={sortedItems.length} padded={false}>
               {/* Wide screens: a table */}
               <div className="hidden overflow-x-auto md:block">
@@ -1176,8 +1035,94 @@ export default function PurchaseOrderPage() {
                 <p className="whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">{bundle.notes}</p>
               </Panel>
             )}
-          </div>
-          <aside className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
+          </>}
+          rail={<>
+            <Panel title="Next step" icon={ArrowRightCircle}>
+              <p className={`text-sm ${lateDelivery ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200'}`}>{nextStep}</p>
+
+              {(isFinance || isAdmin || isManager || canApprove) && isPayInAdvance && ['submitted', 'approved', 'ordered'].includes(status) && !bundle.expense_id && (
+                <div className="mt-3"><OpenAdvancesWarning vendorId={bundle.vendor_id} exceptBundleId={bundle.id} /></div>
+              )}
+
+              {['drafting', 'submitted', 'approved'].includes(status) && (
+                <div className="mt-3"><VendorOrdersToCollect vendorId={bundle.vendor_id} exceptBundleId={bundle.id} /></div>
+              )}
+
+              {status === 'ordered' && !deliveryPanel && (
+                <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                  <TruckIcon className="h-3.5 w-3.5" /> {deliveryWords(bundle.delivery_mode, bundle.expected_delivery_date)}
+                  {canChangeDelivery && (
+                    <button onClick={() => { setDeliveryMode(mode); setDeliveryDate(bundle.expected_delivery_date ?? new Date().toISOString().slice(0, 10)); setDeliveryPanel('change') }}
+                      className="font-medium text-brand">Change</button>
+                  )}
+                </p>
+              )}
+              {deliveryPanel && (
+                <ActionDialog title={deliveryPanel === 'order' ? 'Mark as ordered' : 'How the goods come'} confirmLabel={deliveryPanel === 'order' ? 'Mark as ordered' : 'Save'}
+                  description="So the buyer is reminded on the right day, and the site knows when to expect it."
+                  busy={transitioning} canConfirm={!!deliveryDate} onClose={() => setDeliveryPanel(null)}
+                  onConfirm={async () => {
+                    if (deliveryPanel === 'order') {
+                      await transition('ordered', { delivery_mode: deliveryMode, expected_delivery_date: deliveryDate })
+                    } else {
+                      try { await setPoDelivery(bundle.id, deliveryMode, deliveryDate); qc.invalidateQueries({ queryKey: ['sourcing-bundle-detail', id] }); qc.invalidateQueries({ queryKey: ['goods-to-collect'] }); toast('Saved', 'success') }
+                      catch (e) { toast((e as Error).message, 'error'); return }
+                    }
+                    setDeliveryPanel(null)
+                  }}>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DELIVERY_MODES.map(m => (
+                      <button key={m.value} onClick={() => setDeliveryMode(m.value)}
+                        className={`rounded-full border px-3 py-1.5 text-sm ${deliveryMode === m.value || (m.value === 'hired' && deliveryMode === 'collect') ? 'border-brand bg-brand/10 font-semibold text-brand' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-500">{DELIVERY_MODES.find(m => m.value === (deliveryMode === 'collect' ? 'hired' : deliveryMode))?.hint}</p>
+                  <label className="block text-xs font-medium text-slate-500">{deliveryMode === 'vendor_delivers' ? 'Delivered on' : 'Collected on'}
+                    <input type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)}
+                      className="mt-1 block w-full rounded-md border px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
+                  </label>
+                </ActionDialog>
+              )}
+
+              {canApprove && !showRejectPanel && (isFinance || isAdmin) && (
+                <div className="mt-3 space-y-1">
+                  <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Sub ledger</label>
+                  {procurementGl && <p className="text-[11px] text-slate-500">Procurement's general ledger: <b>{procurementGl.code} · {procurementGl.name}</b> — its sub ledgers are listed first.</p>}
+                  <SearchableSelect value={approveLedger} onChange={setApproveLedger} options={ledgerOptions} placeholder="Pick the sub ledger…" />
+                  <p className="text-[11px] text-slate-500">Approving also clears the payment: the bill is ready to pay when it's made, to the account under Pay to. Someone else in finance pays it.</p>
+                </div>
+              )}
+              {canApprove && !showRejectPanel && !(isFinance || isAdmin) && (
+                <p className="mt-3 text-[11px] text-slate-500">You approve the order within your limit; finance approves the payment before the cashier pays it.</p>
+              )}
+
+              {canApprove && !showRejectPanel && (
+                <div className="mt-3 space-y-1">
+                  <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Note with the approval (optional)</label>
+                  <textarea value={financeNotes} onChange={e => setFinanceNotes(e.target.value)} rows={2} placeholder="Add a note when approving…"
+                    className="w-full resize-none rounded-md border bg-slate-50 px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand/40 dark:border-slate-600 dark:bg-slate-700/50 dark:text-slate-200" />
+                </div>
+              )}
+
+              {showRejectPanel && (
+                <div className="mt-3 space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/40 dark:bg-red-900/10">
+                  <p className="text-sm font-medium text-red-700 dark:text-red-400">Send back to drafting</p>
+                  <textarea value={financeNotes} onChange={e => setFinanceNotes(e.target.value)} rows={3} placeholder="What needs to be corrected…" autoFocus
+                    className="w-full resize-none rounded-md border border-red-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-400/40 dark:border-red-700/50 dark:bg-slate-800 dark:text-slate-200" />
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => transition('drafting', { finance_notes: financeNotes || null })} disabled={transitioning || !financeNotes.trim()}
+                      className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60">{transitioning ? 'Sending…' : 'Send back'}</button>
+                    <button onClick={() => { setShowRejectPanel(false); setFinanceNotes('') }} className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</button>
+                  </div>
+                </div>
+              )}
+
+              {isStockOrLogistics && !isAdmin && status !== 'ordered' && status !== 'fulfilled' && (
+                <p className="mt-2 text-xs text-slate-400">A GRN can be recorded once this purchase order is marked ordered.</p>
+              )}
+            </Panel>
             {vatAllowed && id && (vatOn
               ? <PoVatPanel data={vatGoal} poId={id} onHide={() => setVatOn(false)} />
               : (
@@ -1429,8 +1374,8 @@ export default function PurchaseOrderPage() {
                 { label: 'Projects', value: projectNames.length ? projectNames.join(', ') : '—' },
               ]} />
             </Panel>
-          </aside>
-        </div>
+          </>}
+        />
       </div>
     </div>
   )
