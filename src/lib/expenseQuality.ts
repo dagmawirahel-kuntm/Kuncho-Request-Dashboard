@@ -20,7 +20,7 @@ export const ISSUE: Record<ExpenseIssue, { label: string; hint: string; tone: To
   no_ledger:    { label: 'No ledger', hint: 'Nothing to post the cost to — pick a general ledger.', tone: 'red', blocksApproval: true },
   // Added by useApprovalQueue: the database refuses the approval (618) but
   // does not list it among the expense's issues.
-  no_job:       { label: 'No job order', hint: 'Paid for someone’s work. The project manager was asked which job it was for.', tone: 'red', blocksApproval: true },
+  no_job:       { label: 'No work order', hint: 'Paid for someone’s work. The project manager was asked which job it was for.', tone: 'red', blocksApproval: true },
   no_payee:     { label: 'No payee', hint: 'Nobody is named as paid.', tone: 'red' },
   typed_payee:  { label: 'Payee typed in', hint: 'Named in free text — link the vendor so it counts on their statement.', tone: 'amber', dismissable: true },
   vague_ledger: { label: 'Vague ledger', hint: 'Filed under Multiple or Petty — one ledger would say what it was.', tone: 'amber', dismissable: true },
@@ -102,7 +102,7 @@ export function useApprovalQueue() {
     queryFn: async () => {
       const [queue, work] = await Promise.all([
         supabase.from('v_expense_approval_queue').select('*').order('created_at', { ascending: true }),
-        // Payments for work with no job order yet: these cannot be approved (618).
+        // Payments for work with no work order yet: these cannot be approved (618).
         supabase.from('expense_work').select('expense_id, expenses!inner(approval_status, projects(is_internal))')
           .is('work_order_id', null).eq('moved', false).in('expenses.approval_status', ['pending', 'manager_approved']),
       ])

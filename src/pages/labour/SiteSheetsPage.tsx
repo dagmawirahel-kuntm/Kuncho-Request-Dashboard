@@ -16,8 +16,8 @@ const short = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('e
 
 /**
  * The week's paper sheets for site work. Our staff: one attendance sheet per
- * site job order with them on its crew (609), printed on Monday and signed by
- * the PM on the job order's page; a day counts on site only from a signed
+ * site work order with them on its crew (609), printed on Monday and signed by
+ * the PM on the work order's page; a day counts on site only from a signed
  * sheet. Tier 2 workers: the optional site week sheet (608), its photo, and
  * the week entered on the week sheet. The office prints them all at once;
  * each PM sees their own sites.
@@ -92,7 +92,7 @@ export default function SiteSheetsPage() {
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-[999_1_320px]">
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800 dark:text-slate-100"><ClipboardList className="h-5 w-5 text-brand" /> Site week sheets</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Monday: print the sheets and send them to the sites. Our staff are on a site only through a job order: its attendance sheet comes back signed by the PM, who enters it on the job order. Tier 2 workers can go on the site's week sheet.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Monday: print the sheets and send them to the sites. Our staff are on a site only through a work order: its attendance sheet comes back signed by the PM, who enters it on the work order. Tier 2 workers can go on the site's week sheet.</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border bg-white px-1 dark:border-slate-700 dark:bg-slate-800">
           <button onClick={() => setWeek(addDays(week, -7))} aria-label="Week before" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"><ChevronLeft className="h-4 w-4" /></button>
@@ -104,7 +104,7 @@ export default function SiteSheetsPage() {
       <section className={`${card} overflow-hidden`}>
         <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 dark:border-slate-700">
           <ClipboardSignature className="h-4 w-4 text-slate-400" />
-          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Our staff · job order attendance</h2>
+          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Our staff · work order attendance</h2>
           {jos.length > 0 && <Pill tone={signed === jos.length ? 'green' : signed ? 'amber' : 'red'}>{signed} of {jos.length} signed</Pill>}
           <button disabled={!jos.length || busy !== null} onClick={() => printJos(jos)} className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
             <Printer className="h-4 w-4" /> {busy === 'all-jo' ? 'Preparing…' : `Print all ${jos.length || ''}`}
@@ -112,7 +112,7 @@ export default function SiteSheetsPage() {
         </header>
         {josLoading ? <p className="p-5 text-sm text-slate-500">Loading…</p>
           : josError ? <p className="p-5 text-sm text-red-600">{(josError as Error).message}</p>
-          : jos.length === 0 ? <p className="p-5 text-sm text-slate-500">No site job order has our staff on its crew this week. Put them on the crew of the site's job order; until then their site days don't count.</p> : (
+          : jos.length === 0 ? <p className="p-5 text-sm text-slate-500">No site work order has our staff on its crew this week. Put them on the crew of the site's work order; until then their site days don't count.</p> : (
           <ul className="divide-y dark:divide-slate-700">
             {jos.map(j => (
               <li key={j.work_order_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">

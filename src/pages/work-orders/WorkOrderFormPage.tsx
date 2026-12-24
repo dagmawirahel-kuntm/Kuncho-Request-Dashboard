@@ -16,6 +16,7 @@ import { UNITS, type WorkOrderItem } from '@/lib/workOrders'
 import { useRoles } from '@/lib/roles'
 import { WORK_PRESETS } from '@/lib/workOrderPresets'
 import { formatDate } from '@/lib/utils'
+import { PACKAGE_KEYS, STAGE_LABEL, pieceLabel, useProjectPackage, type PackageStage, type WorkshopPiece } from '@/lib/workshopPackages'
 import {
   Plus, X, GripVertical, Save, Hammer, HardHat, ListChecks, Users, CalendarClock, FileText, AlertCircle,
   Sparkles, Table2, Search, Star,
@@ -88,6 +89,24 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
       ? savedItems.map(i => ({ id: i.id, description: i.description, quantity: i.quantity != null ? String(Number(i.quantity)) : '', unit: i.unit ?? '', done_quantity: Number(i.done_quantity) }))
       : [blankItem()]
   )
+  // On the work plan (626): a new work order goes straight onto a piece and stage of its job's plan.
+  const { data: plan } = useProjectPackage(isEdit ? null : form.project_id)
+  const { data: planInfo } = useQuery({
+    queryKey: ['workshop-package-pieces-for-form', plan?.id],
+    enabled: !!plan?.id,
+    queryFn: async () => {
+      const [pc, pk] = await Promise.all([
+        supabase.from('workshop_package_pieces').select('id, name, quantity').eq('package_id', plan!.id).order('sort_order'),
+        supabase.from('workshop_packages').select('is_event').eq('id', plan!.id).maybeSingle(),
+      ])
+      if (pc.error) throw pc.error
+      return { pieces: (pc.data ?? []) as Pick<WorkshopPiece, 'id' | 'name' | 'quantity'>[], isEvent: !!(pk.data as { is_event?: boolean } | null)?.is_event }
+    },
+  })
+  const [planPiece, setPlanPiece] = useState<string>(searchParams.get('piece') ?? 'new')
+  const stageParam = searchParams.get('stage') as PackageStage | null
+  const [planStage, setPlanStage] = useState<PackageStage | null>(stageParam)
+  const stage: PackageStage = planStage ?? (form.work_type === 'workshop' ? 'fabrication' : 'install')
   const [crew, setCrew] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -220,6 +239,24 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
     ])
     // Raised from an event's work plan: it is the order that takes the event down (615).
     const dismantlePlan = !isEdit ? searchParams.get('plan_dismantle') : null
+    // On the job's work plan (626): on the piece picked, or a new piece named after the job.
+    if (!isEdit && !dismantlePlan && plan?.id && planPiece !== 'none') {
+      let pieceId: string | null = planPiece === 'new' ? null : planPiece
+      if (!pieceId) {
+        const onSite = form.work_type !== 'workshop'
+        const made = await supabase.rpc('save_workshop_piece', {
+          p_package: plan.id, p_id: null, p_name: title, p_quantity: null,
+          p_made_before: onSite, p_no_finishing: false, p_no_delivery: onSite, p_no_install: false,
+        })
+        if (made.error) results.push({ error: made.error } as (typeof results)[number])
+        else pieceId = made.data as string
+      }
+      if (pieceId) {
+        const placed = await supabase.rpc('place_work_order', { p_wo: woId, p_piece: pieceId, p_stage: stage, p_after: null })
+        if (placed.error) results.push({ error: placed.error } as (typeof results)[number])
+      }
+      for (const k of PACKAGE_KEYS) qc.invalidateQueries({ queryKey: [k] })
+    }
     if (dismantlePlan) {
       const { error: linkErr } = await supabase.rpc('set_work_plan_dismantle_order', { p_package: dismantlePlan, p_wo: woId })
       if (linkErr) results.push({ error: linkErr } as (typeof results)[number])
@@ -275,6 +312,21 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
                     options={[{ value: 'site', label: 'On site', icon: HardHat }, { value: 'workshop', label: 'In the workshop', icon: Hammer }]} />
                 </Field>
               </div>
+              {!isEdit && plan?.id && !searchParams.get('plan_dismantle') && (
+                <Field label="On the work plan" hint="The job's plan: which piece this work is for, and its stage">
+                  <div className="space-y-2">
+                    <select className={inputCls} value={planPiece} onChange={e => setPlanPiece(e.target.value)} aria-label="Piece on the work plan">
+                      <option value="new">A new piece: {title || 'this job'}</option>
+                      {(planInfo?.pieces ?? []).map(p => <option key={p.id} value={p.id}>{pieceLabel(p)}</option>)}
+                      <option value="none">Not on the plan yet</option>
+                    </select>
+                    {planPiece !== 'none' && (
+                      <Segmented value={stage} onChange={v => setPlanStage(v)} ariaLabel="Stage" size="sm"
+                        options={(['fabrication', 'finishing', 'install', ...(planInfo?.isEvent ? ['dismantle', 'repair'] : [])] as PackageStage[]).map(v => ({ value: v, label: STAGE_LABEL[v] }))} />
+                    )}
+                  </div>
+                </Field>
+              )}
               {form.work_type === 'workshop' && workshopOptions.length > 0 && (
                 <Field label="Which workshop">
                   <Segmented value={form.property_id ?? ''} onChange={v => set('property_id', v || null)} ariaLabel="Which workshop" size="sm"

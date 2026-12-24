@@ -36,7 +36,7 @@ export default function OvertimeSheetsPage() {
   const { data: crew = [] } = useOtCrew()
   const { data: rates } = useOtRates()
   const [blankFor, setBlankFor] = useState('Work Shop')
-  // A blank form for one job order: its code, project and crew printed on it.
+  // A blank form for one work order: its code, project and crew printed on it.
   const { data: openJobs = [] } = useQuery({
     queryKey: ['overtime-open-jobs'],
     enabled: canFile,
@@ -114,7 +114,7 @@ export default function OvertimeSheetsPage() {
             </select>
           </div>
           {canFile && openJobs.length > 0 && (
-            <SearchableSelect value={null} onChange={v => { if (v) void printForJob(v) }} placeholder="Print for a job order…" className="w-56 text-xs"
+            <SearchableSelect value={null} onChange={v => { if (v) void printForJob(v) }} placeholder="Print for a work order…" className="w-56 text-xs"
               options={openJobs.map(j => ({ id: j.id, label: `${j.code ?? ''} · ${j.title || j.scope_of_work || ''}`, sub: j.projects?.project_name }))} />
           )}
           {canFile && (

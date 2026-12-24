@@ -9,7 +9,7 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { TripLine } from '@/components/workshop/TripLine'
 import {
-  EVENT_STATES, LEFT_REASON, STORE_OUTCOME, backCount, dismantleDay, dismantleOrderHref, eventDays, nothingBack, returnTripHref, shortDay, woName, woTone,
+  EVENT_STATES, LEFT_REASON, STORE_OUTCOME, backCount, fromKit, dismantleDay, dismantleOrderHref, eventDays, nothingBack, returnTripHref, shortDay, woName, woTone,
   type EventState, type LeftReason, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type StoreOutcome, type WorkshopPackage, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
@@ -50,8 +50,9 @@ export function EventStrip({ pkg, project, views, byId, trips, leadName, canArra
 }) {
   const [checking, setChecking] = useState<{ ids: string[]; outcome: StoreOutcome } | null>(null)
   const whole = pkg.dismantle_work_order_id ? byId.get(pkg.dismantle_work_order_id) : undefined
-  const toReturn = views.filter(v => v.state === 'to_return')
-  const toCheck = views.filter(v => v.state === 'to_check')
+  // Kit pieces come back on the store sheet (626), not here.
+  const toReturn = views.filter(v => v.state === 'to_return' && !fromKit(v.piece))
+  const toCheck = views.filter(v => v.state === 'to_check' && !fromKit(v.piece))
   // Coming back, not on a trip yet: the next return trip takes them (617).
   const unbooked = views.filter(v => (v.state === 'to_return' || v.state === 'dismantle') && !v.piece.return_trip_id).map(v => v.piece.id)
   const openTrips = [...new Set(views.filter(v => v.piece.return_trip_id && !v.piece.returned_at).map(v => v.piece.return_trip_id!))]
@@ -87,7 +88,7 @@ export function EventStrip({ pkg, project, views, byId, trips, leadName, canArra
         ) })() : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-amber-300 px-3 py-2 dark:border-amber-800">
             <Wrench className="h-4 w-4 shrink-0 text-amber-600" />
-            <span className="min-w-0 flex-[999_1_260px] text-sm text-slate-700 dark:text-slate-200">No dismantle job order yet<span className="block text-xs text-slate-500">One site job order takes it down, with its lead and crew, so their days and overtime count</span></span>
+            <span className="min-w-0 flex-[999_1_260px] text-sm text-slate-700 dark:text-slate-200">No dismantle work order yet<span className="block text-xs text-slate-500">One site work order takes it down, with its lead and crew, so their days and overtime count</span></span>
             {canArrange && <span className="flex flex-wrap gap-2">
               <Link to={dismantleOrderHref(pkg, project)} className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" /> Raise it</Link>
               <button onClick={onPickDismantle} className="rounded-md border px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">Pick one already raised</button>
@@ -112,6 +113,10 @@ export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange,
   const [checking, setChecking] = useState<StoreOutcome | null>(null)
   const [counting, setCounting] = useState(false)
   const p = v.piece
+  // A piece from the job's kit is counted out and back on the store sheet (626), so nobody counts it twice here.
+  const kit = fromKit(p)
+  const byHand = canReturn && !kit
+  const sheet = <Link to={`/projects/${pkg.project_id}?tab=scope#section-closing`} className="self-start text-xs font-semibold text-blue-700 hover:underline">Counted on the store sheet</Link>
   const phase = EVENT_STATES.includes(v.state as EventState)
   const at = (s: EventState) => EVENT_STATES.indexOf(v.state as EventState) - EVENT_STATES.indexOf(s)
   const markBack = (ids: string[], undo = false) => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: ids, p_trip: null, p_undo: undo }), undo ? 'Marked not back yet' : `${p.name}: back at the workshop`)
@@ -154,7 +159,7 @@ export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange,
                         )}
                         {v.dismantle.length === 0 && (
                           <div className="flex min-h-16 flex-col justify-center gap-0.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500 dark:border-slate-600">
-                            No dismantle job order
+                            No dismantle work order
                             {canArrange && <button onClick={() => onPlace(p.id, null, 'dismantle')} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">+ Its own</button>}
                           </div>
                         )}
@@ -166,7 +171,8 @@ export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange,
                         {Number(p.left_qty ?? 0) > 0 && <span className="block text-xs font-medium text-amber-800 dark:text-amber-300">{n(p.left_qty)} {p.left_reason ? LEFT_REASON[p.left_reason] : 'stayed'}{p.left_note ? `: ${p.left_note}` : ''}</span>}
                         <span className="block text-xs text-slate-600 dark:text-slate-300">{formatDate(p.returned_at)}{p.returned_by_name ? ` · ${p.returned_by_name}` : ''}</span>
                         {p.return_trip_id && <span className="mt-1 block"><TripLine id={p.return_trip_id} trip={trips.get(p.return_trip_id)} /></span>}
-                        {canReturn && !p.store_outcome && <span className="mt-1 flex flex-wrap gap-x-3">
+                        {kit && <span className="mt-1 block">{sheet}</span>}
+                        {byHand && !p.store_outcome && <span className="mt-1 flex flex-wrap gap-x-3">
                           {p.quantity != null && <button disabled={busy} onClick={() => setCounting(true)} className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-200">Count again</button>}
                           <button disabled={busy} onClick={() => markBack([p.id], true)} className="text-xs text-slate-500 hover:underline">Not back yet</button>
                         </span>}
@@ -176,7 +182,7 @@ export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange,
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{v.state === 'to_return' ? 'Dismantled, to bring back' : 'Once it is taken down'}</span>
                         {p.return_trip_id ? <TripLine id={p.return_trip_id} trip={trips.get(p.return_trip_id)} />
                           : <Link to={returnTripHref(pkg, project, v.dismantle[0]?.id ?? pkg.dismantle_work_order_id, [p.id])} className="font-semibold text-blue-700 hover:underline">Book the trip</Link>}
-                        {canReturn && <button disabled={busy} onClick={() => p.quantity != null ? setCounting(true) : markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">{p.quantity != null ? 'Mark back: how many?' : 'Mark back'}</button>}
+                        {kit ? sheet : canReturn && <button disabled={busy} onClick={() => p.quantity != null ? setCounting(true) : markBack([p.id])} className="self-start font-semibold text-slate-700 hover:underline dark:text-slate-200">{p.quantity != null ? 'Mark back: how many?' : 'Mark back'}</button>}
                       </div>
                     ) : <div className={muted}>After it is dismantled</div>}</Cell>
                     <Cell n="9 · Back in store">{nothingBack(p) ? (
@@ -188,12 +194,12 @@ export function EventCells({ pkg, project, v, byId, trips, leadName, canArrange,
                         {p.store_note && <span className="block text-xs text-slate-700 dark:text-slate-200">{p.store_note}</span>}
                         <span className="block text-xs text-slate-500">{p.store_checked_by_name}{p.store_checked_at ? ` · ${formatDate(p.store_checked_at)}` : ''}</span>
                         {(p.store_outcome === 'repair' || Number(p.store_repair_qty ?? 0) > 0) && <RepairLine v={v} byId={byId} projectId={pkg.project_id} canArrange={canArrange} />}
-                        {canReturn && <button disabled={busy} onClick={() => uncheck(p.id)} className="mt-1 block text-xs text-slate-500 hover:underline">Take back</button>}
+                        {byHand && <button disabled={busy} onClick={() => uncheck(p.id)} className="mt-1 block text-xs text-slate-500 hover:underline">Take back</button>}
                       </div>
                     ) : p.returned_at ? (
                       <div className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 ${TONE_CELL.amber}`}>
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{p.quantity != null ? `Check the ${n(backCount(p))} back` : 'Check it'}</span>
-                        {canReturn ? <span className="flex flex-wrap gap-1.5">
+                        {kit ? sheet : canReturn ? <span className="flex flex-wrap gap-1.5">
                           {(Object.keys(STORE_OUTCOME) as StoreOutcome[]).map(o => (
                             <button key={o} disabled={busy} onClick={() => setChecking(o)} className="rounded-md border bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">{STORE_OUTCOME[o].label}</button>
                           ))}
@@ -341,7 +347,7 @@ export function EventDialog({ pkg, onClose, onSaved }: { pkg: WorkshopPackage; o
   )
 }
 
-/** Pick the site job order, already raised, that takes the whole event down. */
+/** Pick the site work order, already raised, that takes the whole event down. */
 export function DismantleDialog({ pkg, orders, leadName, onClose, onSaved }: {
   pkg: WorkshopPackage; orders: StageOrder[]; leadName: (id: string | null) => string; onClose: () => void; onSaved: () => void
 }) {
@@ -357,14 +363,14 @@ export function DismantleDialog({ pkg, orders, leadName, onClose, onSaved }: {
     const { error } = await supabase.rpc('set_work_plan_dismantle_order', { p_package: pkg.id, p_wo: clear ? null : woId })
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
-    toast(clear ? 'No dismantle job order now' : 'Dismantle job order set', 'success'); onSaved()
+    toast(clear ? 'No dismantle work order now' : 'Dismantle work order set', 'success'); onSaved()
   }
   return (
-    <ActionDialog title="The dismantle job order" description="The site job order that takes the whole event down. Its lead and crew get the attendance and overtime sheets like any site job order."
+    <ActionDialog title="The dismantle work order" description="The site work order that takes the whole event down. Its lead and crew get the attendance and overtime sheets like any site work order."
       confirmLabel="Save" busy={busy} canConfirm={!!woId} onConfirm={() => save(false)} onClose={onClose}>
-      {choices.length ? <SearchableSelect value={woId} onChange={setWoId} options={choices} placeholder="Pick a job order on this project" />
-        : <p className="text-sm text-slate-500">No job order on this project is free to pick.</p>}
-      {pkg.dismantle_work_order_id && <button disabled={busy} onClick={() => save(true)} className="text-xs font-semibold text-red-600 hover:underline">No dismantle job order</button>}
+      {choices.length ? <SearchableSelect value={woId} onChange={setWoId} options={choices} placeholder="Pick a work order on this project" />
+        : <p className="text-sm text-slate-500">No work order on this project is free to pick.</p>}
+      {pkg.dismantle_work_order_id && <button disabled={busy} onClick={() => save(true)} className="text-xs font-semibold text-red-600 hover:underline">No dismantle work order</button>}
     </ActionDialog>
   )
 }

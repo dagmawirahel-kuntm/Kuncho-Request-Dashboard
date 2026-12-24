@@ -42,7 +42,7 @@ export interface WorkshopPackage {
   event_end: string | null
   /** The day it comes down; the event's last day when not given. */
   dismantle_date: string | null
-  /** The site job order that takes the whole event down. */
+  /** The site work order that takes the whole event down. */
   dismantle_work_order_id: string | null
   projects?: { project_name: string } | null
 }
@@ -98,6 +98,10 @@ export interface WorkshopPiece {
   store_dispose_qty: number | null
   store_checked_at: string | null
   store_checked_by_name: string | null
+  /** A fixture on the job's kit list (626): sent out and counted back on the store sheet, not by hand here. */
+  project_fixture_id?: string | null
+  /** The BOQ line it was made from (626). */
+  boq_item_id?: string | null
 }
 
 export interface StageOrder {
@@ -187,6 +191,9 @@ export function useCanReturnPieces() {
   return useCanArrangePackages() || hasRole('logistics_officer', 'stock_manager')
 }
 
+/** A piece that comes from the job's kit: its out and back are the store sheet's (626). */
+export const fromKit = (p: Pick<WorkshopPiece, 'project_fixture_id'>) => !!p.project_fixture_id
+
 export const PACKAGE_KEYS = ['workshop-packages', 'workshop-package', 'workshop-package-of', 'work-orders', 'work-order', 'workshop-plan-trips']
 
 // ── Events (615) ────────────────────────────────────────────────────
@@ -210,7 +217,7 @@ export function planTripHref(o: { planId: string; projectId: string; name: strin
   if (o.workOrderId) q.set('work_order', o.workOrderId)
   return `/transportation/new?${q.toString()}`
 }
-/** A trip from the event back to the workshop, for the job order that takes it down, so it shows under that job's requests. */
+/** A trip from the event back to the workshop, for the work order that takes it down, so it shows under that job's requests. */
 export const returnTripHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id'>, project: string, workOrderId: string | null | undefined, pieces: string[]) =>
   planTripHref({ planId: pkg.id, projectId: pkg.project_id, name: `Return from the event: ${project}`, leg: 'return', pieces, workOrderId })
 export const deliveryTripHref = (pkg: Pick<WorkshopPackage, 'id' | 'project_id'>, piece: Pick<WorkshopPiece, 'id' | 'name'>) =>
@@ -363,7 +370,7 @@ export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, lea
     if (!plan.event_start || !d) out.push({ kind: 'event_dates', tone: 'amber', text: 'When is the event?', sub: 'Set its days and the dismantle day, so the crew is booked and the PM is reminded' })
     if (comingDown.some(v => !v.dismantle.length)) {
       const soon = !!d && d <= addDays(today, 1)
-      out.push({ kind: 'add_dismantle', tone: soon ? 'red' : 'amber', text: d ? `Who dismantles on ${shortDay(d)}?` : 'Who dismantles it?', sub: 'No dismantle job order yet. Raise it with its lead and crew, so their days and overtime count' })
+      out.push({ kind: 'add_dismantle', tone: soon ? 'red' : 'amber', text: d ? `Who dismantles on ${shortDay(d)}?` : 'Who dismantles it?', sub: 'No dismantle work order yet. Raise it with its lead and crew, so their days and overtime count' })
     }
     const back = views.filter(v => v.state === 'to_return')
     if (back.length) out.push({ kind: 'return', tone: 'green', text: `${pcs(back.length)} dismantled, to bring back.`, sub: 'Book the return trip, then mark them back at the workshop' })

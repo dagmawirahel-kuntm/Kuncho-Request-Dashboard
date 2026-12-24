@@ -49,7 +49,7 @@ const short = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('e
 
 /**
  * A week's attendance sheet, one A4 landscape page each: the names, and the
- * week's table to tick. A site job order's sheet (609) is for our staff on its
+ * week's table to tick. A site work order's sheet (609) is for our staff on its
  * crew and is signed by the PM; the site week sheet is for Tier 2 workers.
  */
 export interface SheetPage {
@@ -57,7 +57,7 @@ export interface SheetPage {
   pm: string | null
   week: string
   names: SheetName[]
-  /** A site job order's sheet: its code and title. */
+  /** A site work order's sheet: its code and title. */
   job?: { code: string | null; title: string }
 }
 export function siteSheetHtml(sheets: SheetPage[]) {
@@ -66,7 +66,7 @@ export function siteSheetHtml(sheets: SheetPage[]) {
     const blanks = s.job ? 2 : blankRows(s.names.length)
     const tight = s.names.length + blanks > 26
     const rows = [...s.names.map(n => ({ name: n.name, note: n.kind === 'staff' ? (s.job ? (n.trade ?? '') : 'የኩንቾ ሰራተኛ · Kuncho staff') : (n.trade ?? '') })), ...Array.from({ length: blanks }, () => ({ name: '', note: '' }))]
-    const kind = s.job ? bi('የስራ ትዕዛዝ የመገኘት መዝገብ', 'Job order attendance sheet') : bi('የሳምንቱ የሳይት መዝገብ', 'Site week sheet · Tier 2')
+    const kind = s.job ? bi('የስራ ትዕዛዝ የመገኘት መዝገብ', 'Work order attendance sheet') : bi('የሳምንቱ የሳይት መዝገብ', 'Site week sheet · Tier 2')
     const sameMonth = ecAm(dates[0], false).split(' ')[1] === ecAm(dates[5], false).split(' ')[1]
     const range = sameMonth ? `${ecDay(dates[0])} – ${ecAm(dates[5])}` : `${ecAm(dates[0], false)} – ${ecAm(dates[5])}`
     return `<section class="page${tight ? ' tight' : ''}">
@@ -85,7 +85,7 @@ export function siteSheetHtml(sheets: SheetPage[]) {
         </tbody>
       </table>
       ${s.job
-        ? `<p class="rule"><b>ሰራተኛው በዚህ የስራ ትዕዛዝ በሳይት የሰራበትን እያንዳንዱን ግማሽ ቀን ✓ ምልክት ያድርጉ። የፕሮጀክት ኃላፊው ይህን መዝገብ እስካልፈረመ ድረስ ቀኑ በሳይት እንደተገኘ አይቆጠርም።</b><span class="en">Tick ✓ each half day the person worked on this job order on site. A day counts as on site only once the PM has signed this sheet.</span></p>
+        ? `<p class="rule"><b>ሰራተኛው በዚህ የስራ ትዕዛዝ በሳይት የሰራበትን እያንዳንዱን ግማሽ ቀን ✓ ምልክት ያድርጉ። የፕሮጀክት ኃላፊው ይህን መዝገብ እስካልፈረመ ድረስ ቀኑ በሳይት እንደተገኘ አይቆጠርም።</b><span class="en">Tick ✓ each half day the person worked on this work order on site. A day counts as on site only once the PM has signed this sheet.</span></p>
       <footer><span>${biInline('የፈረመው የፕሮጀክት ኃላፊ', 'Signed by the PM')}: ______________________</span><span>${biInline('ፊርማ', 'Signature')}: ______________</span><span>${biInline('ቀን', 'Date')}: ____________</span></footer>`
         : `<p class="rule"><b>ሰራተኛው በዚህ ሳይት የተገኘበትን እያንዳንዱን ግማሽ ቀን ✓ ምልክት ያድርጉ። በዚህ መዝገብ ላይ ያልተመዘገበ የስራ ቀን አይከፈልም።</b><span class="en">Tick ✓ each half day the person was on this site. Days not on this sheet are not paid.</span></p>
       <footer><span>${biInline('የሞላው (የፕሮጀክት ኃላፊ)', 'Filled by (PM)')}: ______________________</span><span>${biInline('ፊርማ', 'Signature')}: ______________</span><span>${biInline('ቀን', 'Date')}: ____________</span></footer>`}
@@ -110,7 +110,7 @@ export function siteSheetHtml(sheets: SheetPage[]) {
   </style></head><body>${sheets.map(page).join('')}</body></html>`
 }
 
-/** Our staff on a job order's crew, for its attendance sheet: the lead first. */
+/** Our staff on a work order's crew, for its attendance sheet: the lead first. */
 export function crewForSheet(people: { staff_id: string | null; name: string; casual: boolean | null; is_lead: boolean | null; on_crew: boolean; role: string | null }[]): SheetName[] {
   const ours = people.filter(p => p.on_crew && p.staff_id && !p.casual)
   return [...ours.filter(p => p.is_lead), ...ours.filter(p => !p.is_lead)]

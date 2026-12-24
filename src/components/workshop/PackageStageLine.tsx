@@ -24,7 +24,7 @@ export function PackageStageLine({ wo }: { wo: { id: string; project_id: string;
     },
   })
   if (!packageId) return null
-  // The job order that takes a whole event down (615).
+  // The work order that takes a whole event down (615).
   if (!wo.package_piece_id && plan?.dismantle_work_order_id === wo.id) return (
     <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
       <Boxes className="h-3.5 w-3.5" />

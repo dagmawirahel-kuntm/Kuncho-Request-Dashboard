@@ -16,11 +16,11 @@ type Half = { am: boolean; pm: boolean }
 type Sheet = { days: { staff_id: string; date: string; am: boolean; pm: boolean }[]; photo_path: string; signed_at: string; signed_by_name: string | null; skipped: { staff_id: string; date: string; why: string }[] }
 
 /**
- * A site job order's attendance sheet (609), like its overtime sheet: printed
+ * A site work order's attendance sheet (609), like its overtime sheet: printed
  * on Monday with our staff on its crew, ticked on site morning and afternoon,
  * and signed by the PM, who enters the week here with a photo of the signed
  * sheet. Each day goes to the site attendance. Our staff are on a site only
- * through a site job order.
+ * through a site work order.
  */
 export function WoAttendanceCard({ wo }: { wo: { id: string; code?: string | null; title?: string | null; scope_of_work: string; project_id: string; status: string; projects?: { project_name: string } | null } }) {
   const qc = useQueryClient()
@@ -111,7 +111,7 @@ export function WoAttendanceCard({ wo }: { wo: { id: string; code?: string | nul
         </div>
       </header>
       {crew.length === 0 ? (
-        <p className="p-4 text-sm text-slate-500">None of our staff is on this job order's crew. Our staff are on a site only through a site job order: add them to the crew, then print the sheet.</p>
+        <p className="p-4 text-sm text-slate-500">None of our staff is on this work order's crew. Our staff are on a site only through a site work order: add them to the crew, then print the sheet.</p>
       ) : (
         <div className="space-y-3 p-4">
           <div className="overflow-x-auto">

@@ -46,7 +46,7 @@ export function ExpenseWorkCard({ expense }: { expense: Pick<Expense, 'id' | 'pr
             <Fact k="What was done">{w.work ?? 'Not written'}</Fact>
             <Fact k="Who did it">{w.worker_name ?? 'Not written'}</Fact>
             {w.work_order_id && w.work_orders && (
-              <Fact k="Job order"><Link to={`/work-orders/${w.work_order_id}`} className="font-medium text-brand hover:underline">{w.work_orders.code} {w.work_orders.title ?? ''}</Link>
+              <Fact k="Work order"><Link to={`/work-orders/${w.work_order_id}`} className="font-medium text-brand hover:underline">{w.work_orders.code} {w.work_orders.title ?? ''}</Link>
                 {w.work_order_items ? <span className="block text-xs text-slate-500">{w.work_order_items.description}</span> : null}{w.job_made ? <span className="block text-xs text-slate-500">Made with this payment</span> : null}</Fact>
             )}
             {terms && <Fact k="Price agreed">{terms}{w.from_date ? <span className="block text-xs text-slate-500">{formatDate(w.from_date)}{w.to_date && w.to_date !== w.from_date ? ` to ${formatDate(w.to_date)}` : ''}</span> : null}</Fact>}
@@ -103,9 +103,9 @@ function WhichJob({ expenseId, projectId, work, quantity, unit, asksQuantity, bl
   const [busy, setBusy] = useState(false)
   const part = jobs?.jobs.find(j => j.id === job.jobId)?.items.find(i => i.id === job.itemId) ?? null
   if (!jobs) return null
-  if (!jobs.can_make) return <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-900/10 dark:text-amber-200">{jobs.manager ?? 'Operations'} was asked which job order this was for.{blocks ? ' Finance can approve it after that.' : ''}</p>
+  if (!jobs.can_make) return <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-900/10 dark:text-amber-200">{jobs.manager ?? 'Operations'} was asked which work order this was for.{blocks ? ' Finance can approve it after that.' : ''}</p>
   const theUnit = part?.unit ?? u
-  const problem = !job.jobId && !job.making ? 'Pick the job order, or make one' : jobProblem(job, jobs, qty, quantity != null)
+  const problem = !job.jobId && !job.making ? 'Pick the work order, or make one' : jobProblem(job, jobs, qty, quantity != null)
 
   async function save() {
     setBusy(true)
@@ -120,7 +120,7 @@ function WhichJob({ expenseId, projectId, work, quantity, unit, asksQuantity, bl
     <div className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-800/40 dark:bg-amber-900/10">
       <div>
         <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Which job was this for?</p>
-        <p className="text-xs text-slate-600 dark:text-slate-300">{blocks ? 'Finance approves it once the job order is known.' : 'So its cost shows on the job.'}</p>
+        <p className="text-xs text-slate-600 dark:text-slate-300">{blocks ? 'Finance approves it once the work order is known.' : 'So its cost shows on the job.'}</p>
       </div>
       {asksQuantity && (
         <Ask label={<>How much was done <span className="font-normal text-slate-400">(if it is counted)</span></>}>

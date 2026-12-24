@@ -8,7 +8,7 @@ import { crewForSheet, siteSheetHtml } from '@/lib/siteWeekSheets'
 /** The Monday of an ISO day's week. */
 export const mondayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return addDays(iso, -((d.getDay() + 6) % 7)) }
 
-/** Where a signed job order sheet's photo goes (the site's folder, which 609 checks). */
+/** Where a signed work order sheet's photo goes (the site's folder, which 609 checks). */
 export const woSheetPhotoPath = (projectId: string, code: string, week: string, ext: string) =>
   `site-week-sheets/${projectId}/${code}-${week}-${Date.now()}.${ext}`
 
@@ -24,7 +24,7 @@ export const thisMonday = () => mondayOf(isoDay(new Date()))
 
 type WoForSheet = { id: string; code: string | null; title: string; project: string; pm: string | null }
 
-/** Print site job orders' attendance sheets for a week, one page each: our staff on the crew (609). */
+/** Print site work orders' attendance sheets for a week, one page each: our staff on the crew (609). */
 export async function printWoAttendance(wos: WoForSheet | WoForSheet[], week: string) {
   const list = Array.isArray(wos) ? wos : [wos]
   const pages = await Promise.all(list.map(async wo => {
