@@ -1,4 +1,4 @@
-// Printed papers for a job (workshop job order): the job card the lead keeps
+// Printed papers for a job (workshop work order): the work order card the lead keeps
 // and the store sheet that goes to the store with it. Both carry the job's
 // code so what is written on them can be typed back against the job.
 import { COMPANY_NAME } from '@/lib/documentTheme'
@@ -15,7 +15,7 @@ const greg = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB'
 const dual = (d: string) => `${ecAm(d)} <span class="en-i">${greg(d)}</span>`
 
 /**
- * The job card for the lead: the job, the note explaining it, the crew (each
+ * The work order card for the lead: the job, the note explaining it, the crew (each
  * with a box to tick for the day and a signature), and a row for each day
  * where the lead ticks how it stands and writes what was done or what is
  * holding it up.
@@ -28,7 +28,7 @@ function jobCardSection(j: JobForPrint) {
     <tbody>${list.map((n, i) => `<tr><td class="num">${start + i + 1}</td><td>${n ? esc(n) : '<span class="faint">ስም · Name</span>'}</td><td></td></tr>`).join('')}</tbody></table>`
   return `<section class="card">
     <header>
-      <div><b>${COMPANY_NAME}</b><br><span class="t">${bi('የስራ ካርድ', 'Job card')}</span></div>
+      <div><b>${COMPANY_NAME}</b><br><span class="t">${bi('የስራ ካርድ', 'Work order card')}</span></div>
       <div class="right">${j.ref ? `<b>${esc(j.ref)}</b><br>` : ''}${biInline('የታተመበት', 'Printed')} ${dual(addisToday())}</div>
     </header>
     <div class="grid">
@@ -88,7 +88,7 @@ function storeSheetSection(j: JobForPrint) {
   </section>`
 }
 
-/** The job card, the store sheet, or both, as one printable document (each on its own page). */
+/** The work order card, the store sheet, or both, as one printable document (each on its own page). */
 export function jobPrintHtml(j: JobForPrint, what: { card?: boolean; store?: boolean } = { card: true, store: true }) {
   const parts = [what.card !== false ? jobCardSection(j) : '', what.store !== false ? storeSheetSection(j) : ''].filter(Boolean).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>${j.ref ? esc(j.ref) + ' · ' : ''}${esc(j.title)}</title>

@@ -156,7 +156,7 @@ export function jobProblem(a: JobAnswer, d: PayJobs | undefined, quantity: numbe
     if (counted && p?.quantity && quantity && quantity > p.quantity) return `“${p.description}” has ${qtyText(p.quantity)}, less than what is being paid for`
     return null
   }
-  if (!a.jobId) return d.can_make ? 'Pick the job order, or make one' : null
+  if (!a.jobId) return d.can_make ? 'Pick the work order, or make one' : null
   const job = d.jobs.find(j => j.id === a.jobId)
   if (!job) return null
   if (counted && job.items.length && !a.itemId) return 'Pick the part of the job'

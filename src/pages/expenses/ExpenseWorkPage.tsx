@@ -20,7 +20,7 @@ import { hasPayee, payeePayload, type Payee, jobPayload, jobProblem, NO_JOB, qty
 
 type Basis = 'per_day' | 'per_volume' | 'fixed_price'
 
-// Pay for someone's work (618): what, on which job order and part, who, and how
+// Pay for someone's work (618): what, on which work order and part, who, and how
 // the price was agreed. The amount is worked out, never typed next to it.
 export default function ExpenseWorkPage() {
   const navigate = useNavigate()
@@ -109,7 +109,7 @@ export default function ExpenseWorkPage() {
     for (const k of ['expenses', 'expense-approval-queue', 'work-pay-jobs', 'work-orders', 'work-order-payments', 'work-order-items']) qc.invalidateQueries({ queryKey: [k] })
     submitted(toast, `${r.code} sent for approval`, r.waits_for_job
       ? `${r.manager ?? 'Operations'} is asked which job it was for first`
-      : r.job ? `On job order ${r.job}` : 'Finance approves it next')
+      : r.job ? `On work order ${r.job}` : 'Finance approves it next')
     navigate(`/expenses/${r.id}`, { replace: true })
   }
 
@@ -126,7 +126,7 @@ export default function ExpenseWorkPage() {
         <SearchableSelect value={project} onChange={pickProject} options={projectOptions} placeholder="Pick the project" />
       </Ask>
 
-      <Ask label="For which job order?">
+      <Ask label="For which work order?">
         <JobChoice data={project ? jobs : undefined} work={work} quantity={qty} unit={theUnit} counted={basis === 'per_volume'} value={job} onChange={setJob} />
         {picked && part && picked.confirmed_etb && part.done === 0 && picked.items.every(i => i.done === 0) ? (
           <p className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-900/10 dark:text-amber-200">

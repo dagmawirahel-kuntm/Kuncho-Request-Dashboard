@@ -11,7 +11,7 @@ import { closestJobs, NO_JOB, qtyText, type JobAnswer, type JobPart, type NewJob
 const inputCls = 'w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/30 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
 
 /**
- * Which job order a payment is for, and which part of it. The open jobs slide
+ * Which work order a payment is for, and which part of it. The open jobs slide
  * in from the side; with none that fits, the job is made here from what is
  * already typed (618).
  */
@@ -61,19 +61,19 @@ export function JobChoice({ data, work, quantity, unit, counted, value, onChange
         </button>
       ) : data.can_make ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/40 dark:bg-amber-900/10">
-          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">This project has no open job order</p>
+          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">This project has no open work order</p>
           <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">Make one now from what you've filled in. Nothing is typed twice.</p>
-          <button type="button" onClick={startNew} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Make the job order</button>
+          <button type="button" onClick={startNew} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Make the work order</button>
         </div>
       ) : null}
 
       {!value.making && !job && !data.can_make && !data.internal && (
         <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900/40 dark:text-slate-300">
-          {data.jobs.length ? 'Not in the list? Send it without one: ' : 'No open job order on this project yet. Send it anyway: '}
+          {data.jobs.length ? 'Not in the list? Send it without one: ' : 'No open work order on this project yet. Send it anyway: '}
           <b>{data.manager ?? 'operations'}</b> is asked which job it was for, and finance approves it after that.
         </p>
       )}
-      {!value.making && !job && data.internal && <p className="text-xs text-slate-500">This is the company's own cost, so a job order is not needed.</p>}
+      {!value.making && !job && data.internal && <p className="text-xs text-slate-500">This is the company's own cost, so a work order is not needed.</p>}
 
       {open && (
         <JobPanel jobs={closestJobs(data.jobs, work)} value={value} counted={counted} work={work}
@@ -204,7 +204,7 @@ function JobPanel({ jobs, value, counted, work, onClose, onUse, onNew }: {
           {!shown.length && <p className="py-6 text-center text-sm text-slate-500">No job matches “{find}”.</p>}
           {onNew && (
             <button type="button" onClick={onNew} className="flex w-full items-center gap-2 rounded-xl border border-dashed px-3 py-3 text-left text-sm font-medium text-slate-700 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-200">
-              <Plus className="h-4 w-4" /> None of these, make a new job order
+              <Plus className="h-4 w-4" /> None of these, make a new work order
             </button>
           )}
         </div>
@@ -229,7 +229,7 @@ function NewJob({ data, value, onChange, counted, quantity, onCancel }: {
   return (
     <div className="space-y-3 rounded-xl border border-brand/40 bg-brand/5 p-3">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">New job order</p>
+        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">New work order</p>
         <button type="button" onClick={onCancel} className="text-xs font-medium text-slate-500 hover:underline">{data.jobs.length ? 'Pick an open one instead' : 'Cancel'}</button>
       </div>
       <label className="block">

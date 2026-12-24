@@ -107,7 +107,7 @@ export default function WorkshopPackagesPage() {
       tone: whole ? 'slate' : day && day <= today ? 'red' : 'amber', state: day ? `Comes down ${shortDay(day)}` : 'No dismantle day' }]
     if (state === 'dismantle') {
       const t = whole ? woTone(whole, byId) : null
-      return [{ ...base, title: `${pcs} to dismantle`, who: whole ? `${whole.code ?? ''} · ${leadName(whole.assigned_lead_staff_id)}` : 'No dismantle job order', tone: t?.tone ?? 'red', state: t?.label ?? 'Raise the job order' }]
+      return [{ ...base, title: `${pcs} to dismantle`, who: whole ? `${whole.code ?? ''} · ${leadName(whole.assigned_lead_staff_id)}` : 'No dismantle work order', tone: t?.tone ?? 'red', state: t?.label ?? 'Raise the work order' }]
     }
     if (state === 'to_return') return [{ ...base, title: `${pcs} to bring back`, who: 'Book the return trip', tone: 'amber', state: PIECE_STATE.to_return.label }]
     return [{ ...base, title: `${pcs} back, to check`, who: 'Reuse, repair or dispose', tone: 'amber', state: PIECE_STATE.to_check.label }]

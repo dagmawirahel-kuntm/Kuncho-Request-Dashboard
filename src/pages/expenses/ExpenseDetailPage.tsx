@@ -384,7 +384,7 @@ export default function ExpenseDetailPage() {
   const prDocument = useMemo(() => {
     if (!expense) return null
     const isVolume = requisitionInfo?.payment_basis === 'per_volume'
-    // Paid straight on a job order (618): its own unit, or the job as one.
+    // Paid straight on a work order (618): its own unit, or the job as one.
     const unitLabel = isVolume ? (requisitionInfo?.volume_unit ?? 'units')
       : paidWork?.basis === 'per_volume' ? (paidWork.unit ?? 'units') : paidWork?.basis === 'fixed_price' ? (paidWork.unit ?? 'job') : 'days'
     const fuelLiters = expense.fuel_liters == null ? null : Number(expense.fuel_liters)

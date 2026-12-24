@@ -8,7 +8,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { BudgetGroupBar } from '@/components/shared/BudgetGroupBar'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { TrainerHintBanner } from '@/components/shared/TrainerHintBanner'
-import { ScheduleSection } from '@/components/projects/ScheduleSection'
+import { ProjectPlanTab } from '@/components/projects/workspace/ProjectPlanTab'
 import { BoqSection } from '@/components/projects/BoqSection'
 import { PaymentMilestonesSection } from '@/components/projects/PaymentMilestonesSection'
 import { ProjectVariationsPanel } from '@/components/projects/ProjectVariationsPanel'
@@ -33,7 +33,7 @@ import type {
 } from '@/types/database'
 import {
   ShieldCheck, Package, HardHat, Pencil, X, Plus, History, Check, Trash2, UserPlus, PackageOpen, Hammer,
-  CalendarDays, Wallet, Users, Banknote, Layers, ShoppingCart, Truck, Receipt, MoreHorizontal, Flag,
+  CalendarDays, Wallet, Users, Banknote, Layers, ShoppingCart, Truck, Receipt, MoreHorizontal, Flag, Boxes,
 } from 'lucide-react'
 
 type ProjectDetail = Project & {
@@ -56,11 +56,12 @@ const STAGE_STEPS: { stage: ProjectStage; label: string }[] = [
 
 // Five tabs, the way work runs (594). Old links (?tab=budget, #closing …)
 // land on the tab that now holds what they pointed at.
-const PROJECT_TABS = ['today', 'spending', 'crew', 'money', 'scope'] as const
+// The Plan tab (626) holds the job's work plan, and the older Schedule where a job still has one.
+const PROJECT_TABS = ['today', 'plan', 'spending', 'crew', 'money', 'scope'] as const
 type ProjectTab = typeof PROJECT_TABS[number]
 const OLD_TABS: Record<string, ProjectTab> = {
   overview: 'today', summary: 'today', activity: 'today', budget: 'spending', team: 'crew',
-  variations: 'money', payments: 'money', boq: 'scope', schedule: 'scope', materials: 'scope', closing: 'scope', stage: 'scope',
+  variations: 'money', payments: 'money', boq: 'scope', schedule: 'plan', workplan: 'plan', 'work-plan': 'plan', materials: 'scope', closing: 'scope', stage: 'scope',
 }
 const HEALTH_OPTIONS: ProjectHealth[] = ['On Track', 'At Risk', 'Off Track']
 
@@ -913,6 +914,7 @@ export default function ProjectWorkspacePage() {
   const delivered = !!project.delivered_at
   const tabs: TabDef<ProjectTab>[] = [
     { id: 'today', label: 'Today', icon: CalendarDays },
+    { id: 'plan', label: 'Plan', icon: Boxes },
     { id: 'spending', label: 'Spending', icon: Wallet },
     { id: 'crew', label: 'Crew', icon: Users },
     { id: 'money', label: 'Client & money', icon: Banknote },
@@ -1013,6 +1015,8 @@ export default function ProjectWorkspacePage() {
 
       {tab === 'today' && overview && <ProjectTodayTab o={overview} moneyIn={moneyIn} goTo={setTab} />}
 
+      {tab === 'plan' && <ProjectPlanTab projectId={id!} projectName={project.project_name} />}
+
       {tab === 'spending' && overview && (
         <ProjectSpendingTab o={overview} moneyIn={moneyIn} filter={spendFilter} onFilter={f => setTab('spending', f === 'all' ? undefined : f)}
           budget={<ProjectBudgetSection project={project} canManageBudget={canManageBudget} />} />
@@ -1040,7 +1044,6 @@ export default function ProjectWorkspacePage() {
         <div className="space-y-4">
           <div id="section-closing"><ProjectClosingPanel projectId={id!} /></div>
           <div id="section-boq"><BoqSection projectId={id!} projectName={project.project_name} /></div>
-          <div id="section-schedule"><ScheduleSection projectId={id!} projectName={project.project_name} /></div>
           <div id="section-materials" className="space-y-4">
             <MaterialsBalanceSection projectId={id!} />
             <ReturnToStockSection projectId={id!} projectManagerId={project.project_manager_id ?? null} />

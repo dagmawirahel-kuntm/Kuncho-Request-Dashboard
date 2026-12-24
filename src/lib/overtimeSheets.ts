@@ -177,7 +177,7 @@ export function useOtCrew() {
 }
 
 export type PrintGroup = { work_date: string; project: string; kinds: OtKind[]; hours: number; task: string; names: string[]; job?: string }
-/** A blank form printed for one job order: its code and title, project and crew filled in. */
+/** A blank form printed for one work order: its code and title, project and crew filled in. */
 export type PrintJob = { code: string | null; title: string; project: string }
 
 /**
@@ -208,7 +208,7 @@ export function overtimeFormHtml(sheet: { ref: string; written_by: string } | nu
       <div class="grid">
         <div><label>${bi('ቀን', 'Date')}</label><div class="field">${g.work_date ? fmt(g.work_date) : ''}</div></div>
         <div class="wide"><label>${bi('ፕሮጀክት', 'Project')}</label><div class="field">${esc(g.project)}</div></div>
-        <div class="wide"><label>${forJob || g.job ? bi('የስራ ትዕዛዝ', 'Job order') : bi('የስራ ትዕዛዝ (ካለ)', 'Job order (if any)')}</label><div class="field${forJob ? ' job' : ''}">${esc(g.job ?? '')}</div></div>
+        <div class="wide"><label>${forJob || g.job ? bi('የስራ ትዕዛዝ', 'Work order') : bi('የስራ ትዕዛዝ (ካለ)', 'Work order (if any)')}</label><div class="field${forJob ? ' job' : ''}">${esc(g.job ?? '')}</div></div>
         <div><label>${bi('ሰዓት', 'Hours')}</label><div class="field hours">${g.hours || ''}</div></div>
       </div>
       <div class="kinds"><label>${bi('የሰዓቱ አይነት', 'Time')}</label>${OT_KINDS.map(k => `${box(g.kinds.includes(k.value))} ${OT_KIND_AM[k.value]} <span class="en-i">${k.label}</span>`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>

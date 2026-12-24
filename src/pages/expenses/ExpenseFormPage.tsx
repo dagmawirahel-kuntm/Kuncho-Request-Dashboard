@@ -1016,7 +1016,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
             {caught === 'labour' ? "This is someone's work" : 'This is transport'}{!caughtByLedger && <span className="font-normal text-slate-600 dark:text-slate-300">, going by what you typed</span>}
           </p>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            {caught === 'labour' ? "It has its own form, with the job order and the quantity, so what the project's work really cost is known." : 'It has its own form, with from, to and the driver, so the trip lands on its project.'} What you filled in comes along.
+            {caught === 'labour' ? "It has its own form, with the work order and the quantity, so what the project's work really cost is known." : 'It has its own form, with from, to and the driver, so the trip lands on its project.'} What you filled in comes along.
           </p>
           <button type="button" onClick={() => moveTo(caught === 'labour' ? 'work' : 'moving')} className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white">{caught === 'labour' ? 'Move it to the work form' : 'Move it to the transport form'}</button>
           {mayStay ? (

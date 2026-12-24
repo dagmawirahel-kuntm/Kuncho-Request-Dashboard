@@ -19,7 +19,7 @@ const addDays = (n: number) => { const d = new Date(addisToday() + 'T00:00:00');
  * A workshop job, laid out like the overtime sheet: what the job is, the
  * project, when it's due, who leads it, a note explaining the work, and the
  * crew ticked on a list. It becomes a work order with its crew; the printed
- * job card goes to the lead, who ticks how it stands at the end of each day,
+ * work order card goes to the lead, who ticks how it stands at the end of each day,
  * and the store sheet goes to the store with it.
  */
 export default function WorkshopJobPage() {
@@ -71,7 +71,7 @@ export default function WorkshopJobPage() {
     }
     for (const k of ['work-orders', 'work-order-board', 'work-order-crew', 'open-work-orders']) qc.invalidateQueries({ queryKey: [k] })
     toast(`Workshop job ${code ?? ''} registered`, 'success')
-    if (andPrint && !printHtml(card(code))) toast('Allow pop-ups to print the job card and store sheet', 'error')
+    if (andPrint && !printHtml(card(code))) toast('Allow pop-ups to print the work order card and store sheet', 'error')
     navigate(`/work-orders/${woId}`)
   }
 
@@ -84,7 +84,7 @@ export default function WorkshopJobPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">The work you have in hand for the workshop, and who will work on it. The lead reports on it at the end of each day.</p>
         </div>
         <button onClick={() => { if (!printHtml(card(null))) toast('Allow pop-ups to print', 'error') }}
-          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs text-slate-700 dark:border-slate-600 dark:text-slate-200"><Printer className="h-3.5 w-3.5" /> Print job card + store sheet</button>
+          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs text-slate-700 dark:border-slate-600 dark:text-slate-200"><Printer className="h-3.5 w-3.5" /> Print work order card + store sheet</button>
       </div>
 
       <section className="overflow-hidden rounded-xl border bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
@@ -124,7 +124,7 @@ export default function WorkshopJobPage() {
         <button onClick={() => save(false)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-sm text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200">
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Register the job</button>
         <button onClick={() => save(true)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3.5 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
-          <Printer className="h-4 w-4" /> Register and print job card + store sheet</button>
+          <Printer className="h-4 w-4" /> Register and print work order card + store sheet</button>
       </div>
     </div>
   )

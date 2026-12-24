@@ -134,16 +134,15 @@ export const navGroups: NavGroup[] = [
       // Matches sdr_pm_read/sdr_exec_all on site_daily_reports — finance
       // has no read grant on that table, so it's left off here. Anyone who
       // manages a project sees it whatever their app role.
-      { label: 'Site Daily Reports', to: '/site-foreman/reports', icon: ClipboardCheck, roles: ['admin', 'executive', 'project_manager', 'operations_manager'], showIfAssignedProjectManager: true },
       { label: 'Cost Watch', to: '/cost-watch', icon: TrendingUp, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager'], showIfAssignedProjectManager: true },
       { label: 'Variations', to: '/variations', icon: GitPullRequestArrow, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'sales'] },
       { label: 'Subcontracts', to: '/subcontracts', icon: HardHat, roles: ['admin', 'executive', 'finance', 'project_manager', 'procurement_officer', 'operations_manager'] },
       { label: 'Work Orders', to: '/work-orders', icon: Hammer, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
       { label: 'Control panel', to: '/control-panel', icon: Settings, roles: ['admin', 'operations_manager'] },
+      // (626) Off the menu, never filled in: Workshop Day Sheet (/workshop/sheet), Design Packages (/design),
+      // Site Daily Reports and the foreman's Daily Site Report (/site-foreman/…). Their pages still open by link.
       { label: 'Work Plans', to: '/work-plans', icon: Boxes, roles: ['admin', 'executive', 'finance', 'project_manager', 'operations_manager', 'technician'] },
       { label: 'My Stages', to: '/work-plans/mine', icon: ListChecks, roles: [], showIfPlanLead: true },
-      { label: 'Workshop Day Sheet', to: '/workshop/sheet', icon: ClipboardCheck },
-      { label: 'Design Packages', to: '/design', icon: PenTool },
       // Three queues, one per approval step: the PM's, finance's, then the
       // executive's. Admin sees the last two, so they carry the step.
       { label: 'BOQ Change Orders', to: '/pm/boq-change-orders', icon: FileText, roles: ['project_manager', 'operations_manager'], showIfAssignedProjectManager: true },
@@ -156,7 +155,6 @@ export const navGroups: NavGroup[] = [
       // assignment. Every item is gated by showIfSiteForeman + an empty
       // roles array so the "no roles = show to everyone" default doesn't
       // fire — the derived flag must match.
-      { subgroup: 'On site', label: 'Daily Site Report', to: '/site-foreman/daily-report', icon: ClipboardCheck, roles: [], showIfSiteForeman: true },
       { subgroup: 'On site', label: 'Record Labour', to: '/labour/record', icon: Clock, roles: [], showIfSiteForeman: true },
       { subgroup: 'On site', label: 'Worker Details', to: '/labour/workers', icon: IdCard, roles: [], showIfSiteForeman: true },
       { subgroup: 'My sites', label: 'Worker Details', to: '/labour/workers', icon: IdCard, roles: ['project_manager', 'operations_manager'], showIfAssignedProjectManager: true },
