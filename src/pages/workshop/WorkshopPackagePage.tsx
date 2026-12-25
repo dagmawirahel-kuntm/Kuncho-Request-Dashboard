@@ -12,11 +12,12 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
   PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, fromKit, dismantleOrderHref, eventDays, isFinished, leadLoads, returnTripHref, nextSteps, orderDue, orderPct, planColors, planDue, planSummary, timingSteps, todayISO,
   usePieceTrips, pieceFromOrder, pieceLabel, piecesView, useAllPackages, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
-  type BuildStage, type PackageStage, type PieceTrip, type PieceView, type StageOrder, type WorkshopPiece,
+  type BuildStage, type PackageStage, type PieceOrigin, type PieceTrip, type WorkshopPackage, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 import { DismantleDialog, EventCells, EventDialog, EventStrip } from './EventStages'
 import { TripLine } from '@/components/workshop/TripLine'
 import { BoqPiecesDialog } from '@/components/workshop/BoqPiecesDialog'
+import { EventRuns, OriginFields, joinFrom, notInRun, splitFrom, useOriginLine } from '@/components/workshop/PieceOrigin'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
@@ -128,6 +129,8 @@ export function WorkPlanView({ id, embedded = false }: { id: string | undefined;
     },
     staleTime: 300000,
   })
+
+  const originLine = useOriginLine(data?.pieces ?? NO_PIECES)
 
   if (isLoading) return <p className="p-6 text-sm text-slate-500">Loading…</p>
   if (error) return <p className="p-6 text-sm text-red-600">{(error as Error).message}</p>
@@ -249,6 +252,7 @@ export function WorkPlanView({ id, embedded = false }: { id: string | undefined;
           <>
           {isEvent && <EventStrip pkg={pkg} project={project} views={views} byId={byId} trips={trips} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
             onPickDismantle={() => setPickDismantle(true)} />}
+          {isEvent && <EventRuns pkg={pkg} pieces={data.pieces} canArrange={canArrange} />}
           <StageScroller col={isEvent ? firstCol : 1}>
             <div className={`space-y-2 p-4 ${isEvent ? 'md:min-w-[1580px]' : 'md:min-w-[1040px]'}`}>
               {isEvent && (
@@ -263,7 +267,7 @@ export function WorkPlanView({ id, embedded = false }: { id: string | undefined;
                 {(isEvent ? STAGE_COLS : STAGE_COLS.slice(0, 5)).map((t, i) => <span key={t} data-col={i + 1} className={i === 5 ? 'border-l-2 border-blue-200 pl-3 dark:border-blue-900' : ''}>{i + 1} · {t}</span>)}
               </div>
               {views.map(v => (
-                <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} pkg={pkg} trips={trips} today={today} clash={clashPieces.has(v.piece.id)}
+                <PieceRow key={v.piece.id} v={v} byId={byId} leadName={leadName} canArrange={canArrange} busy={busy} pkg={pkg} trips={trips} today={today} clash={clashPieces.has(v.piece.id)} originLine={originLine}
                   onEdit={() => setEditing(v.piece)} onPlace={(wo, stage) => setPlacing({ wo, pieceId: v.piece.id, stage })} onSkip={(stage, on) => skip(v.piece, stage, on)}
                   onQc={undo => signQc(v.piece, undo)} onDelivered={undo => delivered(v.piece, undo)}
                   after={isEvent ? <EventCells pkg={pkg} project={project} v={v} byId={byId} trips={trips} leadName={leadName} canArrange={canArrange} canReturn={canReturn} busy={busy} run={run}
@@ -417,9 +421,11 @@ function StageScroller({ col, children }: { col: number; children: ReactNode }) 
   return <div ref={ref} className="overflow-x-auto">{children}</div>
 }
 
-function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clash, after, onEdit, onPlace, onSkip, onQc, onDelivered }: {
+function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clash, after, originLine, onEdit, onPlace, onSkip, onQc, onDelivered }: {
   v: PieceView; byId: Map<string, StageOrder>; leadName: (id: string | null) => string; canArrange: boolean; busy: boolean
-  pkg: { id: string; project_id: string }; trips: Map<string, PieceTrip>; today: string; clash: boolean
+  pkg: Pick<WorkshopPackage, 'id' | 'project_id' | 'run_no' | 'run_started_at'>; trips: Map<string, PieceTrip>; today: string; clash: boolean
+  /** Where the piece comes from (627), as one line. */
+  originLine: (p: WorkshopPiece) => string | null
   /** An event plan's stages 6 to 9, after QC in the same row. */
   after?: ReactNode
   onEdit: () => void; onPlace: (wo: StageOrder | null, stage: BuildStage) => void; onSkip: (stage: SkipStage, on: boolean) => void; onQc: (undo: boolean) => void; onDelivered: (undo: boolean) => void
@@ -516,6 +522,8 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clas
       <div className={`flex flex-col justify-center gap-1 ${after ? `${STICKY} md:bg-white md:pr-2 md:shadow-[6px_0_6px_-6px_rgba(0,0,0,0.15)] md:dark:bg-slate-800` : ''}`}>
         <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{pieceLabel(p)}</span>
         {kit && <span className="text-xs text-slate-500">From the job's kit</span>}
+        {originLine(p) && <span className="text-xs text-slate-500">{originLine(p)}</span>}
+        {notInRun(pkg, p) && <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Not in run {pkg.run_no}: stayed in the store</span>}
         {flag && <span className={`text-xs font-semibold ${flag.cls}`}>{flag.text}</span>}
         <span><Pill tone={st.tone}>{st.label}</Pill></span>
         {canArrange && <button onClick={onEdit} className="self-start text-xs text-slate-500 hover:text-brand hover:underline">Edit piece</button>}
@@ -645,17 +653,27 @@ function PieceDialog({ piece, packageId, hasOrders, onClose, onSaved }: { piece:
   const [noFinishing, setNoFinishing] = useState(piece?.no_finishing ?? false)
   const [noDelivery, setNoDelivery] = useState(piece?.no_delivery ?? false)
   const [noInstall, setNoInstall] = useState(piece?.no_install ?? false)
+  // Where it comes from (627): new, reused as it is, or remodeled from an earlier structure.
+  const [origin, setOrigin] = useState<PieceOrigin>(piece?.origin ?? 'new')
+  const [from, setFrom] = useState<string | null>(joinFrom(piece))
+  const pickOrigin = (o: PieceOrigin) => { setOrigin(o); if (o !== 'new') setMadeBefore(true); if (o === 'reused') setNoFinishing(true) }
   const [busy, setBusy] = useState(false)
   // Built on site: nothing is fabricated in the workshop or delivered.
   const onSite = madeBefore && noDelivery
   async function save() {
     setBusy(true)
-    const { error } = await supabase.rpc('save_workshop_piece', {
+    const { data: savedId, error } = await supabase.rpc('save_workshop_piece', {
       p_package: packageId, p_id: piece?.id ?? null, p_name: name.trim(), p_quantity: qty ? Number(qty) : null,
       p_made_before: madeBefore, p_no_finishing: noFinishing, p_no_delivery: noDelivery, p_no_install: noInstall,
     })
+    if (error) { setBusy(false); toast(error.message, 'error'); return }
+    const id = piece?.id ?? (savedId as string | null)
+    if (id && (origin !== (piece?.origin ?? 'new') || from !== joinFrom(piece))) {
+      const f = splitFrom(from)
+      const { error: e2 } = await supabase.rpc('set_workshop_piece_origin', { p_piece: id, p_origin: origin, p_from_piece: f.piece, p_from_type: f.type })
+      if (e2) { setBusy(false); toast(`Saved, but not where it comes from: ${e2.message}`, 'error'); onSaved(); return }
+    }
     setBusy(false)
-    if (error) { toast(error.message, 'error'); return }
     onSaved()
   }
   async function remove() {
@@ -676,6 +694,7 @@ function PieceDialog({ piece, packageId, hasOrders, onClose, onSaved }: { piece:
         <div><span className={label}>Piece</span><input className={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Barstools" /></div>
         <div><span className={label}>How many</span><input className={input} inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="—" /></div>
       </div>
+      <OriginFields pieceId={piece?.id ?? null} origin={origin} from={from} onOrigin={pickOrigin} onFrom={setFrom} />
       <button type="button" onClick={() => { const on = !onSite; setMadeBefore(on); setNoDelivery(on) }}
         className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${onSite ? 'border-brand bg-brand/5 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>
         Built on site <span className="block text-xs font-normal text-slate-500">No workshop fabrication and nothing to deliver: its work is the install</span>
