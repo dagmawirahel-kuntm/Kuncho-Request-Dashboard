@@ -395,7 +395,7 @@ const STATE_COL: Partial<Record<PieceView['state'], number>> = {
  * A stage's work orders in the order they are done: one that comes after
  * another in the same stage (paint after the sanding) goes below it.
  */
-function inChain(list: StageOrder[]) {
+export function inChain(list: StageOrder[]) {
   const ids = new Set(list.map(w => w.id))
   const out: StageOrder[] = []
   const add = (w: StageOrder) => {
