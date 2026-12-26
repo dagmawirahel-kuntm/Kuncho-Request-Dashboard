@@ -852,17 +852,15 @@ function PurchaseRequestFormBody({
     if (err) { setSaving(false); setError(err.message); toast(err.message, 'error'); return }
     const orderId = isEdit ? id! : (saved as any).id
 
-    // Sync line items: delete removed rows, upsert the rest
+    // Sync line items: save the lines first, then take out the removed ones,
+    // so a refused save never loses a line.
     const existingDbIds = existingItems.map(i => i.id)
     const keepIds = filledLines.filter(l => l.dbId).map(l => l.dbId!)
     const removeIds = existingDbIds.filter(id => !keepIds.includes(id))
 
-    if (removeIds.length > 0) {
-      await supabase.from('order_items').delete().in('id', removeIds)
-    }
-
     const toUpsert = filledLines.map((l, i) => ({
-      ...(l.dbId ? { id: l.dbId } : {}),
+      // Every line has an id: old and new lines are saved in one go.
+      id: l.dbId ?? crypto.randomUUID(),
       order_id: orderId,
       sub_category_id: l.sub_category_id,
       stock_item_id: l.stock_item_id,
@@ -882,6 +880,13 @@ function PurchaseRequestFormBody({
 
     const { data: savedItems, error: itemErr } = await supabase.from('order_items').upsert(toUpsert).select('id, stock_item_id, status')
     if (itemErr) { setSaving(false); setError(itemErr.message); toast(itemErr.message, 'error'); return }
+    if (removeIds.length > 0) {
+      const { error: delErr } = await supabase.from('order_items').delete().in('id', removeIds)
+      if (delErr) {
+        const msg = `The rest is saved, but a removed line couldn't be taken off: ${delErr.message}`
+        setSaving(false); setError(msg); toast(msg, 'error'); return
+      }
+    }
 
     // Materials stock-first check — automatic, no extra click, but no
     // longer draws stock down on its own. It only FLAGS a line as
