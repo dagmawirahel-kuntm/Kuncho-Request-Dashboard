@@ -83,9 +83,17 @@ export default function ExecDashboardPage() {
     catch (e) { toast((e as Error).message, 'error') }
   }
 
+  // (628) Refreshed every hour by the database; the age reads in plain units.
   const refreshedMinutesAgo = lastRefresh
     ? Math.round((Date.now() - new Date(lastRefresh.refreshed_at).getTime()) / 60000)
     : null
+  const refreshedLabel = refreshedMinutesAgo == null ? 'Not yet refreshed'
+    : refreshedMinutesAgo < 1 ? 'Refreshed just now'
+    : refreshedMinutesAgo < 60 ? `Refreshed ${refreshedMinutesAgo} min ago`
+    : refreshedMinutesAgo < 48 * 60 ? `Refreshed ${Math.round(refreshedMinutesAgo / 60)} h ago`
+    : `Refreshed ${Math.round(refreshedMinutesAgo / 1440)} days ago`
+  // More than two missed hourly refreshes: say so, so nobody reads old figures as today's.
+  const refreshLate = refreshedMinutesAgo != null && refreshedMinutesAgo > 150
 
   return (
     <div className="space-y-5">
@@ -94,10 +102,8 @@ export default function ExecDashboardPage() {
         <div>
           <h1 className="text-lg font-bold text-slate-800 dark:text-slate-100">Kuncho Executive View</h1>
           <p className="text-[11px] text-slate-500">
-            {refreshedMinutesAgo == null
-              ? 'Not yet refreshed'
-              : refreshedMinutesAgo === 0 ? 'Refreshed just now'
-              : `Refreshed ${refreshedMinutesAgo} min ago`}
+            <span className={refreshLate ? 'text-red-600 font-medium' : ''}>{refreshedLabel}</span>
+            {refreshLate ? ' (it should update every hour)' : ' · updates every hour'}
             {' · '}
             {counts.red > 0 ? <span className="text-red-600 font-medium">{counts.red} red</span> : <span className="text-emerald-600">0 red</span>}
             {' · '}<span className="text-amber-600">{counts.yellow} yellow</span>
