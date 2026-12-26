@@ -5,11 +5,11 @@ import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { Panel } from '@/components/record/Record'
 import { ScheduleSection } from '@/components/projects/ScheduleSection'
-import { WorkPlanView } from '@/pages/workshop/WorkshopPackagePage'
+import { PlanOverview } from '@/components/workshop/PlanOverview'
 import { PACKAGE_KEYS, useCanArrangePackages, useProjectPackage } from '@/lib/workshopPackages'
 
 // The job's Plan tab (626): its work plan, right on the job's page, so
-// nobody hunts for it in the menu. A job with no plan can start one here.
+// nobody hunts for it in the menu. Laid out as a grid, a board, or stage by stage. A job with no plan can start one here.
 // The older Schedule shows here only for the few jobs that still have one;
 // new work goes on the plan.
 
@@ -45,7 +45,7 @@ export function ProjectPlanTab({ projectId, projectName }: { projectId: string; 
   return (
     <div className="space-y-4">
       {isLoading ? <p className="p-6 text-sm text-slate-500">Loading…</p>
-        : plan ? <WorkPlanView id={plan.id} embedded />
+        : plan ? <PlanOverview id={plan.id} />
         : (
           <Panel title="Work plan" icon={Boxes}>
             <p className="text-sm text-slate-600 dark:text-slate-300">
