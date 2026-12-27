@@ -18,7 +18,9 @@ export default function OverviewDashboardPage() {
   const { data } = useQuery({
     queryKey: ['dashboard-overview'],
     queryFn: async () => {
-      const [expenses, orders, transport, sales, vendors, staff, projects] = await Promise.all([
+      const [pendingTotals, expenses, orders, transport, sales, vendors, staff, projects] = await Promise.all([
+        // (628) Counted in the database: one rule for "paid out", and no 1,000-row cap.
+        supabase.from('v_expense_pending_totals').select('pending_count').single(),
         supabase.from('expenses').select('id, amount_etb, payment_status, item_service_description, created_at').eq('is_archived', false),
         supabase.from('orders').select('id, status, order_name, created_at').eq('is_archived', false),
         supabase.from('transportation_requests').select('id, amount, payment_status, request_name, created_at'),
@@ -28,6 +30,7 @@ export default function OverviewDashboardPage() {
         supabase.from('projects').select('id, project_name, active_for_year, created_at, is_internal'),
       ])
       return {
+        pendingExpenseCount: Number(pendingTotals.data?.pending_count ?? 0),
         expenses: (expenses.data ?? []) as unknown as ExpenseRow[],
         orders: (orders.data ?? []) as OrderRow[],
         transport: (transport.data ?? []) as TransportRow[],
@@ -46,7 +49,7 @@ export default function OverviewDashboardPage() {
   const sales = data?.sales ?? []
   const projects = data?.projects ?? []
 
-  const pendingExpenses = expenses.filter(e => !e.payment_status).length
+  const pendingExpenses = data?.pendingExpenseCount ?? 0
   const pendingOrders = orders.filter(o => o.status === 'pending').length
   const pendingTransport = transport.filter(t => !t.payment_status).length
   const totalSales = sales.reduce((sum, s) => sum + (s.amount ?? 0), 0)
