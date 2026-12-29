@@ -207,6 +207,8 @@ export interface Project {
   id: string
   project_name: string
   department: string | null
+  /** Migration 630: the department that owns the job; department above follows its name. */
+  lead_department_id?: string | null
   start_date: string | null
   active_for_year: boolean
   project_manager_id: string | null
@@ -3030,7 +3032,37 @@ export interface Contract {
 }
 export type ContractInsert = Omit<Contract, 'id' | 'created_at' | 'updated_at'>
 
-export type OpportunityStage = 'lead' | 'qualified' | 'site_visit' | 'quoted' | 'negotiating' | 'won' | 'lost'
+/** Migration 630: enquiry > design_quote > quote_sent > won > handed_over, or lost. The first five old names stay until the clean-up moves them. */
+export type OpportunityStage = 'enquiry' | 'design_quote' | 'quote_sent' | 'won' | 'handed_over' | 'lost'
+  | 'lead' | 'qualified' | 'site_visit' | 'quoted' | 'negotiating'
+/** What kind of job a deal is (630); it names the lead department. */
+export type DealNature = 'event' | 'interior_fitout' | 'residential_build' | 'corporate_build' | 'workshop_piece' | 'leather_goods'
+export type JobDepartmentCode = 'mice' | 'interiors' | 'projects' | 'workshop' | 'leather'
+/** What proved the win (630). */
+export type WonProof = 'client_po' | 'signed_contract' | 'advance_paid' | 'proof_to_follow'
+/** A line of client work with its head (job_departments, 630). Not the org chart's departments. */
+export interface JobDepartment {
+  id: string
+  code: JobDepartmentCode
+  name: string
+  head_title: string
+  head_staff_id: string | null
+  owns: string
+  sort_order: number
+}
+export interface ClientPo {
+  id: string
+  client_id: string
+  opportunity_id: string | null
+  project_id: string | null
+  po_number: string
+  po_value: number | null
+  po_date: string | null
+  document_url: string | null
+  document_name: string | null
+  notes: string | null
+  created_at: string
+}
 /** Where a deal came from (migration 330). */
 export type OpportunitySource = 'word_of_mouth' | 'associate' | 'repeat_client' | 'tender' | 'other'
 export interface Opportunity {
@@ -3053,11 +3085,20 @@ export interface Opportunity {
   next_step?: string | null
   next_step_due?: string | null
   win_chance?: number | null
+  /** Migration 630: the job's nature and departments, its project and what proved the win. */
+  nature?: DealNature | null
+  lead_department_id?: string | null
+  support_department_ids?: string[]
+  project_id?: string | null
+  won_proof?: WonProof | null
+  won_proof_note?: string | null
+  won_at?: string | null
+  handed_over_at?: string | null
   stage_changed_at: string | null
   created_at: string
   updated_at: string
 }
-export type OpportunityInsert = Omit<Opportunity, 'id' | 'created_at' | 'updated_at' | 'stage_changed_at'>
+export type OpportunityInsert = Omit<Opportunity, 'id' | 'created_at' | 'updated_at' | 'stage_changed_at' | 'won_proof' | 'won_proof_note' | 'won_at' | 'handed_over_at'>
 
 // ── HR & People ───────────────────────────────────────────────────
 export type LeaveType = 'annual' | 'sick' | 'unpaid' | 'maternity' | 'paternity' | 'marriage' | 'compassionate' | 'other'
@@ -3682,6 +3723,8 @@ export interface WorkOrder {
   target_completion_date: string | null
   /** The day the work began; null when it hasn't, or nobody recorded it (629). */
   started_on?: string | null
+  /** The department doing this work (630); set from the type and the job when left empty. */
+  department_id?: string | null
   property_id: string | null
   current_progress_pct: number
   created_at: string

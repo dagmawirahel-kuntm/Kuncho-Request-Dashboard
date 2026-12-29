@@ -1,6 +1,7 @@
 import { AlertTriangle, Activity, Briefcase, ClipboardCheck, Copy, ShieldAlert, GitPullRequestArrow, HardHat, Package, PackageCheck, ShoppingCart, Truck, Users, UserX, UserCog, Wrench, Handshake, PenTool, FileText } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { OPEN_STAGES } from '@/lib/salesJourney'
 import { QueryListWidget, type ListRow } from '../WidgetCard'
 import { groupDuplicates, type DuplicatePair, type StockUsageRow } from '@/lib/stockDuplicates'
 import { KIND_META } from '@/lib/opsHealth'
@@ -360,7 +361,7 @@ export function SalesPipeline() {
       title="Open opportunities" icon={Handshake} to="/opportunities" queryKey={['opps']} empty="No open opportunities."
       fetch={async () => {
         const { data, error } = await supabase.from('opportunities').select('id, title, prospect_name, stage, estimated_value, expected_close_date, clients(client_name)')
-          .in('stage', ['lead', 'qualified', 'quoted']).order('expected_close_date', { nullsFirst: false })
+          .in('stage', OPEN_STAGES).order('expected_close_date', { nullsFirst: false })
         if (error) throw error
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const rows = (data ?? []) as any[]

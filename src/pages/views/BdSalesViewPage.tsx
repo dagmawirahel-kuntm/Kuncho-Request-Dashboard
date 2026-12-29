@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { OPEN_STAGES } from '@/lib/salesJourney'
 import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -11,7 +12,6 @@ import { Target, FileSignature, TrendingUp, ArrowRight } from 'lucide-react'
 type OpportunityRow = Opportunity & { clients: { client_name: string } | null }
 type ContractRow = Contract & { clients: { client_name: string } | null }
 
-const OPEN_STAGES = ['lead', 'qualified', 'quoted']
 const PIPELINE_STATUSES: SaleLifecycleStatus[] = ['Draft', 'Invoiced', 'Paid']
 
 function SectionCard({ title, icon: Icon, to, children }: { title: string; icon: React.ElementType; to: string; children: React.ReactNode }) {

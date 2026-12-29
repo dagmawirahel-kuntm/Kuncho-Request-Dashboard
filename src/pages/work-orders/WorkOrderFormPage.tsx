@@ -17,6 +17,7 @@ import { UNITS, type WorkOrderItem } from '@/lib/workOrders'
 import { useRoles } from '@/lib/roles'
 import { WORK_PRESETS } from '@/lib/workOrderPresets'
 import { formatDate } from '@/lib/utils'
+import { useJobDepartments } from '@/lib/jobDepartments'
 import { PACKAGE_KEYS, STAGE_LABEL, pieceLabel, useProjectPackage, type PackageStage, type WorkshopPiece } from '@/lib/workshopPackages'
 import {
   Plus, X, GripVertical, Save, Hammer, HardHat, ListChecks, Users, CalendarClock, FileText, AlertCircle,
@@ -80,7 +81,8 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
   const [form, setForm] = useState<Partial<WorkOrderInsert>>(
     record
       ? { project_id: record.project_id, work_type: record.work_type, title: record.title ?? '', scope_of_work: record.scope_of_work === record.title ? '' : record.scope_of_work,
-          assigned_lead_staff_id: record.assigned_lead_staff_id, target_completion_date: record.target_completion_date, property_id: record.property_id }
+          assigned_lead_staff_id: record.assigned_lead_staff_id, target_completion_date: record.target_completion_date, property_id: record.property_id,
+          department_id: record.department_id ?? null }
       : { work_type: 'site', project_id: searchParams.get('project_id') ?? undefined, title: searchParams.get('title') ?? '', scope_of_work: '',
           target_completion_date: searchParams.get('target') ?? undefined }
   )
@@ -202,6 +204,9 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
   const filled = items.filter(i => i.description.trim())
   const byAmount = filled.filter(i => parseFloat(i.quantity) > 0).length
 
+  // Migration 630: the department doing the work. Empty: workshop orders go to
+  // Workshop Production, site orders to the job's lead department.
+  const { data: jobDepts = [] } = useJobDepartments()
   async function handleSave() {
     setError('')
     const title = (form.title ?? '').trim()
@@ -328,6 +333,13 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
                   </div>
                 </Field>
               )}
+              <Field label="Done by" hint="The department doing this work. Its cost counts under that department, at cost on this job">
+                <select className="w-full rounded-md border px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                  value={form.department_id ?? ''} onChange={e => set('department_id', e.target.value || null)}>
+                  <option value="">{form.work_type === 'workshop' ? 'Workshop Production (default)' : "The job's lead department (default)"}</option>
+                  {jobDepts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </Field>
               {form.work_type === 'workshop' && workshopOptions.length > 0 && (
                 <Field label="Which workshop">
                   <Segmented value={form.property_id ?? ''} onChange={v => set('property_id', v || null)} ariaLabel="Which workshop" size="sm"

@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
-import { OPEN_STAGES, SOURCE_LABEL, STAGE_BY_VALUE } from '@/lib/salesJourney'
+import { OPEN_STAGES, SOURCE_LABEL, STAGE_BY_VALUE, isWon } from '@/lib/salesJourney'
 import type { ClientRelationshipRow, SalesChecklistItem, SalesEngagementRow } from '@/types/database'
 import { KpiCard } from '@/components/shared/KpiCard'
 import { getClientLogoUrl } from '@/hooks/useClientLogo'
@@ -97,7 +97,7 @@ export default function SalesJourneyPage() {
 
   const k = useMemo(() => {
     const openDeals = deals.filter(d => OPEN_STAGES.includes(d.stage))
-    const won = deals.filter(d => d.stage === 'won')
+    const won = deals.filter(d => isWon(d.stage))
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
     return {
       pipeline: sum(openDeals.map(d => Number(d.estimated_value ?? 0))),
@@ -130,7 +130,7 @@ export default function SalesJourneyPage() {
   const shown = deals.filter(d =>
     filter === 'all' ? true
       : filter === 'open' ? OPEN_STAGES.includes(d.stage)
-      : filter === 'won' ? d.stage === 'won'
+      : filter === 'won' ? isWon(d.stage)
       : filter === 'missing_docs' ? d.docs_missing > 0
       : Number(d.outstanding) > 0 || Number(d.wht_certificates_due) > Number(d.wht_certificates_collected))
 
@@ -139,7 +139,7 @@ export default function SalesJourneyPage() {
       <ClientAtmosphere palette={peek ? peekWorld.palette : JOURNEY_PALETTE} motes={motes} focusKey={peek?.client_id ?? null} />
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Sales Journey</h1>
+          <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Clients and their deals</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">Every deal from first contact to final payment — the money and the paperwork.</p>
         </div>
         {peek && (

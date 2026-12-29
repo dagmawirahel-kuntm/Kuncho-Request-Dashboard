@@ -147,12 +147,12 @@ export function resolveHint(input: HintInput): TrainerHint | null {
     }
 
     case 'opportunity': {
-      if (input.stage === 'qualified' && !input.hasProforma) {
+      if (['qualified', 'enquiry'].includes(String(input.stage)) && !input.hasProforma) {
         return {
           variant: 'next_step',
           code: 'opportunity.qualified_no_proforma',
           message: 'Prepare a proforma for this opportunity.',
-          why: 'This opportunity is qualified — a proforma gives the client pricing to react to before the deal can move further.',
+          why: 'This deal is at Enquiry — a proforma gives the client pricing to react to before the deal can move further.',
           actionLabel: 'Create Proforma',
           actionRoute: input.clientId ? `/clients/${input.clientId}/proforma` : '/clients',
         }

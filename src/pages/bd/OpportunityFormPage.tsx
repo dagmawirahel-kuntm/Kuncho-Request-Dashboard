@@ -8,7 +8,9 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { TrainerHintBanner } from '@/components/shared/TrainerHintBanner'
 import { resolveHint } from '@/lib/trainerHints'
 import type { Opportunity, OpportunityInsert } from '@/types/database'
-import { SOURCES, STAGES } from '@/lib/salesJourney'
+import { DEAL_OPEN_STAGES, DEPARTMENT_GUIDE, NATURES, SOURCES, STAGE_BY_VALUE, dealStage, isWon } from '@/lib/salesJourney'
+import { useJobDepartments } from '@/lib/jobDepartments'
+import { DealWonPanel } from './DealWonPanel'
 import { useClients, useStaff } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
 import { FileText } from 'lucide-react'
@@ -41,7 +43,7 @@ export default function OpportunityFormPage() {
   })
 
   if (isEdit && isLoading) {
-    return <FormPage title={isEdit ? 'Edit Opportunity' : 'New Opportunity'} backTo="/opportunities" loading onSave={() => {}} />
+    return <FormPage title={isEdit ? 'Deal' : 'New enquiry'} backTo="/sales-hub" loading onSave={() => {}} />
   }
 
   return <OpportunityFormPageBody id={id} record={record} />
@@ -56,6 +58,8 @@ function OpportunityFormPageBody({ id, record }: { id?: string; record?: Opportu
   const qc = useQueryClient()
   const { data: clients = [] } = useClients()
   const { data: staff = [] } = useStaff()
+  const { data: depts = [] } = useJobDepartments()
+  const [showGuide, setShowGuide] = useState(false)
   const clientOptions = useMemo(() => clients.map((c: any) => ({ id: c.id, label: c.client_name })), [clients])
   const staffOptions = useMemo(() => staff.map((s: any) => ({ id: s.id, label: s.employee_name })), [staff])
 
@@ -102,21 +106,39 @@ function OpportunityFormPageBody({ id, record }: { id?: string; record?: Opportu
         next_step: record.next_step ?? null,
         next_step_due: record.next_step_due ?? null,
         win_chance: record.win_chance ?? null,
+        nature: record.nature ?? null,
+        lead_department_id: record.lead_department_id ?? null,
+        support_department_ids: record.support_department_ids ?? [],
       }
-      : { stage: 'lead', client_id: prefillClientId ?? undefined }
+      : { stage: 'enquiry', client_id: prefillClientId ?? undefined, support_department_ids: [] }
   )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   function set(key: keyof OpportunityInsert, value: unknown) { setForm(f => ({ ...f, [key]: value })) }
+  const won = isWon(record?.stage)
+  function pickNature(v: string) {
+    const code = NATURES.find(n => n.value === v)?.dept
+    const dept = depts.find(d => d.code === code)
+    setForm(f => ({ ...f, nature: (v || null) as OpportunityInsert['nature'], lead_department_id: dept?.id ?? f.lead_department_id ?? null }))
+  }
+  function toggleSupport(id: string) {
+    setForm(f => {
+      const cur = f.support_department_ids ?? []
+      return { ...f, support_department_ids: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] }
+    })
+  }
 
   async function handleSave() {
     setError('')
     if (!form.title) { setError('Title is required'); return }
-    if (form.stage === 'won' && !form.client_id) { setError('A won deal needs its client — select or add the client first'); return }
+    if (!won && !form.nature && !form.lead_department_id) { setError('Pick the nature of the job, so it lands in the right department'); return }
     if (form.stage === 'lost' && !form.lost_reason?.trim()) { setError('Say why the deal was lost'); return }
     if (form.next_step_due && !form.next_step?.trim()) { setError('Say what the next step is for that date'); return }
-    const payload = form.stage === 'lost' ? form : { ...form, lost_reason: null }
+    // A won deal's stage moves only through the Won and handover steps.
+    const base: Partial<OpportunityInsert> = { ...form }
+    if (won) delete base.stage
+    const payload = form.stage === 'lost' ? base : { ...base, lost_reason: null }
     setSaving(true)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const op = isEdit ? supabase.from('opportunities').update(payload as any).eq('id', id!) : supabase.from('opportunities').insert([payload as any])
@@ -125,12 +147,12 @@ function OpportunityFormPageBody({ id, record }: { id?: string; record?: Opportu
     if (err) { setError(err.message); toast(err.message, 'error'); return }
     dropRecordCache(qc, 'opportunity')
     qc.invalidateQueries({ queryKey: ['opportunities'] })
-    toast(isEdit ? 'Opportunity updated' : 'Opportunity created', 'success')
-    navigate('/opportunities')
+    toast(isEdit ? 'Deal updated' : 'Enquiry added', 'success')
+    navigate('/sales-hub')
   }
 
   return (
-    <FormPage title={isEdit ? 'Edit Opportunity' : 'New Opportunity'} backTo="/opportunities" error={error} saving={saving} saveLabel={isEdit ? 'Save Changes' : 'Add Opportunity'} onSave={handleSave}>
+    <FormPage title={isEdit ? 'Deal' : 'New enquiry'} backTo="/sales-hub" error={error} saving={saving} saveLabel={isEdit ? 'Save Changes' : 'Add enquiry'} onSave={handleSave}>
       {isEdit && <TrainerHintBanner entityType="opportunity" entityId={id!} hint={opportunityHint} />}
       {isEdit && record?.client_id && (
         // Build the quote from the catalog, a template or a BOQ (migration 337).
@@ -140,9 +162,44 @@ function OpportunityFormPageBody({ id, record }: { id?: string; record?: Opportu
           <span className="text-xs">from the catalog, a template or a BOQ →</span>
         </Link>
       )}
+      {isEdit && record && <DealWonPanel deal={record} />}
       <Field label="Title *">
         <input type="text" className={inputCls} value={form.title ?? ''} onChange={e => set('title', e.target.value)} placeholder="e.g. XYZ Office Fit-Out" />
       </Field>
+      <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">What kind of job, and who leads it</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Nature of the job *">
+          <select className={inputCls} value={form.nature ?? ''} onChange={e => pickNature(e.target.value)}>
+            <option value="">Pick one…</option>
+            {NATURES.map(n => <option key={n.value} value={n.value}>{n.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Lead department">
+          <select className={inputCls} value={form.lead_department_id ?? ''} onChange={e => set('lead_department_id', e.target.value || null)}>
+            <option value="">Follows the nature</option>
+            {depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div>
+        <p className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-400">Also needs</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {depts.filter(d => d.id !== form.lead_department_id).map(d => (
+            <label key={d.id} className="flex min-h-[32px] items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <input type="checkbox" className="h-4 w-4" checked={(form.support_department_ids ?? []).includes(d.id)} onChange={() => toggleSupport(d.id)} /> {d.name}
+            </label>
+          ))}
+        </div>
+        <button type="button" className="mt-1 text-xs text-brand hover:underline" onClick={() => setShowGuide(g => !g)}>{showGuide ? 'Hide' : 'Not sure? Show'} the department guide</button>
+        {showGuide && (
+          <ol className="mt-2 space-y-1 rounded-md bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            {DEPARTMENT_GUIDE.map((g, i) => (
+              <li key={g.q}>{i + 1}. {g.q} <span className="text-slate-400">({g.eg})</span> → <b>{depts.find(d => d.code === g.dept)?.name}</b></li>
+            ))}
+            <li className="pt-1 text-slate-500">The first yes is the lead. Other departments the job needs support it through their own work orders, at cost.</li>
+          </ol>
+        )}
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Client">
           <SearchableSelect value={form.client_id ?? null} onChange={id => set('client_id', id)} options={clientOptions} placeholder="Select client…" />
@@ -156,9 +213,13 @@ function OpportunityFormPageBody({ id, record }: { id?: string; record?: Opportu
           <input type="number" step="0.01" className={inputCls} value={form.estimated_value ?? ''} onChange={e => set('estimated_value', e.target.value ? parseFloat(e.target.value) : null)} />
         </Field>
         <Field label="Stage">
-          <select className={inputCls} value={form.stage ?? ''} onChange={e => set('stage', e.target.value)}>
-            {STAGES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
+          {won
+            ? <p className={`${inputCls} bg-slate-50 dark:bg-slate-800`}>{STAGE_BY_VALUE[record!.stage].label}</p>
+            : (
+              <select className={inputCls} value={dealStage(form.stage)} onChange={e => set('stage', e.target.value)}>
+                {[...DEAL_OPEN_STAGES, 'lost' as const].map(v => <option key={v} value={v}>{STAGE_BY_VALUE[v].label}</option>)}
+              </select>
+            )}
         </Field>
       </div>
       {form.stage === 'lost' && (

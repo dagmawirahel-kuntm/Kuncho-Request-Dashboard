@@ -34,9 +34,21 @@ export interface HubDeal {
   lost_reason: string | null
   created_at: string
   updated_at: string
+  /** Migration 630: the stage under its current name, the departments, the project and the proof. */
+  deal_stage: OpportunityStage
+  nature: string | null
+  lead_department_id: string | null
+  lead_department: string | null
+  support_department_ids: string[] | null
+  project_id: string | null
+  project_name: string | null
+  won_proof: string | null
+  won_proof_note: string | null
+  won_at: string | null
+  handed_over_at: string | null
 }
 
-export type FollowupKind = 'next_step' | 'quote_no_answer' | 'quote_expiring' | 'deal_quiet' | 'deal_no_step'
+export type FollowupKind = 'next_step' | 'quote_no_answer' | 'quote_expiring' | 'deal_quiet' | 'deal_no_step' | 'proof_to_follow'
 
 /** Something waiting on someone (v_sales_followups). */
 export interface HubFollowup {
@@ -60,6 +72,7 @@ export const FOLLOWUP_LABEL: Record<FollowupKind, string> = {
   quote_expiring: 'Quote expiring',
   deal_quiet: 'Gone quiet',
   deal_no_step: 'No next step',
+  proof_to_follow: 'Proof of the win to come',
 }
 
 /** The company-wide timeline (v_sales_feed). */

@@ -10,6 +10,8 @@ import { useStaff, useLocations, useFinanceContacts, useClients, useUserProfiles
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { ExpenseTypeChips } from '@/components/overhead/OverheadParts'
+import { SupportDepartments } from '@/components/projects/SupportDepartments'
+import { useJobDepartments } from '@/lib/jobDepartments'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors'
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -75,6 +77,7 @@ function ProjectFormPageBody({ id, record }: { id?: string; record?: Project }) 
       ? {
         project_name: record.project_name,
         department: record.department,
+        lead_department_id: record.lead_department_id ?? null,
         start_date: record.start_date,
         active_for_year: record.active_for_year,
         project_manager_id: record.project_manager_id,
@@ -97,6 +100,7 @@ function ProjectFormPageBody({ id, record }: { id?: string; record?: Project }) 
     
 
     function set(key: keyof ProjectInsert, value: unknown) { setForm(f => ({ ...f, [key]: value })) }
+    const { data: jobDepts = [] } = useJobDepartments()
 
   async function handleSave() {
     if (!form.project_name?.trim()) { setError('Project name is required'); return }
@@ -187,9 +191,18 @@ function ProjectFormPageBody({ id, record }: { id?: string; record?: Project }) 
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Department">
-          <input type="text" className={inputCls} value={form.department ?? ''} onChange={e => set('department', e.target.value)} />
-        </Field>
+        {form.is_internal ? (
+          <Field label="Department">
+            <input type="text" className={inputCls} value={form.department ?? ''} onChange={e => set('department', e.target.value)} />
+          </Field>
+        ) : (
+          <Field label="Lead department">
+            <select className={inputCls} value={form.lead_department_id ?? ''} onChange={e => set('lead_department_id', e.target.value || null)}>
+              <option value="">{form.department ? `Not matched yet (typed: ${form.department})` : 'Pick one…'}</option>
+              {jobDepts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </Field>
+        )}
         {!form.is_internal && (
           <Field label="Start Date">
             <input type="date" className={inputCls} value={form.start_date ?? ''} onChange={e => set('start_date', e.target.value)} />
@@ -207,6 +220,9 @@ function ProjectFormPageBody({ id, record }: { id?: string; record?: Project }) 
             <SearchableSelect value={form.location_id ?? null} onChange={id => set('location_id', id)} options={locationOptions} placeholder="Select location…" />
           </Field>
         </div>
+        {isEdit && id && (
+          <SupportDepartments projectId={id} leadDepartmentId={form.lead_department_id ?? null} jobOwnerId={form.project_manager_id ?? null} />
+        )}
         <Field label="Finance Contact">
           {canEditFinanceContact ? (
             <SearchableSelect value={form.finance_contact_id ?? null} onChange={id => set('finance_contact_id', id)} options={financeContactOptions} placeholder="Select finance contact…" />
