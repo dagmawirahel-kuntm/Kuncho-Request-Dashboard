@@ -134,7 +134,10 @@ export function DealWonPanel({ deal }: { deal: Opportunity }) {
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
     refresh()
-    toast('Won. The project is ready for its job owner.', 'success')
+    const { data: after } = await supabase.from('opportunities').select('advance_request_id').eq('id', deal.id).single()
+    toast(after?.advance_request_id
+      ? 'Won. The project is ready for its job owner, and the advance request is saved for finance to send.'
+      : 'Won. The project is ready for its job owner.', 'success')
     navigate(`/projects/${data as string}`)
   }
 
@@ -219,24 +222,24 @@ export function DealWonPanel({ deal }: { deal: Opportunity }) {
           </div>
         )
       )}
-      {deal.project_id && <MoneyTrack projectId={deal.project_id} clientId={deal.client_id} />}
+      {deal.project_id && <MoneyTrack projectId={deal.project_id} clientId={deal.client_id} advanceRequestId={deal.advance_request_id ?? null} advanceNote={deal.advance_request_note ?? null} />}
     </div>
   )
 }
 
 /** Advance asked > advance in > final asked > paid in full, from the payment requests and invoices. */
-function MoneyTrack({ projectId, clientId }: { projectId: string; clientId: string }) {
+function MoneyTrack({ projectId, clientId, advanceRequestId, advanceNote }: { projectId: string; clientId: string; advanceRequestId: string | null; advanceNote: string | null }) {
   const { data } = useQuery({
     queryKey: ['deal-money', projectId],
     queryFn: async () => {
       const [reqs, sales, proj, po] = await Promise.all([
-        supabase.from('client_payment_requests').select('kind, status, amount').eq('project_id', projectId).neq('status', 'cancelled'),
+        supabase.from('client_payment_requests').select('id, request_number, kind, status, amount').eq('project_id', projectId).neq('status', 'cancelled'),
         supabase.from('sales').select('amount, amount_received, sales_status').eq('project_id', projectId).eq('is_archived', false),
         supabase.from('projects').select('contract_value').eq('id', projectId).single(),
         supabase.from('v_project_po_balance').select('po_numbers, po_total, invoiced, left_to_bill').eq('project_id', projectId).maybeSingle(),
       ])
       return {
-        reqs: (reqs.data ?? []) as { kind: string; status: string; amount: number }[],
+        reqs: (reqs.data ?? []) as { id: string; request_number: string | null; kind: string; status: string; amount: number }[],
         sales: (sales.data ?? []) as { amount: number | null; amount_received: number | null; sales_status: string | null }[],
         value: Number(proj.data?.contract_value ?? 0),
         po: po.data as { po_numbers: string; po_total: number; invoiced: number; left_to_bill: number } | null,
@@ -269,9 +272,21 @@ function MoneyTrack({ projectId, clientId }: { projectId: string; clientId: stri
           PO {data.po.po_numbers}: {formatCurrency(Number(data.po.invoiced))} invoiced of {formatCurrency(Number(data.po.po_total))}, {formatCurrency(Number(data.po.left_to_bill))} left to bill.
         </p>
       )}
-      {!data.reqs.some(r => r.kind === 'advance') && (
-        <Link to={`/clients/${clientId}/payment-request`} className="inline-block text-xs font-medium text-brand hover:underline">Ask for the advance →</Link>
-      )}
+      {(() => {
+        const adv = data.reqs.find(r => r.id === advanceRequestId) ?? data.reqs.find(r => r.kind === 'advance')
+        if (adv) return (
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Advance request <Link to={`/clients/${clientId}/payment-request?request_id=${adv.id}`} className="font-medium text-brand hover:underline">{adv.request_number ?? 'open it'}</Link> for {formatCurrency(Number(adv.amount))}
+            {adv.id === advanceRequestId ? ' was saved when the deal was won. Finance checks it and sends it to the client.' : '.'}
+          </p>
+        )
+        return (
+          <div className="space-y-0.5">
+            {advanceNote && <p className="text-xs text-amber-700 dark:text-amber-300">No advance request was saved when the deal was won: {advanceNote}.</p>}
+            <Link to={`/clients/${clientId}/payment-request`} className="inline-block text-xs font-medium text-brand hover:underline">Ask for the advance →</Link>
+          </div>
+        )
+      })()}
     </div>
   )
 }

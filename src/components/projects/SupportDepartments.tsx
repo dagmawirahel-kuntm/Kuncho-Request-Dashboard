@@ -2,6 +2,8 @@
 // its own work orders, at cost on the job, and names the person who runs that
 // part: the department head by default, or the job owner. When the job owner
 // runs it, the department head approves those entries (no one approves their own).
+// 631: that approver signs the part's work order attendance sheets and can run
+// its work orders; HR still approves attendance and overtime.
 import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -47,7 +49,17 @@ export function SupportDepartments({ projectId, leadDepartmentId, jobOwnerId }: 
             {part && (
               <div>
                 <SearchableSelect value={part.runner_staff_id} onChange={v => setRunner(d.id, v)} options={staffOptions} placeholder={`Who runs it (default: ${d.head_title})`} />
-                {ownerRuns && <p className="mt-1 text-[11px] text-slate-500">The job owner runs this part, so the {d.head_title} approves its entries. HR still approves attendance and overtime.</p>}
+                {(() => {
+                  const approverId = !part.runner_staff_id || ownerRuns ? d.head_staff_id : part.runner_staff_id
+                  const approver = staff.find((s: { id: string; employee_name: string }) => s.id === approverId)?.employee_name
+                  return (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {ownerRuns ? 'The job owner runs this part, so ' : ''}
+                      {approver ? `${approver} signs its work orders' attendance sheets.` : `The ${d.head_title} signs its work orders' attendance sheets; name them on the Sales board.`}
+                      {' '}HR still approves attendance and overtime.
+                    </p>
+                  )
+                })()}
               </div>
             )}
           </div>
