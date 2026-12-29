@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, X } from 'lucide-react'
 import {
-  HEALTH_PILL, PIECE_STATE, STAGE_LABEL, nextSteps, orderDue, orderHealth, orderPct, pieceLabel, shortDay, timingSteps, todayISO,
+  HEALTH_PILL, PIECE_STATE, STAGE_LABEL, nextSteps, orderDue, orderHealth, orderPct, pieceLabel, shortDay, startedLabel, timingSteps, todayISO,
   type OrderHealth, type PieceView, type PlanSummary, type StageOrder,
 } from '@/lib/workshopPackages'
 
@@ -75,7 +75,7 @@ function orderCell(list: StageOrder[], leadName: (id: string | null) => string, 
   const w = list.find(x => orderHealth(x, today) === health) ?? list[0]
   const pct = orderPct(w)
   const top = list.length > 1 ? list.map(x => x.code ?? 'WO').join(', ')
-    : `${w.code ?? 'Work order'} · ${w.status === 'completed' ? 'done' : w.status === 'requested' && !pct ? 'not started' : `${pct}%`}`
+    : `${w.code ?? 'Work order'} · ${w.status === 'completed' ? 'done' : w.status === 'requested' && !pct ? 'not started' : pct ? `${pct}%` : startedLabel(w).replace('S', 's')}`
   const who = [...new Set(list.map(x => leadName(x.assigned_lead_staff_id)))].join(', ')
   const sub = orderDue(w, today).text
   return { kind: health === 'ok' ? 'work' : health, top, who, sub, href: list.length === 1 ? `/work-orders/${w.id}` : undefined }

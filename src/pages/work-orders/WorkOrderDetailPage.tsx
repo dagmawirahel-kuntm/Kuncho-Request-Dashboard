@@ -23,6 +23,7 @@ import { blockerEffect } from '@/lib/workOrderBlockers'
 import { BlockersCard } from './WorkOrderBlockers'
 import { ItemsCard, StatusActions, SubcontractedCard, UpdateProgressSheet, UpdatesTimeline } from './WorkOrderParts'
 import { WorkOrderPeopleCard } from './WorkOrderPeople'
+import { StartOrderSheet } from '@/components/work-orders/StartOrder'
 import { FinishBanner, JobCostCard, JobDaySheet, JobDaysCard, JobMaterialsCard } from './JobDays'
 import { WoAttendanceCard } from './WoAttendanceSheet'
 import { JobRequestsCard } from './JobRequests'
@@ -31,7 +32,7 @@ import { JobPaymentsCard } from './JobPayments'
 import { printWoAttendance, thisMonday } from '@/lib/woAttendance'
 import { SUBCONTRACT_WRITE_ROLES, useWorkOrderSubcontracts } from '@/lib/subcontracts'
 import type { WorkOrder, WorkOrderCostRow, LaborAllocation, StockIssue, SiteMaterialReceipt } from '@/types/database'
-import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera, Printer, CalendarCheck } from 'lucide-react'
+import { ArrowLeft, Pencil, Plus, Star, Trash2, X, TrendingUp, Package, Camera, Printer, CalendarCheck, Play } from 'lucide-react'
 
 type WorkOrderDetail = WorkOrder & {
   projects: { project_name: string } | null
@@ -46,6 +47,7 @@ export default function WorkOrderDetailPage() {
   const canSubcontract = hasRole(...SUBCONTRACT_WRITE_ROLES)
   const [updating, setUpdating] = useState(false)
   const [recordingDay, setRecordingDay] = useState(false)
+  const [starting, setStarting] = useState(false)
   const { data: subs = [] } = useWorkOrderSubcontracts(id)
   const subcontracted = subs.filter(s => s.status !== 'terminated').reduce((t, s) => t + s.agreed_amount, 0)
 
@@ -114,6 +116,10 @@ export default function WorkOrderDetailPage() {
   const pct = Math.round(Number(wo.current_progress_pct ?? 0))
   const st = WO_STATUS[wo.status] ?? WO_STATUS.requested
   const effect = blockerEffect(board)
+  const isOpen = wo.status === 'requested' || wo.status === 'in_progress'
+  const toStart = wo.status === 'requested'
+  // Until someone confirms the start, that is the main button; recording work starts it too.
+  const recordBtn = `inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-semibold ${toStart ? 'border text-slate-700 dark:border-slate-600 dark:text-slate-200' : 'bg-brand text-white'}`
   return (
     <div className="animate-fade-in-up mx-auto max-w-4xl space-y-4">
       <Link to="/work-orders" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-brand"><ArrowLeft className="h-4 w-4" /> Work orders</Link>
@@ -131,11 +137,14 @@ export default function WorkOrderDetailPage() {
             <PackageStageLine wo={wo} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canRecord && wo.status !== 'completed' && wo.status !== 'cancelled' && (wo.work_type === 'site' ? (
+            {canRecord && toStart && (
+              <button onClick={() => setStarting(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white"><Play className="h-4 w-4" /> Start work</button>
+            )}
+            {canRecord && isOpen && (wo.work_type === 'site' ? (
               // A site job is recorded a day at a time: who came, what got done.
-              <button onClick={() => setRecordingDay(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white"><CalendarCheck className="h-4 w-4" /> Record the day</button>
+              <button onClick={() => setRecordingDay(true)} className={recordBtn}><CalendarCheck className="h-4 w-4" /> Record the day</button>
             ) : (
-              <button onClick={() => setUpdating(true)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white"><TrendingUp className="h-4 w-4" /> Update progress</button>
+              <button onClick={() => setUpdating(true)} className={recordBtn}><TrendingUp className="h-4 w-4" /> Update progress</button>
             ))}
             <PrintJobPapers wo={wo as WorkOrder & { code?: string | null; projects?: { project_name: string } | null }} leadName={(wo.assigned_lead_staff_id && staffNameById.get(wo.assigned_lead_staff_id)) || ''} />
             {canWrite && (
@@ -151,8 +160,16 @@ export default function WorkOrderDetailPage() {
           <span className="text-lg font-bold tabular-nums text-slate-800 dark:text-slate-100">{pct}%</span>
         </div>
 
-        <dl className={`mt-4 grid grid-cols-2 gap-3 text-sm ${subs.length ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
+        {isOpen && pct === 0 && (
+          <p className="mt-1.5 text-xs text-slate-500">{toStart ? 'Nobody has confirmed the start yet.' : 'The work has started. No progress to record yet.'}</p>
+        )}
+
+        <dl className={`mt-4 grid grid-cols-2 gap-3 text-sm ${subs.length ? 'sm:grid-cols-6' : 'sm:grid-cols-5'}`}>
           <div><dt className="text-xs text-slate-400">Lead</dt><dd className="text-slate-700 dark:text-slate-200">{(wo.assigned_lead_staff_id && staffNameById.get(wo.assigned_lead_staff_id)) ?? '—'}</dd></div>
+          <div><dt className="text-xs text-slate-400">Started</dt><dd className="text-slate-700 dark:text-slate-200">
+            {wo.started_on ? formatDate(wo.started_on) : toStart ? 'Not yet' : 'No date'}
+            {canRecord && wo.status === 'in_progress' && <button type="button" onClick={() => setStarting(true)} className="ml-1.5 text-xs font-medium text-brand hover:underline">{wo.started_on ? 'Change' : 'Set it'}</button>}
+          </dd></div>
           <div><dt className="text-xs text-slate-400">Due</dt><dd className="text-slate-700 dark:text-slate-200">
             {effect && effect.lost > 0 && effect.adjustedDue ? (
               <>{formatDate(effect.adjustedDue)} <span className="text-xs text-slate-400">{daysRemainingLabel(effect.adjustedDue, wo.status)}</span>
@@ -169,7 +186,7 @@ export default function WorkOrderDetailPage() {
           )}
         </dl>
         {wo.scope_of_work && wo.scope_of_work !== wo.title && <p className="mt-3 whitespace-pre-line border-t pt-3 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">{wo.scope_of_work}</p>}
-        <div className="mt-4 border-t pt-3 dark:border-slate-700"><StatusActions wo={wo} canUpdate={canUpdate} /></div>
+        <div className="mt-4 border-t pt-3 dark:border-slate-700"><StatusActions wo={wo} canUpdate={canUpdate} hasWork={Number(board?.workers_logged ?? 0) > 0 || Number(board?.labour_cost ?? 0) > 0} /></div>
       </div>
 
       <FinishBanner wo={wo} canUpdate={canUpdate} />
@@ -200,6 +217,7 @@ export default function WorkOrderDetailPage() {
         </div>
       </details>
 
+      {starting && <StartOrderSheet wo={wo} onClose={() => setStarting(false)} />}
       {updating && <UpdateProgressSheet wo={wo} onClose={() => setUpdating(false)} />}
       {recordingDay && <JobDaySheet wo={wo} canGoBack={hasRole('admin', 'executive', 'operations_manager')} onClose={() => setRecordingDay(false)} />}
     </div>

@@ -9,8 +9,9 @@ import { Stat } from '@/components/record/Record'
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { WorkPlanView, inChain } from '@/pages/workshop/WorkshopPackagePage'
+import { StartOrderButton } from '@/components/work-orders/StartOrder'
 import {
-  PACKAGE_KEYS, STAGE_LABEL, orderDue, orderPct, pieceFromOrder, pieceLabel, todayISO, useCanArrangePackages, usePackage, woName,
+  PACKAGE_KEYS, STAGE_LABEL, orderDue, orderPct, pieceFromOrder, pieceLabel, notStarted, startedLabel, todayISO, useCanArrangePackages, usePackage, woName,
   type PackageStage, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 
@@ -26,7 +27,9 @@ import {
 type View = 'grid' | 'board' | 'stages'
 type Filter = 'open' | 'late' | 'nolead' | 'loose' | 'done'
 const STAGE_ORDER: PackageStage[] = ['fabrication', 'finishing', 'install', 'dismantle', 'repair']
-const STATUS_LABEL: Record<StageOrder['status'], string> = { requested: 'Requested', in_progress: 'In progress', completed: 'Done', cancelled: 'Cancelled' }
+const STATUS_LABEL: Record<StageOrder['status'], string> = { requested: 'Not started', in_progress: 'In progress', completed: 'Done', cancelled: 'Cancelled' }
+/** Going with nothing to measure yet says when it started. */
+const statusText = (w: StageOrder) => w.status === 'in_progress' && !orderPct(w) ? startedLabel(w) : STATUS_LABEL[w.status]
 const DUE_INK = { done: 'text-emerald-700 dark:text-emerald-300', late: 'font-semibold text-red-700 dark:text-red-300', risk: 'font-semibold text-amber-800 dark:text-amber-300', ok: 'text-slate-600 dark:text-slate-300' } as const
 const WHOLE_JOB = 'Whole job · Labour and cleaning'
 
@@ -227,7 +230,7 @@ export function PlanOverview({ id }: { id: string }) {
                       <td className="px-4 py-2.5">{w ? <Link to={`/work-orders/${w.id}`} className="font-mono text-xs text-blue-700 hover:underline dark:text-blue-300">{w.code ?? 'Open'}</Link> : null}</td>
                       <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200">{w ? leadName(w.assigned_lead_staff_id) : null}</td>
                       <td className={`px-4 py-2.5 ${due ? DUE_INK[due.health] : ''}`}>{due?.text}</td>
-                      <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200">{w ? STATUS_LABEL[w.status] : null}</td>
+                      <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200">{w ? <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{statusText(w)}{canArrange && notStarted(w) && <StartOrderButton wo={w} />}</span> : null}</td>
                       <td className={`px-4 py-2.5 tabular-nums ${head ? 'font-semibold' : ''}`}>{w ? `${orderPct(w)}%` : l.pct != null ? `${l.pct}%` : null}</td>
                     </tr>
                   )
@@ -254,7 +257,8 @@ export function PlanOverview({ id }: { id: string }) {
                         <div className="min-w-0">
                           <p className={`text-sm font-semibold ${l.empty ? 'font-normal text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}><span className="mr-1.5 font-medium text-slate-400">{l.num}</span>{l.label}</p>
                           {w && <p className="text-xs text-slate-600 dark:text-slate-300">
-                            <Link to={`/work-orders/${w.id}`} className="font-mono text-blue-700 hover:underline dark:text-blue-300">{w.code ?? 'Open'}</Link> · {leadName(w.assigned_lead_staff_id)} · <span className={due ? DUE_INK[due.health] : ''}>{due?.text}</span> · {STATUS_LABEL[w.status]}
+                            <Link to={`/work-orders/${w.id}`} className="font-mono text-blue-700 hover:underline dark:text-blue-300">{w.code ?? 'Open'}</Link> · {leadName(w.assigned_lead_staff_id)} · <span className={due ? DUE_INK[due.health] : ''}>{due?.text}</span> · {statusText(w)}
+                            {canArrange && notStarted(w) && <StartOrderButton wo={w} className="ml-2 min-h-9 px-3" />}
                             {canArrange && <button type="button" onClick={() => setMoving(w)} className={`ml-2 font-semibold hover:underline ${warn ? 'text-amber-800 dark:text-amber-300' : 'text-slate-500'}`}>{warn ? 'Place' : 'Move'}</button>}
                           </p>}
                         </div>
@@ -322,14 +326,17 @@ function BoardColumn({ c, pieceName, leadName, today, canArrange, onMove }: {
         const where = pieceName(w)
         return (
           <article key={w.id} className="flex flex-col gap-1.5 rounded-lg border bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
-            <div className="flex justify-between gap-2 text-xs text-slate-500"><Link to={`/work-orders/${w.id}`} className="font-mono text-blue-700 hover:underline dark:text-blue-300">{w.code ?? 'Open'}</Link><span>{STATUS_LABEL[w.status]}</span></div>
+            <div className="flex justify-between gap-2 text-xs text-slate-500"><Link to={`/work-orders/${w.id}`} className="font-mono text-blue-700 hover:underline dark:text-blue-300">{w.code ?? 'Open'}</Link><span>{statusText(w)}</span></div>
             <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{woName(w)}</p>
             {where && <p className="text-xs text-slate-500">{where}</p>}
             <p className="text-xs text-slate-600 dark:text-slate-300">{leadName(w.assigned_lead_staff_id)} · <span className={DUE_INK[due.health]}>{due.text}</span></p>
             <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${w.code ?? 'Work order'} done`}>
               <div className="h-full rounded-full bg-slate-800 dark:bg-slate-200" style={{ width: `${pct}%` }} />
             </div>
-            {canArrange && <button type="button" onClick={() => onMove(w)} className="mt-1 min-h-[36px] self-start rounded-md border px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">Move to…</button>}
+            {canArrange && <span className="mt-1 flex flex-wrap gap-2">
+              {notStarted(w) && <StartOrderButton wo={w} className="min-h-[36px] px-3" />}
+              <button type="button" onClick={() => onMove(w)} className="min-h-[36px] rounded-md border px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200">Move to…</button>
+            </span>}
           </article>
         )
       })}

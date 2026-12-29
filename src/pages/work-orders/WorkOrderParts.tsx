@@ -230,10 +230,10 @@ export function UpdateProgressSheet({ wo, onClose }: { wo: WorkOrder; onClose: (
 }
 
 // ── Complete, cancel, reopen ─────────────────────────────────────────
-export function StatusActions({ wo, canUpdate }: { wo: WorkOrder; canUpdate: boolean }) {
+export function StatusActions({ wo, canUpdate, hasWork = false }: { wo: WorkOrder; canUpdate: boolean; hasWork?: boolean }) {
   const qc = useQueryClient()
   const { toast } = useToast()
-  const [ask, setAsk] = useState<null | 'completed' | 'cancelled' | 'in_progress'>(null)
+  const [ask, setAsk] = useState<null | 'completed' | 'cancelled' | 'in_progress' | 'requested'>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   // Labour requests still running on this order — finishing the job ends
@@ -260,7 +260,7 @@ export function StatusActions({ wo, canUpdate }: { wo: WorkOrder; canUpdate: boo
     setBusy(false)
     if (error) { toast(error.message, 'error'); return }
     const ended = finishing ? Number(data ?? 0) : 0
-    toast((ask === 'completed' ? 'Marked done' : ask === 'cancelled' ? 'Cancelled' : 'Reopened')
+    toast((ask === 'completed' ? 'Marked done' : ask === 'cancelled' ? 'Cancelled' : ask === 'requested' ? 'Back to not started' : 'Reopened')
       + (ended > 0 ? ` · ${ended} labour request${ended === 1 ? '' : 's'} ended` : ''), 'success')
     setAsk(null); setNote('')
     refreshAll(qc, wo.id)
@@ -274,6 +274,10 @@ export function StatusActions({ wo, canUpdate }: { wo: WorkOrder; canUpdate: boo
         {open ? <>
           <button onClick={() => setAsk('completed')} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white"><CheckCircle2 className="h-4 w-4" /> Mark done</button>
           <button onClick={() => setAsk('cancelled')} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300"><Ban className="h-4 w-4" /> Cancel</button>
+          {/* Started by mistake: only while nothing has been recorded on it. */}
+          {wo.status === 'in_progress' && !Number(wo.current_progress_pct ?? 0) && !hasWork && (
+            <button onClick={() => setAsk('requested')} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300"><RotateCcw className="h-4 w-4" /> Not started yet</button>
+          )}
         </> : (
           <button onClick={() => setAsk('in_progress')} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm dark:border-slate-600"><RotateCcw className="h-4 w-4" /> Reopen</button>
         )}
@@ -281,7 +285,7 @@ export function StatusActions({ wo, canUpdate }: { wo: WorkOrder; canUpdate: boo
       {ask && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !busy && setAsk(null)}>
           <div className="w-full max-w-md rounded-t-2xl bg-white p-4 dark:bg-slate-800 sm:rounded-2xl" onClick={e => e.stopPropagation()}>
-            <h3 className="mb-1 font-semibold">{ask === 'completed' ? 'Mark this job done' : ask === 'cancelled' ? 'Cancel this job' : 'Reopen this job'}</h3>
+            <h3 className="mb-1 font-semibold">{ask === 'completed' ? 'Mark this job done' : ask === 'cancelled' ? 'Cancel this job' : ask === 'requested' ? 'Put it back to not started' : 'Reopen this job'}</h3>
             {ask === 'completed' && Number(wo.current_progress_pct) < 100 && (
               <p className="mb-2 text-sm text-amber-700">It is at {Math.round(Number(wo.current_progress_pct))}%. Marking it done sets it to 100%.</p>
             )}

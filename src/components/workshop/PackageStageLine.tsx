@@ -49,7 +49,7 @@ export function PackageStageLine({ wo }: { wo: { id: string; project_id: string;
         {STAGE_LABEL[(wo.package_stage ?? 'fabrication') as PackageStage]} stage of {data?.piece ?? 'a piece'}
       </Link>
       <span>in the work plan</span>
-      {waiting && <span className="font-semibold text-red-600">· waits for <Link to={`/work-orders/${after.id}`} className="underline">{after.code ?? 'another order'}</Link>, {after.status === 'requested' ? 'not started yet' : `at ${Math.round(Number(after.current_progress_pct ?? 0))}%`}</span>}
+      {waiting && <span className="font-semibold text-red-600">· waits for <Link to={`/work-orders/${after.id}`} className="underline">{after.code ?? 'another order'}</Link>, {after.status === 'requested' ? 'not started yet' : !Number(after.current_progress_pct ?? 0) ? 'started' : `at ${Math.round(Number(after.current_progress_pct ?? 0))}%`}</span>}
     </p>
   )
 }
