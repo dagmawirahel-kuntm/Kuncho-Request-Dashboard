@@ -99,7 +99,6 @@ export const navGroups: NavGroup[] = [
       { subgroup: 'Dashboards', label: 'Logistics', to: '/logistics-view', icon: Car, roles: ['logistics_officer'], showIfLogisticsOfficer: true },
       { subgroup: 'Dashboards', label: 'Workshop', to: '/workshop-view', icon: Hammer, roles: ['admin', 'executive', 'operations_manager', 'project_manager', 'stock_manager', 'logistics_officer'], showIfLogisticsOfficer: true },
       { subgroup: 'Dashboards', label: 'Design Overview', to: '/design-view', icon: PenTool, roles: ['admin', 'executive', 'design'] },
-      { subgroup: 'Dashboards', label: 'Sales Overview', to: '/sales-view', icon: TrendingUp, roles: ['admin', 'executive', 'sales'] },
       { subgroup: 'Dashboards', label: 'HR Overview', to: '/hr-view', icon: Briefcase, roles: ['admin', 'executive', 'hr_officer'] },
       { subgroup: 'Dashboards', label: 'HSE Overview', to: '/hse-view', icon: Shield, roles: ['admin', 'executive', 'hse_officer'] },
       { subgroup: 'Dashboards', label: 'Departments', to: '/departments', icon: Network },
@@ -175,9 +174,12 @@ export const navGroups: NavGroup[] = [
     title: 'Sales',
     icon: Target,
     items: [
-      { label: 'Sales Hub', to: '/sales-hub', icon: Handshake, roles: ['admin', 'executive', 'finance', 'sales'] },
-      { label: 'Sales Journey', to: '/sales-journey', icon: Target, roles: ['admin', 'executive', 'finance', 'sales'] },
-      { label: 'Opportunities', to: '/opportunities', icon: Target, roles: ['admin', 'executive', 'finance', 'sales', 'procurement_officer', 'hr_officer', 'project_manager', 'stock_manager', 'logistics_officer', 'design', 'hse_officer', 'operations_manager'], showIfAssignedProjectManager: true },
+      // One board for every deal from enquiry to handover (630). The old
+      // Sales Journey, Opportunities and Sales Overview pages open from it.
+      { label: 'Sales board', to: '/sales-hub', icon: Handshake, roles: ['admin', 'executive', 'finance', 'sales'] },
+      { label: 'All deals', to: '/opportunities', icon: Target, roles: ['admin', 'executive', 'finance', 'sales', 'procurement_officer', 'hr_officer', 'project_manager', 'stock_manager', 'logistics_officer', 'design', 'hse_officer', 'operations_manager'], showIfAssignedProjectManager: true },
+      // Every client and their whole relationship, open to sales (the Sales Journey page).
+      { label: 'Clients', to: '/sales-journey', icon: Users, roles: ['admin', 'executive', 'finance', 'sales'] },
       { label: 'Contracts', to: '/contracts', icon: FileSignature, roles: ['admin', 'executive', 'finance', 'sales', 'procurement_officer', 'hr_officer', 'project_manager', 'stock_manager', 'logistics_officer', 'design', 'hse_officer', 'operations_manager'], showIfAssignedProjectManager: true },
       // What Kuncho sells, its prices and costs (migration 337).
       { label: 'Services Catalog', to: '/catalog', icon: Package, roles: ['admin', 'executive', 'finance', 'project_manager', 'sales'] },
@@ -238,11 +240,13 @@ export const navGroups: NavGroup[] = [
       // Labour pay in one place (the pay desk and the payment requests are its tabs now).
       { subgroup: 'Pay', label: 'Labour Pay', to: '/labour/pay', icon: LayoutGrid, roles: ['admin', 'executive', 'finance', 'operations_manager', 'hr_officer'] },
       { subgroup: 'Pay', label: 'Labour Pay Approvals', to: '/finance/labor-expense-drafts', icon: HardHat, roles: ['admin', 'executive', 'finance'] },
-      { subgroup: 'Collect', label: 'Sales', to: '/sales', icon: TrendingUp, roles: ['admin', 'executive', 'finance', 'sales'] },
+      // A sale row is an invoice; the money that settles it is listed apart (630).
+      { subgroup: 'Collect', label: 'Invoices (all)', to: '/sales', icon: TrendingUp, roles: ['admin', 'executive', 'finance', 'sales'] },
+      { subgroup: 'Collect', label: 'Payments received', to: '/payments-received', icon: Wallet, roles: ['admin', 'executive', 'finance', 'sales'] },
       { subgroup: 'Collect', label: 'Package Receipts', to: '/package-receipts', icon: Boxes, roles: ['admin', 'finance'] },
       { subgroup: 'Collect', label: 'Clients', to: '/clients', icon: Users, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Collect', label: 'Proformas', to: '/proformas', icon: FileText, roles: ['admin', 'executive', 'finance', 'sales'] },
-      { subgroup: 'Collect', label: 'Invoices', to: '/invoices', icon: Receipt, roles: ['admin', 'executive', 'finance'] },
+      { subgroup: 'Collect', label: 'Unpaid invoices', to: '/invoices', icon: Receipt, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Collect', label: 'Owed from Last Year', to: '/invoices/carried-forward', icon: History, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Books & bank', label: 'Finance check', to: '/finance/check', icon: Gauge, roles: ['admin', 'executive', 'finance'] },
       { subgroup: 'Books & bank', label: 'Ledger & Journal', to: '/finance/ledger', icon: Scale, roles: ['admin', 'executive', 'finance'] },

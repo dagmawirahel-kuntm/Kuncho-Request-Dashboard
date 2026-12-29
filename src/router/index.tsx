@@ -138,6 +138,7 @@ const ClientDetailPage = lazyPage(() => import('@/pages/clients/ClientDetailPage
 const ClientFormPage = lazyPage(() => import('@/pages/clients/ClientFormPage'))
 const ProformaInvoicePage = lazyPage(() => import('@/pages/clients/ProformaInvoicePage'))
 const SalesHubPage = lazyPage(() => import('@/pages/sales/hub/SalesHubPage'))
+const PaymentsReceivedPage = lazyPage(() => import('@/pages/sales/PaymentsReceivedPage'))
 const ProformaDetailPage = lazyPage(() => import('@/pages/sales/ProformaDetailPage'))
 const InvoiceDocumentPage = lazyPage(() => import('@/pages/invoices/InvoiceDocumentPage'))
 const CompanyProfilePage = lazyPage(() => import('@/pages/settings/CompanyProfilePage'))
@@ -610,6 +611,9 @@ export const router = createBrowserRouter([
               { path: 'clients/:id/proforma', element: <ProformaInvoicePage /> },
               // Everything about selling in one place (539).
               { path: 'sales-hub', element: <SalesHubPage /> },
+              { path: 'sales-board', element: <Navigate to="/sales-hub" replace /> },
+              // Money in, apart from the invoices it settles (630).
+              { path: 'payments-received', element: <PaymentsReceivedPage /> },
             ],
           },
           {

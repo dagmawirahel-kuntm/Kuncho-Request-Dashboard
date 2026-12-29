@@ -5,7 +5,7 @@ import { AlarmClock, Check, Clock, Search, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import { OPEN_STAGES, STAGES, STAGE_BY_VALUE, SOURCE_LABEL } from '@/lib/salesJourney'
+import { DEAL_OPEN_STAGES, OPEN_STAGES, STAGE_BY_VALUE, SOURCE_LABEL, dealStage, isWon } from '@/lib/salesJourney'
 import { EVENT_META, STRANDS, STRAND_BY_VALUE, type Strand } from '@/lib/clientHistory'
 import {
   FOLLOWUP_LABEL, isDueToday, isOverdue, useHubScore, useRefreshHub,
@@ -46,8 +46,8 @@ export function KpiStrip({ deals, clients }: { deals: HubDeal[]; clients: Client
     return { since90: new Date(now - 90 * 864e5).toISOString(), today: new Date(now).toISOString().slice(0, 10) }
   })
   const open = deals.filter(d => OPEN_STAGES.includes(d.stage))
-  const won90 = deals.filter(d => d.stage === 'won' && d.stage_since >= since90)
-  const closed90 = deals.filter(d => (d.stage === 'won' || d.stage === 'lost') && d.stage_since >= since90)
+  const won90 = deals.filter(d => isWon(d.stage) && (d.won_at ?? d.stage_since) >= since90)
+  const closed90 = deals.filter(d => (isWon(d.stage) || d.stage === 'lost') && (d.won_at ?? d.stage_since) >= since90)
   const liveQuotes = quotesOut.filter(q => !q.valid_until || q.valid_until >= today)
   const owed = clients.reduce((s, c) => s + Number(c.outstanding ?? 0), 0)
   const tiles = [
@@ -138,9 +138,9 @@ export function PipelineBoard({ deals, mine, userId }: { deals: HubDeal[]; mine:
 
   return (
     <div className="-mx-4 overflow-x-auto px-4 pb-2">
-      <div className="grid min-w-[900px] grid-cols-5 gap-3">
-        {OPEN_STAGES.map(stage => {
-          const col = open.filter(d => d.stage === stage)
+      <div className="grid min-w-[720px] grid-cols-3 gap-3">
+        {DEAL_OPEN_STAGES.map(stage => {
+          const col = open.filter(d => dealStage(d.stage) === stage)
           const total = col.reduce((s, d) => s + Number(d.estimated_value ?? 0), 0)
           return (
             <div key={stage} className="rounded-lg bg-slate-50 p-2 dark:bg-slate-900/40">
@@ -154,6 +154,7 @@ export function PipelineBoard({ deals, mine, userId }: { deals: HubDeal[]; mine:
                   return (
                     <div key={d.id} className="rounded-md border bg-white p-2 text-xs shadow-sm dark:border-slate-700 dark:bg-slate-800">
                       <Link to={`/opportunities/${d.id}/edit`} className="block font-medium text-slate-800 hover:text-brand dark:text-slate-100">{d.title}</Link>
+                      {d.lead_department && <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">{d.lead_department}</p>}
                       <p className="truncate text-slate-500 dark:text-slate-400">
                         {d.client_id
                           ? <Link to={`/sales-journey/clients/${d.client_id}`} className="hover:text-brand">{d.party}</Link>
@@ -173,9 +174,9 @@ export function PipelineBoard({ deals, mine, userId }: { deals: HubDeal[]; mine:
                       </p>
                       <div className="mt-1 flex items-center justify-between gap-1">
                         <span className={quiet ? 'text-amber-600' : 'text-slate-400'}>{d.days_in_stage}d here{d.owner_name ? ` · ${d.owner_name.split(' ')[0]}` : ''}</span>
-                        <select aria-label="Move to stage" value={d.stage} onChange={e => move(d, e.target.value as OpportunityStage)}
+                        <select aria-label="Move to stage" value={dealStage(d.stage)} onChange={e => move(d, e.target.value as OpportunityStage)}
                           className="rounded border bg-transparent px-1 py-0.5 text-[11px] dark:border-slate-600">
-                          {STAGES.filter(s => OPEN_STAGES.includes(s.value)).map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                          {DEAL_OPEN_STAGES.map(v => <option key={v} value={v}>{STAGE_BY_VALUE[v].label}</option>)}
                         </select>
                       </div>
                     </div>
@@ -187,7 +188,7 @@ export function PipelineBoard({ deals, mine, userId }: { deals: HubDeal[]; mine:
           )
         })}
       </div>
-      <p className="mt-2 text-[11px] text-slate-400">Won or lost? Open the deal to close it with its client or reason.</p>
+      <p className="mt-2 text-[11px] text-slate-400">Won? Open the deal and use Mark won: it asks for the client PO, the signed contract or the advance, then opens the project. Lost? Open the deal to give the reason.</p>
     </div>
   )
 }

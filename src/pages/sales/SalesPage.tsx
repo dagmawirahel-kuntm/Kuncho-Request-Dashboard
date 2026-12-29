@@ -107,7 +107,7 @@ export default function SalesPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div><h1 className="text-xl font-bold text-slate-800">Sales</h1><p className="text-sm text-slate-500">Sales records and invoices</p></div>
+        <div><h1 className="text-xl font-bold text-slate-800">Invoices</h1><p className="text-sm text-slate-500">Every invoice. The money that settles them is under Payments received.</p></div>
         {canDelete && (
           <Link to="/sales/new" className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90">
             <Plus className="h-4 w-4" /> New Sale

@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { DataTable, type QuickFilter } from '@/components/shared/DataTable'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { Opportunity, OpportunityStage } from '@/types/database'
-import { OPEN_STAGES, SOURCE_LABEL, STAGES, STAGE_BY_VALUE } from '@/lib/salesJourney'
+import { DEAL_OPEN_STAGES, SOURCE_LABEL, STAGES, STAGE_BY_VALUE, dealStage, isWon } from '@/lib/salesJourney'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
@@ -55,11 +55,11 @@ export default function OpportunitiesPage() {
 
   // The pipeline at a glance: what is in play at each stage, and how deals end.
   const pipeline = useMemo(() => {
-    const by = (st: OpportunityStage) => data.filter(o => o.stage === st)
+    const by = (st: OpportunityStage) => data.filter(o => dealStage(o.stage) === st)
     const sum = (rows: Row[]) => rows.reduce((t, o) => t + Number(o.estimated_value ?? 0), 0)
-    const won = by('won'), lost = by('lost')
+    const won = data.filter(o => isWon(o.stage)), lost = by('lost')
     return {
-      open: OPEN_STAGES.map(st => ({ ...STAGE_BY_VALUE[st], count: by(st).length, value: sum(by(st)) })),
+      open: DEAL_OPEN_STAGES.map(st => ({ ...STAGE_BY_VALUE[st], count: by(st).length, value: sum(by(st)) })),
       won: { count: won.length, value: sum(won) },
       lost: lost.length,
       winRate: won.length + lost.length > 0 ? Math.round((won.length / (won.length + lost.length)) * 100) : null,
