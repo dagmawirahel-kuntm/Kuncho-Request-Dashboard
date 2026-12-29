@@ -148,7 +148,7 @@ export function useAllPackages() {
     queryKey: ['workshop-packages'],
     queryFn: async () => {
       const [pk, pc, wo] = await Promise.all([
-        supabase.from('workshop_packages').select('*, projects(project_name)').order('created_at', { ascending: false }),
+        supabase.from('workshop_packages').select('*, projects(project_name, costing_closed_at)').order('created_at', { ascending: false }),
         supabase.from('workshop_package_pieces').select('*').order('sort_order'),
         // On a piece, or the order that dismantles a whole event.
         supabase.from('work_orders').select(WO_COLUMNS).or('package_piece_id.not.is.null,package_stage.eq.dismantle'),
@@ -156,7 +156,15 @@ export function useAllPackages() {
       if (pk.error) throw pk.error
       if (pc.error) throw pc.error
       if (wo.error) throw wo.error
-      return { packages: (pk.data ?? []) as unknown as WorkshopPackage[], pieces: (pc.data ?? []) as WorkshopPiece[], orders: (wo.data ?? []) as StageOrder[] }
+      // Plans of closed projects leave the list, with their pieces and orders.
+      const all = (pk.data ?? []) as unknown as (WorkshopPackage & { projects: { costing_closed_at: string | null } | null })[]
+      const closed = all.filter(p => p.projects?.costing_closed_at)
+      const gone = new Set(closed.map(p => p.id)), goneJobs = new Set(closed.map(p => p.project_id))
+      return {
+        packages: all.filter(p => !gone.has(p.id)) as WorkshopPackage[],
+        pieces: ((pc.data ?? []) as WorkshopPiece[]).filter(p => !gone.has(p.package_id)),
+        orders: ((wo.data ?? []) as StageOrder[]).filter(w => !goneJobs.has(w.project_id)),
+      }
     },
   })
 }

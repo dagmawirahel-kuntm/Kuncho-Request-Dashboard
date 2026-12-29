@@ -6,6 +6,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useClients, useProjects } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FormattedNumberInput } from '@/components/shared/FormattedNumberInput'
 import { History, Plus, X, Trash2, CheckCircle2, AlertTriangle, Scale, Info } from 'lucide-react'
@@ -99,10 +100,10 @@ export default function CarriedForwardPage() {
   const { data: clients = [] } = useClients()
   const { data: projects = [] } = useProjects()
   const clientOptions = useMemo(() => clients.map((c: { id: string; client_name: string }) => ({ id: c.id, label: c.client_name })), [clients])
-  const projectOptions = useMemo(() => projects.map((p: { id: string; project_name: string }) => ({ id: p.id, label: p.project_name })), [projects])
 
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState<Draft>(EMPTY)
+  const projectOptions = useMemo(() => openProjectOptions(projects as PickerProject[], draft.project_id), [projects, draft.project_id])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<string | null>(null)

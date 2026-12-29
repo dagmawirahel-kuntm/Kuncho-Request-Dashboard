@@ -10,6 +10,7 @@ import { TrainerHintBanner } from '@/components/shared/TrainerHintBanner'
 import { resolveHint } from '@/lib/trainerHints'
 import type { Contract, ContractInsert, Client, PaymentMilestone } from '@/types/database'
 import { useClients, useProjects, useOpportunities } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 import { ContractShareBanner } from '@/components/projects/ContractShareBanner'
 import { buildContractDocx, clientContractSpec, contractDocumentFileName } from '@/lib/generateContractDocument'
@@ -68,7 +69,6 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
   const { data: projects = [] } = useProjects()
   const { data: opportunities = [] } = useOpportunities()
   const clientOptions = useMemo(() => clients.map((c: any) => ({ id: c.id, label: c.client_name })), [clients])
-  const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
   const contractHint = useMemo(() => {
     if (!record) return null
     return resolveHint({ entityType: 'contract', id: record.id, clientId: record.client_id, status: record.status, projectId: record.project_id })
@@ -127,6 +127,7 @@ function ContractFormPageBody({ id, record }: { id?: string; record?: Contract }
     },
   })
   const coverRows = covers ?? savedCovers
+  const projectOptions = openProjectOptions(projects as PickerProject[], [form.project_id, ...coverRows.map(c => c.project_id)])
   // Opportunities already on a contract (as its main one, or covered by another): not offered.
   const { data: takenOpps = [] } = useQuery({
     queryKey: ['contract-opportunities-taken', id],

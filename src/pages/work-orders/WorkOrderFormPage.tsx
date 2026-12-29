@@ -9,6 +9,7 @@ import { Segmented } from '@/components/shared/Segmented'
 import { FactList, Panel, RecordHeader, RecordLayout } from '@/components/record/Record'
 import type { WorkOrder, WorkOrderInsert, WorkOrderType } from '@/types/database'
 import { useProjects, useProperties, useStaffDirectory } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useMyStaffId } from '@/hooks/useMyStaff'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -72,7 +73,6 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
   const { data: projects = [] } = useProjects()
   const { data: staff = [] } = useStaffDirectory()
   const { data: properties = [] } = useProperties()
-  const projectOptions = useMemo(() => (projects as { id: string; project_name: string }[]).map(p => ({ id: p.id, label: p.project_name })), [projects])
   const staffNameById = useMemo(() => new Map((staff as StaffRow[]).map(s => [s.id, s.employee_name])), [staff])
   const workshopOptions = useMemo(() => (properties as { id: string; property_name: string; status?: string }[])
     .filter(p => p.status !== 'inactive').map(p => ({ id: p.id, label: p.property_name })), [properties])
@@ -84,6 +84,7 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
       : { work_type: 'site', project_id: searchParams.get('project_id') ?? undefined, title: searchParams.get('title') ?? '', scope_of_work: '',
           target_completion_date: searchParams.get('target') ?? undefined }
   )
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
   const [items, setItems] = useState<ItemDraft[]>(
     savedItems.length
       ? savedItems.map(i => ({ id: i.id, description: i.description, quantity: i.quantity != null ? String(Number(i.quantity)) : '', unit: i.unit ?? '', done_quantity: Number(i.done_quantity) }))

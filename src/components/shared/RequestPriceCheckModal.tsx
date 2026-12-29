@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useRequestPriceCheck, useItemBrands } from '@/hooks/useMarketPrices'
 import { useProjects } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 
 type Mode = 'stock_item' | 'sub_category' | 'new_item'
@@ -46,7 +47,7 @@ export function RequestPriceCheckModal({ stockItem, onClose, defaultProjectId, o
   })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const projectOptions = projects.map((p: any) => ({ id: p.id, label: p.project_name }))
+  const projectOptions = workProjectOptions(projects as PickerProject[], projectId)
 
   const { data: subCats = [] } = useQuery({
     enabled: mode !== 'stock_item',

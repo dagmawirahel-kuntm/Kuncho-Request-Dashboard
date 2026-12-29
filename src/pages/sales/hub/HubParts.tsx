@@ -374,7 +374,7 @@ export function QuickLog({ clientId, userId, onClose }: { clientId: string; user
       const [c, d, p] = await Promise.all([
         supabase.from('client_contacts').select('*').eq('client_id', clientId),
         supabase.from('opportunities').select('id, title').eq('client_id', clientId).in('stage', OPEN_STAGES),
-        supabase.from('projects').select('id, project_name').eq('client_id', clientId),
+        supabase.from('projects').select('id, project_name').eq('client_id', clientId).is('costing_closed_at', null),
       ])
       return {
         contacts: (c.data ?? []) as ClientContact[],

@@ -6,6 +6,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { Stat, Panel, Pill } from '@/components/record/Record'
 import { ActionDialog } from '@/components/shared/ActionDialog'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
@@ -176,7 +177,7 @@ function OutsideWork({ candidates, canWrite }: { candidates: Candidate[]; canWri
   const [scope, setScope] = useState('')
   const [projectId, setProjectId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const projectOptions = useMemo(() => (projects as { id: string; project_name: string }[]).map(p => ({ id: p.id, label: p.project_name })), [projects])
+  const projectOptions = useMemo(() => openProjectOptions(projects as PickerProject[], projectId), [projects, projectId])
 
   if (candidates.length === 0) return null
 

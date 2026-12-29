@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -82,17 +83,19 @@ export function useMyManagedProjects() {
   const query = useQuery({
     queryKey: ['my-managed-projects', isOpsManager ? 'every' : staffId],
     queryFn: async () => {
-      let q = supabase.from('projects').select('id,project_name').order('project_name')
+      let q = supabase.from('projects').select('id,project_name,costing_closed_at').order('project_name')
       if (!isOpsManager) q = q.eq('project_manager_id', staffId!)
       const { data, error } = await q
       if (error) throw error
-      return (data ?? []) as { id: string; project_name: string }[]
+      return (data ?? []) as { id: string; project_name: string; costing_closed_at: string | null }[]
     },
     enabled: isOpsManager || !!staffId,
     staleTime: 300000,
   })
+  // Closed projects leave every list; having managed one still counts below.
+  const open = useMemo(() => (query.data ?? []).filter(p => !p.costing_closed_at), [query.data])
   return {
-    projects: query.data ?? [],
+    projects: open,
     managesAny: (query.data?.length ?? 0) > 0,
     everyProject: isOpsManager,
     // A caller gating access must not act on "no projects" before the
@@ -164,7 +167,7 @@ export function useMySiteForemanProjects() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('staff_assignments')
-        .select('role, project_id, projects(id, project_name)')
+        .select('role, project_id, projects(id, project_name, costing_closed_at)')
         .eq('staff_id', staffId!)
         .eq('active', true)
         .not('project_id', 'is', null)
@@ -180,7 +183,7 @@ export function useMySiteForemanProjects() {
           return role === 'site_foreman'
         })
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .map((r: any) => r.projects).filter(Boolean) as { id: string; project_name: string }[]
+        .map((r: any) => r.projects).filter((p: any) => p && !p.costing_closed_at) as { id: string; project_name: string }[]
     },
     // Fetch as soon as we have a staff row. Filtering happens client-side
     // (matches the DB helper's OR condition without another round-trip).

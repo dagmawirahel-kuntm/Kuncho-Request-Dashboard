@@ -344,7 +344,7 @@ function ReturnToStockSection({ projectId, projectManagerId }: { projectId: stri
     queryKey: ['transfer-target-projects', projectId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('projects').select('id, project_name').neq('id', projectId).order('project_name')
+        .from('projects').select('id, project_name').neq('id', projectId).is('costing_closed_at', null).order('project_name')
       if (error) throw error
       return data as { id: string; project_name: string }[]
     },

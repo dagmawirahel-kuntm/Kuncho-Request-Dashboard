@@ -127,6 +127,27 @@ export function pickableForCost(p: PickerProject, current?: string | null) {
   return true
 }
 
+const isCurrent = (id: string, current?: string | null | (string | null | undefined)[]) =>
+  Array.isArray(current) ? current.includes(id) : id === current
+
+/**
+ * Whether new work can go on a project (a work order, a trip, a design
+ * package): not one that is closed, and not a job switched off before
+ * closing existed. The one already chosen always stays.
+ */
+export function pickableForWork(p: PickerProject, current?: string | null | (string | null | undefined)[]) {
+  if (isCurrent(p.id, current)) return true
+  if (p.costing_closed_at) return false
+  return p.is_internal ? !!p.active_for_year || !p.kind_sorted_at : p.active_for_year !== false
+}
+const named = (p: PickerProject) => ({ id: p.id, label: p.project_name })
+/** Picker options for new work. */
+export const workProjectOptions = (projects: PickerProject[], current?: string | null | (string | null | undefined)[]) =>
+  projects.filter(p => pickableForWork(p, current)).map(named)
+/** Picker options for money and records, which can still land on a project until it closes. */
+export const openProjectOptions = (projects: PickerProject[], current?: string | null | (string | null | undefined)[]) =>
+  projects.filter(p => isCurrent(p.id, current) || !p.costing_closed_at).map(named)
+
 /** A picker option: buckets read as company overhead. */
 export function costPickerOption(p: PickerProject) {
   return p.is_internal

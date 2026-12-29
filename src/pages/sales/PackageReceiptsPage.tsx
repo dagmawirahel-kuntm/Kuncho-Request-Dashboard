@@ -58,7 +58,7 @@ export default function PackageReceiptsPage() {
   const { data: projects = [] } = useQuery({
     queryKey: ['pkg-projects'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('projects').select('id, project_name, start_date').order('created_at', { ascending: false }).limit(500)
+      const { data, error } = await supabase.from('projects').select('id, project_name, start_date').is('costing_closed_at', null).order('created_at', { ascending: false }).limit(500)
       if (error) throw error
       return (data ?? []) as { id: string; project_name: string; start_date: string | null }[]
     },

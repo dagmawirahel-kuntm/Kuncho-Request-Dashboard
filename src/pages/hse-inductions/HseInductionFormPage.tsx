@@ -7,6 +7,7 @@ import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { HseInduction, HseInductionInsert } from '@/types/database'
 import { useProjects, useStaff } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100'
@@ -51,7 +52,6 @@ function HseInductionFormPageBody({ id, record }: { id?: string; record?: HseInd
   const qc = useQueryClient()
   const { data: projects = [] } = useProjects()
   const { data: staff = [] } = useStaff()
-  const projectOptions = useMemo(() => projects.map(p => ({ id: p.id, label: p.project_name })), [projects])
   const staffOptions = useMemo(() => staff.map(s => ({ id: s.id, label: s.employee_name, sub: s.role ?? undefined })), [staff])
 
   const [form, setForm] = useState<Partial<HseInductionInsert>>(
@@ -67,6 +67,7 @@ function HseInductionFormPageBody({ id, record }: { id?: string; record?: HseInd
       }
       : { induction_date: new Date().toISOString().slice(0, 10) }
   )
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 

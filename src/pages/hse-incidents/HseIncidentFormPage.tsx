@@ -7,6 +7,7 @@ import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { HseIncident, HseIncidentInsert } from '@/types/database'
 import { useProjects, useLocations, locationPickerOptions } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 
@@ -52,7 +53,6 @@ function HseIncidentFormPageBody({ id, record }: { id?: string; record?: HseInci
   const qc = useQueryClient()
   const { data: projects = [] } = useProjects()
   const { data: locations = [] } = useLocations()
-  const projectOptions = useMemo(() => projects.map(p => ({ id: p.id, label: p.project_name })), [projects])
   const locationOptions = useMemo(() => locationPickerOptions(locations), [locations])
 
   const [form, setForm] = useState<Partial<HseIncidentInsert>>(
@@ -74,6 +74,7 @@ function HseIncidentFormPageBody({ id, record }: { id?: string; record?: HseInci
         status: 'open',
       }
   )
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 

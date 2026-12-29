@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { StockItem, StockItemInsert, StockMainCategory, BoothStructureType, StockCatalogStatus } from '@/types/database'
-import { useSubCategories } from '@/hooks/useLookups'
+import { useProjects, useSubCategories } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
 
 const inputCls = 'w-full rounded-md border dark:border-slate-600 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand dark:bg-slate-800 dark:text-slate-100'
@@ -112,13 +112,8 @@ function StockItemFormBody({ id, record }: { id?: string; record?: StockItem }) 
   const { data: subCats = [] } = useSubCategories()
   const subCatOptions = useMemo(() => subCats.map((s: any) => ({ id: s.id, label: s.item_name })), [subCats])
 
-  const { data: projects = [] } = useQuery({
-    queryKey: ['projects-lookup'],
-    queryFn: async () => {
-      const { data } = await supabase.from('projects').select('id, project_name').order('project_name')
-      return (data ?? []) as { id: string; project_name: string }[]
-    },
-  })
+  // Every project, closed ones too: a booth often comes back after its event has closed.
+  const { data: projects = [] } = useProjects()
 
   // Warehouse/workshop options come from the rent table (properties),
   // not a fixed Zone A–C list, so storage locations track the real

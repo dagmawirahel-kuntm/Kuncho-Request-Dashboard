@@ -101,10 +101,10 @@ export default function ProformaInvoicePage() {
       const { data: billed, error: bErr } = await supabase.from('contracts').select('project_id').eq('client_id', id!).not('project_id', 'is', null)
       if (bErr) throw bErr
       const extra = [...new Set([...(billed ?? []).map(b => b.project_id as string), ...(linkedProjectId ? [linkedProjectId] : [])])]
-      const { data, error } = await supabase.from('projects').select('id, project_name, start_date, target_handover_date')
+      const { data, error } = await supabase.from('projects').select('id, project_name, start_date, target_handover_date, costing_closed_at')
         .or(`client_id.eq.${id}${extra.length ? `,id.in.(${extra.join(',')})` : ''}`).order('project_name')
       if (error) throw error
-      return (data ?? []) as { id: string; project_name: string; start_date: string | null; target_handover_date: string | null }[]
+      return (data ?? []) as { id: string; project_name: string; start_date: string | null; target_handover_date: string | null; costing_closed_at: string | null }[]
     },
   })
   const { data: costing = [] } = useCatalogCosting(canSeeCost)
@@ -498,7 +498,7 @@ export default function ProformaInvoicePage() {
                 <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Project <span className="text-slate-300">(if the work has one)</span></label>
                 <select className={inputCls} value={projectId} onChange={e => setProjectId(e.target.value)}>
                   <option value="">— None yet —</option>
-                  {projects.map(p => <option key={p.id} value={p.id}>{p.project_name}</option>)}
+                  {projects.filter(p => !p.costing_closed_at || p.id === projectId).map(p => <option key={p.id} value={p.id}>{p.project_name}</option>)}
                 </select>
               </div>
               <div className="flex flex-col gap-1 sm:col-span-2 lg:col-span-4">
