@@ -163,7 +163,7 @@ export default function WorkOrdersPage() {
                   <span className="w-10 text-right text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">{pct}%</span>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                  <Pill tone={st.tone}>{st.label}</Pill>
+                  <Pill tone={st.tone}>{o.status === 'in_progress' && !pct && o.started_on ? `Started ${formatDate(o.started_on)}` : st.label}</Pill>
                   {b && b.items_total > 0 && <span>{b.items_done}/{b.items_total} items</span>}
                   {o.assigned_lead_staff_id && <span className="truncate">Lead: {staffName.get(o.assigned_lead_staff_id) ?? '—'}</span>}
                   {o.target_completion_date && (

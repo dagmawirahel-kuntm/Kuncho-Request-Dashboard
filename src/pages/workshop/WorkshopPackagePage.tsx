@@ -10,12 +10,13 @@ import { ActionDialog } from '@/components/shared/ActionDialog'
 import { Segmented } from '@/components/shared/Segmented'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, fromKit, dismantleOrderHref, eventDays, isFinished, leadLoads, returnTripHref, nextSteps, orderDue, orderPct, planColors, planDue, planSummary, timingSteps, todayISO,
+  PACKAGE_KEYS, PIECE_STATE, STAGE_LABEL, deliveryTripHref, fromKit, dismantleOrderHref, eventDays, isFinished, notStarted, leadLoads, returnTripHref, nextSteps, orderDue, orderPct, planColors, planDue, planSummary, timingSteps, todayISO,
   usePieceTrips, pieceFromOrder, pieceLabel, piecesView, useAllPackages, usePackage, useCanArrangePackages, useCanReturnPieces, waitingOn, woName, woTone,
   type BuildStage, type PackageStage, type PieceOrigin, type PieceTrip, type WorkshopPackage, type PieceView, type StageOrder, type WorkshopPiece,
 } from '@/lib/workshopPackages'
 import { DismantleDialog, EventCells, EventDialog, EventStrip } from './EventStages'
 import { TripLine } from '@/components/workshop/TripLine'
+import { StartOrderButton } from '@/components/work-orders/StartOrder'
 import { BoqPiecesDialog } from '@/components/workshop/BoqPiecesDialog'
 import { EventRuns, OriginFields, joinFrom, notInRun, splitFrom, useOriginLine } from '@/components/workshop/PieceOrigin'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -301,7 +302,7 @@ export function WorkPlanView({ id, embedded = false }: { id: string | undefined;
                   else if (s.kind === 'return') act = <span className="flex flex-wrap items-center gap-3">{toReturn.some(v => !v.piece.return_trip_id) ? <Link to={returnTripHref(pkg, project, pkg.dismantle_work_order_id, toReturn.filter(v => !v.piece.return_trip_id).map(v => v.piece.id))} className="text-sm font-semibold text-blue-700 hover:underline">Book the trip</Link> : <a href="#stages" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Trip booked</a>}{canReturn && <button disabled={busy} onClick={() => run(() => supabase.rpc('mark_workshop_pieces_returned', { p_pieces: toReturn.map(v => v.piece.id), p_trip: null, p_undo: false }), 'Marked back at the workshop')} className="text-sm text-slate-500 hover:underline">Mark all back</button>}</span>
                   else if (s.kind === 'store_check') act = <a href="#stages" className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Check them</a>
                   else if (s.kind === 'dates' && w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Fix the dates</Link>
-                  else if (w) act = <Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link>
+                  else if (w) act = <span className="flex items-center gap-3">{s.kind === 'not_started' && canArrange && <StartOrderButton wo={w} />}<Link to={`/work-orders/${w.id}`} className="text-sm font-semibold text-slate-700 hover:underline dark:text-slate-200">Open {w.code ?? 'it'}</Link></span>
                   return (
                     <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[s.tone]}`} />
@@ -465,7 +466,7 @@ function PieceRow({ v, byId, leadName, canArrange, busy, pkg, trips, today, clas
               <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden="true"><span className={`block h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} /></span>
             )}
             <span className={`mt-1 block text-[11px] ${DUE_INK[d.health]}`}>{d.text}</span>
-            {(waits || t.label === 'Not started') && <span className="mt-1 inline-block"><Pill tone={t.tone}>{t.label}</Pill></span>}
+            {(waits || (d.health !== 'done' && !pct)) && <span className="mt-1 flex flex-wrap items-center gap-2"><Pill tone={!waits && !notStarted(w) ? 'blue' : t.tone}>{t.label}</Pill>{canArrange && notStarted(w) && <StartOrderButton wo={w} />}</span>}
           </div>
         )
       })}

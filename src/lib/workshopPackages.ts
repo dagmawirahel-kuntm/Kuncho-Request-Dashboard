@@ -128,10 +128,12 @@ export interface StageOrder {
   after_work_order_id: string | null
   /** When the lead aims to finish this stage. */
   target_completion_date: string | null
+  /** The day the work began (629). */
+  started_on: string | null
   updated_at: string
 }
 
-const WO_COLUMNS = 'id, code, title, scope_of_work, status, current_progress_pct, project_id, work_type, assigned_lead_staff_id, package_piece_id, package_stage, after_work_order_id, target_completion_date, updated_at'
+const WO_COLUMNS = 'id, code, title, scope_of_work, status, current_progress_pct, project_id, work_type, assigned_lead_staff_id, package_piece_id, package_stage, after_work_order_id, target_completion_date, started_on, updated_at'
 
 export const woName = (w: Pick<StageOrder, 'title' | 'scope_of_work'>) => (w.title || w.scope_of_work || '').trim()
 export const pieceLabel = (p: Pick<WorkshopPiece, 'name' | 'quantity'>) => p.quantity ? `${p.name}, ${Number(p.quantity)} pcs` : p.name
@@ -394,7 +396,7 @@ export function nextSteps(views: PieceView[], byId: Map<string, StageOrder>, lea
     if (v.state === 'to_deliver') out.push({ kind: 'deliver', tone: 'green', pieceId: p.id, text: `${name}: made, ready to deliver.`, sub: 'Book the trip, or mark it delivered' })
     for (const w of [...v.fabrication, ...v.finishing, ...v.install]) {
       const a = waitingOn(w, byId)
-      if (a) out.push({ kind: 'waiting', tone: 'red', orderId: w.id, text: `${name}: ${leadName(w.assigned_lead_staff_id)} is waiting on ${leadName(a.assigned_lead_staff_id)}.`, sub: `${w.code ?? 'This order'} comes after ${a.code ?? 'another order'}, which ${a.status === 'requested' ? 'has not started' : `is at ${Math.round(Number(a.current_progress_pct ?? 0))}%`}` })
+      if (a) out.push({ kind: 'waiting', tone: 'red', orderId: w.id, text: `${name}: ${leadName(w.assigned_lead_staff_id)} is waiting on ${leadName(a.assigned_lead_staff_id)}.`, sub: `${w.code ?? 'This order'} comes after ${a.code ?? 'another order'}, which ${a.status === 'requested' ? 'has not started' : !Number(a.current_progress_pct ?? 0) ? 'has started' : `is at ${Math.round(Number(a.current_progress_pct ?? 0))}%`}` })
     }
     if (!p.made_before && !v.fabrication.length) out.push({ kind: 'add_fabrication', tone: 'amber', pieceId: p.id, text: `${name} has no fabrication work order.`, sub: 'Add one, or mark it not needed (made before this system, or built on site)' })
     if (v.fabrication.length && !v.finishing.length && !p.no_finishing) {
@@ -414,12 +416,17 @@ export function addDays(iso: string, n: number) {
   return d.toISOString().slice(0, 10)
 }
 
+/** Going, with nothing to measure yet: "Started 29 Dec", or "Started" when the day wasn't recorded. */
+export const startedLabel = (w: Pick<StageOrder, 'started_on'>) => w.started_on ? `Started ${shortDay(w.started_on)}` : 'Started'
+/** Nobody has said the work began. */
+export const notStarted = (w: Pick<StageOrder, 'status' | 'current_progress_pct'>) => w.status === 'requested' && !Number(w.current_progress_pct ?? 0)
+
 export function woTone(w: StageOrder, byId: Map<string, StageOrder>): { tone: 'green' | 'amber' | 'red' | 'slate'; label: string } {
   if (w.status === 'completed') return { tone: 'green', label: 'Done' }
   if (waitingOn(w, byId)) return { tone: 'red', label: `Waiting on ${byId.get(w.after_work_order_id!)?.code ?? 'another order'}` }
   const pct = Math.round(Number(w.current_progress_pct ?? 0))
   if (w.status === 'requested' && !pct) return { tone: 'slate', label: 'Not started' }
-  return { tone: 'amber', label: `${pct}%` }
+  return { tone: 'amber', label: pct ? `${pct}%` : startedLabel(w) }
 }
 
 /**

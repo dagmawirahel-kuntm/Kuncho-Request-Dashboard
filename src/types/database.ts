@@ -3680,6 +3680,8 @@ export interface WorkOrder {
   assigned_lead_staff_id: string | null
   status: WorkOrderStatus
   target_completion_date: string | null
+  /** The day the work began; null when it hasn't, or nobody recorded it (629). */
+  started_on?: string | null
   property_id: string | null
   current_progress_pct: number
   created_at: string

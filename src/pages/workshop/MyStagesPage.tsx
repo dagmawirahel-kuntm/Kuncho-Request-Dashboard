@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, Copy, Hand, ListChecks, Send, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, Copy, Hand, ListChecks, Play, Send, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useStaffDirectory } from '@/hooks/useLookups'
@@ -9,7 +9,7 @@ import { useMyStaffId } from '@/hooks/useMyStaff'
 import { FileUpload } from '@/components/shared/FileUpload'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import {
-  PACKAGE_KEYS, STAGE_LABEL, orderHealth, orderPct, piecesView, planColors, stageNeighbours, todayISO, useAllPackages, useCanArrangePackages,
+  PACKAGE_KEYS, STAGE_LABEL, orderHealth, orderPct, notStarted, piecesView, planColors, stageNeighbours, todayISO, useAllPackages, useCanArrangePackages,
   waitingOn, workDone, type PieceView, type StageOrder, type WorkshopPackage,
 } from '@/lib/workshopPackages'
 import { HELD_UP, STAGE_AM, dayBi, dueBi, sp1, spBi, spParts, sw, sw1, swParts, useStageLang, type StageLang } from '@/lib/stageWords'
@@ -126,6 +126,15 @@ export default function MyStagesPage() {
     refresh(w.id)
   }
 
+  async function start(w: StageOrder) {
+    setSaving(w.id)
+    const { error } = await supabase.rpc('start_work_order', { p_wo: w.id })
+    setSaving(null)
+    if (error) { toast(error.message, 'error'); return }
+    toast(sp1(lang, 'savedStart', w.code ?? ''), 'success')
+    refresh(w.id)
+  }
+
   if (isLoading || meLoading) return <p className="p-6 text-sm text-slate-500">{sw(lang, 'loading')}</p>
   const role = [lead?.trade_tag, lead?.role].find(Boolean)
   const mineView = leadId === me?.id
@@ -159,7 +168,7 @@ export default function MyStagesPage() {
             return <Banner tone="amber" title={spParts(lang, 'nRisk', String(risk.length))} text={spBi(lang, 'riskText', [r.title[0], String(orderPct(r.w)), left[0]], [r.title[1], String(orderPct(r.w)), left[1]])} /> })()
           : now.length > 0 && <Banner tone="green" title={swParts(lang, 'onTime')} text={spParts(lang, 'toWorkOn', String(now.length))} />}
 
-        {now.map(s => <StageCard key={s.w.id} s={s} lang={lang} today={today} parts={withParts.has(s.w.id)} saving={saving === s.w.id} onPct={pct => setPct(s.w, pct)} onNote={mode => setNote({ w: s.w, mode })} />)}
+        {now.map(s => <StageCard key={s.w.id} s={s} lang={lang} today={today} parts={withParts.has(s.w.id)} saving={saving === s.w.id} onStart={() => start(s.w)} onPct={pct => setPct(s.w, pct)} onNote={mode => setNote({ w: s.w, mode })} />)}
 
         {coming.length > 0 && <>
           <h2 className="mt-1.5 text-[13px] font-semibold uppercase tracking-wider text-slate-500"><Bi t={swParts(lang, mineView ? 'comingMe' : 'comingThem')} subClass="normal-case tracking-normal" /></h2>
@@ -248,7 +257,7 @@ function SendPage({ name, lang }: { name: string; lang: StageLang }) {
   )
 }
 
-function StageCard({ s, lang, today, parts, saving, onPct, onNote }: { s: Stage; lang: StageLang; today: string; parts: boolean; saving: boolean; onPct: (pct: number) => void; onNote: (mode: 'held' | 'photo') => void }) {
+function StageCard({ s, lang, today, parts, saving, onStart, onPct, onNote }: { s: Stage; lang: StageLang; today: string; parts: boolean; saving: boolean; onStart: () => void; onPct: (pct: number) => void; onNote: (mode: 'held' | 'photo') => void }) {
   const due = dueBi(s.w, today)
   const risky = orderHealth(s.w, today) === 'risk'
   const dueT = bi(lang, `${due.en}${risky ? ' · at risk' : ''}`, `${due.am}${risky ? ` · ${sw1('am', 'atRisk')}` : ''}`)
@@ -258,6 +267,7 @@ function StageCard({ s, lang, today, parts, saving, onPct, onNote }: { s: Stage;
   const next = s.next ? spBi(lang, 'next', [s.next], [stageAm(s.next)]) : null
   const h = orderHealth(s.w, today)
   const pct = orderPct(s.w)
+  const day = s.w.started_on ? dayBi(s.w.started_on) : ['', '']
   const ring = h === 'late' ? 'border-red-300 dark:border-red-800' : h === 'risk' ? 'border-amber-300 dark:border-amber-700' : 'border-slate-200 dark:border-slate-700'
   const ink = h === 'late' ? 'font-semibold text-red-700 dark:text-red-300' : h === 'risk' ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'
   const bar = h === 'late' ? 'bg-red-500' : h === 'risk' ? 'bg-amber-500' : 'bg-slate-800 dark:bg-slate-200'
@@ -270,12 +280,15 @@ function StageCard({ s, lang, today, parts, saving, onPct, onNote }: { s: Stage;
         <p className={`mt-0.5 text-[13px] ${ink}`}><Bi t={dueT} /></p>
       </div>
       <div>
-        <div className="flex justify-between text-[13px]"><span className="text-slate-600 dark:text-slate-300">{sw(lang, 'howFar')}</span><span className="font-semibold tabular-nums text-slate-900 dark:text-slate-50">{pct}%</span></div>
+        <div className="flex justify-between text-[13px]"><span className="text-slate-600 dark:text-slate-300">{sw(lang, 'howFar')}</span><span className="font-semibold tabular-nums text-slate-900 dark:text-slate-50">{!pct && s.w.status === 'in_progress' ? <Bi t={spBi(lang, 'startedOn', [day[0]], [day[1]])} /> : `${pct}%`}</span></div>
         <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={sw(lang, 'howFar')}>
           <div className={`h-full rounded-full transition-[width] ${bar}`} style={{ width: `${pct}%` }} />
         </div>
       </div>
-      {parts ? (
+      {notStarted(s.w) ? (
+        // First the start; how far it is comes after.
+        <button type="button" disabled={saving} onClick={onStart} className={`${btn} inline-flex min-h-12 items-center justify-center gap-2 bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900`}><Play className="h-4 w-4" /> <span><Bi t={swParts(lang, 'start')} subClass="text-xs" /></span></button>
+      ) : parts ? (
         <Link to={`/work-orders/${s.w.id}`} className={`${btn} flex items-center justify-center border border-slate-300 text-slate-800 dark:border-slate-600 dark:text-slate-100`}>{sp1(lang, 'parts', s.w.code ?? '')}</Link>
       ) : (
         <div className="grid grid-cols-4 gap-1.5">

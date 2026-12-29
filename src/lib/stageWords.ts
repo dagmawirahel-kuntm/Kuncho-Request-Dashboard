@@ -42,6 +42,7 @@ const W = {
   onTime: ['Everything on time', 'ሁሉም በሰዓቱ ነው'],
   howFar: ['How far', 'የደረሰበት'],
   done: ['Done', 'ጨርሻለሁ'],
+  start: ['Start work', 'ስራ ጀምሬያለሁ'],
   heldUp: ['Held up by…', 'ምን አዘገየው?'],
   addPhoto: ['Add a photo', 'ፎቶ ጨምር'],
   atRisk: ['at risk', 'ሊዘገይ ይችላል'],
@@ -87,11 +88,13 @@ const F = {
   beforeAt: [(s: string, who: string, p: string) => `${s} by ${who}: ${p}%.`, (s: string, who: string, p: string) => `${s}፦ ${who} — ${p}% ላይ ነው።`],
   next: [(s: string) => `Next after you: ${s}.`, (s: string) => `ከእርስዎ ቀጥሎ፦ ${s}።`],
   startsWhen: [(who: string, s: string, p: string) => `Starts when ${who} finishes ${s} (${p}% now).`, (who: string, s: string, p: string) => `${who} ${s} ሲጨርሱ ይጀመራል (አሁን ${p}%)።`],
+  startedOn: [(d: string) => d ? `Started ${d}` : 'Started', (d: string) => d ? `${d} ተጀምሯል` : 'ተጀምሯል'],
+  savedStart: [(c: string) => `${c}: started`, (c: string) => `${c}፦ ተጀምሯል`],
   savedPct: [(c: string, p: string) => `${c}: ${p}%`, (c: string, p: string) => `${c}፦ ${p}%`],
   savedDone: [(c: string) => `${c} is done. The PM closes it.`, (c: string) => `${c} ተጠናቋል። ፒኤሙ ይዘጋዋል።`],
   sendTo: [(n: string) => `Send ${n} their page`, (n: string) => `ለ${n} ገጻቸውን ይላኩ`],
-  message: [(n: string) => `${n}, here are the stages you lead on the work plans. Tap 25%, 50%, 75% or Done to say how far each one is.`,
-    (n: string) => `${n}፣ በስራ እቅዶቹ ላይ የሚመሩዋቸው ስራዎች እዚህ አሉ። እያንዳንዱ የት እንደደረሰ 25%፣ 50%፣ 75% ወይም «ጨርሻለሁ» ይጫኑ።`],
+  message: [(n: string) => `${n}, here are the stages you lead on the work plans. Tap Start work when you begin one, then 25%, 50%, 75% or Done to say how far it is.`,
+    (n: string) => `${n}፣ በስራ እቅዶቹ ላይ የሚመሩዋቸው ስራዎች እዚህ አሉ። አንዱን ሲጀምሩ «ስራ ጀምሬያለሁ» ይጫኑ፤ ከዚያ የት እንደደረሰ 25%፣ 50%፣ 75% ወይም «ጨርሻለሁ» ይጫኑ።`],
 } satisfies Record<string, [Fn, Fn]>
 
 export type StageWord = keyof typeof W
