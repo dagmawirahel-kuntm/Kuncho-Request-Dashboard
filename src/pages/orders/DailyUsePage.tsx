@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useUserProfiles } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { Pill } from '@/components/record/Record'
 import { printHtml } from '@/lib/documents/issue'
@@ -40,7 +41,6 @@ export default function DailyUsePage() {
   const { data: sheet, isLoading, error } = useDailyUse(date, requester)
   const { data: profiles = [] } = useUserProfiles()
   const { data: projects = [] } = useProjects()
-  const projectOptions = useMemo(() => (projects as { id: string; project_name: string }[]).map(p => ({ id: p.id, label: p.project_name })), [projects])
   const requesterOptions = useMemo(() => (profiles as { id: string; full_name: string }[]).map(p => ({ id: p.id, label: p.full_name })), [profiles])
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -152,7 +152,7 @@ export default function DailyUsePage() {
                       </div>
                       {l.used_for === 'project' && (
                         <div className="w-full sm:w-64">
-                          <SearchableSelect value={l.used_for_project_id} onChange={v => v && setUse(l, 'project', v)} options={projectOptions} placeholder="Which project?" />
+                          <SearchableSelect value={l.used_for_project_id} onChange={v => v && setUse(l, 'project', v)} options={openProjectOptions(projects as PickerProject[], l.used_for_project_id)} placeholder="Which project?" />
                         </div>
                       )}
                     </li>

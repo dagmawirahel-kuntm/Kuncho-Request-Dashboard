@@ -7,6 +7,7 @@ import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { DesignPackage, DesignPackageInsert, DesignPackageStatus } from '@/types/database'
 import { useProjects } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100'
@@ -51,7 +52,6 @@ function DesignPackageFormPageBody({ id, record }: { id?: string; record?: Desig
   const { toast } = useToast()
   const qc = useQueryClient()
   const { data: projects = [] } = useProjects()
-  const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
 
   const [form, setForm] = useState<Partial<DesignPackageInsert>>(
     record
@@ -64,6 +64,7 @@ function DesignPackageFormPageBody({ id, record }: { id?: string; record?: Desig
       }
       : { status: 'brief' }
   )
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 

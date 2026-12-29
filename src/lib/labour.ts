@@ -173,7 +173,7 @@ export function useLabourSites() {
     enabled: everywhere,
     staleTime: 300_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('projects').select('id, project_name').eq('active_for_year', true).order('project_name')
+      const { data, error } = await supabase.from('projects').select('id, project_name').eq('active_for_year', true).is('costing_closed_at', null).order('project_name')
       if (error) throw error
       return (data ?? []) as { id: string; project_name: string }[]
     },

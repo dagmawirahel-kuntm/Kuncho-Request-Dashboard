@@ -19,6 +19,7 @@ import type {
   SuggestedVehicle,
 } from '@/types/database'
 import { useProjects, useLocations, useVendors, useStaff, locationPickerOptions } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { submitted } from '@/lib/celebrate'
@@ -148,7 +149,6 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
   const [typedPay, setTypedPay] = useState<TypedPay>({ method: '', bank: '', account: '', name: '' })
 
   /* eslint-disable @typescript-eslint/no-explicit-any */
-  const projectOptions  = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
   const locationOptions = useMemo(() => locationPickerOptions(locations), [locations])
   const locationById    = useMemo(() => new Map(locations.map((l: any) => [l.id, l])), [locations])
   const vendorOptions   = useMemo(() => vendors.map((v: any) => ({ id: v.id, label: v.vendor_name })), [vendors])
@@ -237,6 +237,7 @@ function TransportFormPageBody({ id, record }: { id?: string; record?: Transport
           round_trip: false,
         }
   )
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
 
   // Advisory-only vehicle fit for the chosen cargo size — never filters
   // the picker, just orders/labels it. Suggestion, not enforcement,

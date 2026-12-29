@@ -57,14 +57,14 @@ export function MyProjects({ ctx }: WidgetProps) {
       empty="You are not on any project."
       fetch={async () => {
         const [managed, assigned] = await Promise.all([
-          supabase.from('projects').select('id, project_name, stage, physical_progress, health').eq('project_manager_id', ctx.staffId!),
-          supabase.from('staff_assignments').select('role, projects(id, project_name, stage, physical_progress, health)').eq('staff_id', ctx.staffId!).eq('active', true).not('project_id', 'is', null),
+          supabase.from('projects').select('id, project_name, stage, physical_progress, health').eq('project_manager_id', ctx.staffId!).is('costing_closed_at', null),
+          supabase.from('staff_assignments').select('role, projects(id, project_name, stage, physical_progress, health, costing_closed_at)').eq('staff_id', ctx.staffId!).eq('active', true).not('project_id', 'is', null),
         ])
         type P = { id: string; project_name: string; stage: string | null; physical_progress: number | null; health: string | null }
         const byId = new Map<string, { p: P; how: string }>()
         for (const p of (managed.data ?? []) as P[]) byId.set(p.id, { p, how: 'Project manager' })
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        for (const a of (assigned.data ?? []) as any[]) if (a.projects && !byId.has(a.projects.id)) byId.set(a.projects.id, { p: a.projects, how: a.role ?? 'Assigned' })
+        for (const a of (assigned.data ?? []) as any[]) if (a.projects && !a.projects.costing_closed_at && !byId.has(a.projects.id)) byId.set(a.projects.id, { p: a.projects, how: a.role ?? 'Assigned' })
         const ids = [...byId.keys()]
         const { data: budgets } = ids.length
           ? await supabase.from('v_project_budget_summary').select('project_id, any_group_over_budget, projected_margin_core').in('project_id', ids)

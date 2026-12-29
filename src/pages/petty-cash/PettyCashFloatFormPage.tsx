@@ -7,6 +7,7 @@ import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { PettyCashFloat, PettyCashFloatInsert } from '@/types/database'
 import { useStaff, useProjects } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100'
@@ -51,7 +52,6 @@ function PettyCashFloatFormPageBody({ id, record }: { id?: string; record?: Pett
   const { data: staff = [] } = useStaff()
   const { data: projects = [] } = useProjects()
   const staffOptions = useMemo(() => staff.map((s: any) => ({ id: s.id, label: s.employee_name, sub: s.role ?? undefined })), [staff])
-  const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
 
   const [form, setForm] = useState<Partial<PettyCashFloatInsert>>(
     record
@@ -64,6 +64,7 @@ function PettyCashFloatFormPageBody({ id, record }: { id?: string; record?: Pett
       }
       : { active: true }
   )
+  const projectOptions = useMemo(() => openProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 

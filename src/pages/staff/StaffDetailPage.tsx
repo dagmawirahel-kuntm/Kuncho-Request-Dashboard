@@ -8,6 +8,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useDepartments, useProjects } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useRollingPerformance } from '@/hooks/useWorkOrderRatings'
 import { StarRating } from '@/components/shared/StarRating'
 import { RequestWorkerForProjectModal } from '@/components/shared/RequestWorkerForProjectModal'
@@ -431,7 +432,7 @@ function RoleAssignmentsPanel({ staff }: { staff: Staff }) {
               </select>
               <select className={inputCls} value={newProject} onChange={e => setNewProject(e.target.value)}>
                 <option value="">— Whole department (no project) —</option>
-                {(projects as { id: string; project_name: string }[]).map(p => <option key={p.id} value={p.id}>{p.project_name}</option>)}
+                {workProjectOptions(projects as PickerProject[]).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
               </select>
             </div>
             <div className="flex justify-end gap-2">

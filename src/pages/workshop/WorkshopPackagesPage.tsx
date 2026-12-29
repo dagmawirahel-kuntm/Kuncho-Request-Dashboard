@@ -55,10 +55,11 @@ export default function WorkshopPackagesPage() {
   const { data: loose = [] } = useQuery({
     queryKey: ['work-orders', 'workshop-unplaced'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, project_id, assigned_lead_staff_id, projects(project_name)')
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, project_id, assigned_lead_staff_id, projects(project_name, costing_closed_at)')
         .is('package_piece_id', null).in('status', ['requested', 'in_progress'])
       if (error) throw error
-      return (data ?? []) as unknown as { id: string; code: string | null; title: string | null; scope_of_work: string; project_id: string; assigned_lead_staff_id: string | null; projects: { project_name: string } | null }[]
+      return ((data ?? []) as unknown as { id: string; code: string | null; title: string | null; scope_of_work: string; project_id: string; assigned_lead_staff_id: string | null; projects: { project_name: string; costing_closed_at: string | null } | null }[])
+        .filter(w => !w.projects?.costing_closed_at)
     },
   })
 

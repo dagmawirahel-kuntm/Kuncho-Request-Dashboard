@@ -41,10 +41,11 @@ export default function OvertimeSheetsPage() {
     queryKey: ['overtime-open-jobs'],
     enabled: canFile,
     queryFn: async () => {
-      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, projects(project_name)')
+      const { data, error } = await supabase.from('work_orders').select('id, code, title, scope_of_work, projects(project_name, costing_closed_at)')
         .in('status', ['requested', 'in_progress']).order('created_at', { ascending: false }).limit(300)
       if (error) throw error
-      return (data ?? []) as unknown as { id: string; code: string | null; title: string | null; scope_of_work: string | null; projects: { project_name: string } | null }[]
+      return ((data ?? []) as unknown as { id: string; code: string | null; title: string | null; scope_of_work: string | null; projects: { project_name: string; costing_closed_at: string | null } | null }[])
+        .filter(j => !j.projects?.costing_closed_at)
     },
   })
   async function printForJob(id: string) {

@@ -332,7 +332,7 @@ export function RecordSaleFromLine({ line, onDone }: { line: BankLine; onDone: (
   const rest = round2(shortfall - exp.incomeTax - exp.vatWithheld)
 
   const clientOptions = useMemo(() => clients.map(c => ({ id: c.id, label: c.client_name, sub: withholdingProfileLabel(c.withholding_profile, c.business_type) })), [clients])
-  const projectOptions = useMemo(() => projects.map(p => ({ id: p.id, label: p.project_name, sub: p.department ?? undefined })), [projects])
+  const projectOptions = useMemo(() => projects.filter(p => !p.costing_closed_at).map(p => ({ id: p.id, label: p.project_name, sub: p.department ?? undefined })), [projects])
 
   const missing = !clientId ? 'Pick the client who paid'
     : !(invoice > 0) ? 'Give the invoice amount'

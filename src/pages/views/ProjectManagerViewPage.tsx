@@ -54,7 +54,7 @@ export default function ProjectManagerViewPage() {
   const { data: myProjects = [], isLoading: loadingProjects } = useQuery({
     queryKey: ['pm-view-my-projects', isOpsManager ? 'every' : staffId],
     queryFn: async () => {
-      let q = supabase.from('projects').select('*').order('project_name')
+      let q = supabase.from('projects').select('*').is('costing_closed_at', null).order('project_name')
       q = isOpsManager ? q.eq('active_for_year', true).eq('is_internal', false) : q.eq('project_manager_id', staffId!)
       const { data, error } = await q
       if (error) throw error

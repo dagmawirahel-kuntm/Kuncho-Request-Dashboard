@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { fieldCls } from '@/lib/formStyles'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useStockMatches, type StockMatch } from '@/lib/stockMatch'
 import { StockNameInput } from '@/components/stock/StockNameInput'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
@@ -63,7 +64,7 @@ export default function StockIssuePage() {
 
   const short = lines.filter(l => Number(l.qty) > l.have)
   const ready = !!projectId && lines.length > 0 && lines.every(l => Number(l.qty) > 0) && (short.length === 0 || allowShort)
-  const projectOptions = useMemo(() => projects.map((p: { id: string; project_name: string }) => ({ id: p.id, label: p.project_name })), [projects])
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], projectId), [projects, projectId])
   const staffOptions = useMemo(() => staff.map((s: { id: string; employee_name: string; trade_tag?: string | null }) => ({ id: s.id, label: s.employee_name, sub: s.trade_tag ?? '' })), [staff])
 
   async function submit() {

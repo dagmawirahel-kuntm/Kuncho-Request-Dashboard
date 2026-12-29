@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { useProjects } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 
 export interface RequestableWorker {
@@ -70,7 +71,7 @@ export function RequestWorkerForProjectModal({ workers, onClose, workOrderId, de
   const woId = workOrderId ?? (pickedWo && siteOrders.some(o => o.id === pickedWo) ? pickedWo : null)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], projectId), [projects, projectId])
 
   async function handleSave() {
     if (!projectId) { toast('Pick a project', 'error'); return }

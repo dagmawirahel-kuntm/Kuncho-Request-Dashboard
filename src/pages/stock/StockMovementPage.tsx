@@ -110,6 +110,7 @@ export default function StockMovementPage() {
       const { data, error } = await supabase
         .from('projects')
         .select('id, project_name')
+        .is('costing_closed_at', null)
         .order('project_name')
       if (error) throw error
       return data as { id: string; project_name: string }[]

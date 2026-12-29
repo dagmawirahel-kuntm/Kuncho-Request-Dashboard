@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { FormattedNumberInput } from '@/components/shared/FormattedNumberInput'
 import type { Sale, SaleInsert } from '@/types/database'
 import { useClients, useProjects, useAccounts, useUserProfiles } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useTaxPeriodLabel } from '@/hooks/useTaxPeriod'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -100,7 +101,6 @@ function SaleFormPageBody({ id, record, bankLine }: { id?: string; record?: Sale
       enabled: !!formClientId,
     })
     const contractOptions = useMemo(() => clientContracts.map((c: any) => ({ id: c.id, label: c.contract_no ?? 'Untitled contract' })), [clientContracts])
-    const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
     const accountOptions = useMemo(() => accounts.map((a: any) => ({ id: a.id, label: a.account_name })), [accounts])
 
     function profileName(userId: string | null) {
@@ -147,6 +147,7 @@ function SaleFormPageBody({ id, record, bankLine }: { id?: string; record?: Sale
         } : {}),
       }
   )
+    const projectOptions = useMemo(() => openProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
     const selectedContract = useMemo(() => clientContracts.find((c: any) => c.id === form.contract_id) ?? null, [clientContracts, form.contract_id])
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')

@@ -5,6 +5,7 @@ import { Crosshair, Loader2, MapPin, PencilLine, Plus, Power, Printer, QrCode, R
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects } from '@/hooks/useLookups'
+import { pickableForWork, type PickerProject } from '@/lib/buckets'
 import { useCompanyProfile } from '@/lib/companyProfile'
 import { printHtml } from '@/lib/leavePrint'
 import { attendancePostersHtml, botOf, type PosterRules } from '@/lib/attendancePoster'
@@ -60,7 +61,7 @@ export function QrTab() {
   }
 
   const withPlace = new Set(places.map(p => p.project_id).filter(Boolean))
-  const addable = (projects as { id: string; project_name: string }[]).filter(p => !withPlace.has(p.id))
+  const addable = (projects as PickerProject[]).filter(p => !withPlace.has(p.id) && pickableForWork(p))
   const active = places.filter(p => p.active)
   const bot = botOf(places.find(p => p.url)?.url)
 

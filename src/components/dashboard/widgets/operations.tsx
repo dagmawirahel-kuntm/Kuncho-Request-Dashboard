@@ -12,7 +12,7 @@ export function Portfolio() {
       title="Projects at risk" icon={Briefcase} to="/ops-manager-view" queryKey={['portfolio']} empty="No project is over budget."
       fetch={async () => {
         const [projects, budgets] = await Promise.all([
-          supabase.from('projects').select('id, project_name, stage, health'),
+          supabase.from('projects').select('id, project_name, stage, health').is('costing_closed_at', null),
           supabase.from('v_project_budget_summary').select('project_id, any_group_over_budget, projected_margin_core, total_budget, total_actual_core'),
         ])
         if (projects.error) throw projects.error

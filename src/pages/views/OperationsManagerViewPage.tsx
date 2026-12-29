@@ -59,7 +59,7 @@ export default function OperationsManagerViewPage() {
   const { data: projects = [] } = useQuery({
     queryKey: ['ops-view-projects'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('projects').select('*').order('project_name')
+      const { data, error } = await supabase.from('projects').select('*').is('costing_closed_at', null).order('project_name')
       if (error) throw error
       return data as Project[]
     },

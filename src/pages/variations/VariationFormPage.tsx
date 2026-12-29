@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { useProjects } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency as fmtMoney } from '@/lib/utils'
 import { useVariation, useVoSettings, VO_ORIGIN, type Variation, type VariationLine, type VoOrigin } from '@/lib/variations'
@@ -47,9 +48,9 @@ function Body({ id, vo, lines }: { id?: string; vo?: Variation; lines: Variation
   const qc = useQueryClient()
   const { data: projects = [] } = useProjects()
   const { data: settings } = useVoSettings()
-  const projectOptions = useMemo(() => (projects as { id: string; project_name: string }[]).map(p => ({ id: p.id, label: p.project_name })), [projects])
 
   const [projectId, setProjectId] = useState<string | null>(vo?.project_id ?? params.get('project'))
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], projectId), [projects, projectId])
   const [title, setTitle] = useState(vo?.title ?? '')
   const [description, setDescription] = useState(vo?.description ?? '')
   const [origin, setOrigin] = useState<VoOrigin>(vo?.origin ?? 'client')

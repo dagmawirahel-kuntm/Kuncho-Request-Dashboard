@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { fieldCls } from '@/lib/formStyles'
 import { CONDITION, machineLine, refreshMaint, type MachineCondition, type MaintMachine } from '@/lib/maintenance'
@@ -37,7 +38,7 @@ export function GiveToolSheet({ machine: m, onClose }: { machine: MaintMachine; 
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const staffOptions = useMemo(() => people.map(p => ({ id: p.id, label: p.employee_name ?? '—' })), [people])
-  const projectOptions = useMemo(() => (projects as { id: string; project_name: string }[]).map(p => ({ id: p.id, label: p.project_name })), [projects])
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], project), [projects, project])
   async function go() {
     setSaving(true)
     const { error } = await supabase.rpc('maint_give_tool', { p_machine: m.id, p_staff: staff, p_project: project, p_due: due || null, p_note: note.trim() || null })

@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useProjects, useVendors } from '@/hooks/useLookups'
+import { workProjectOptions, type PickerProject } from '@/lib/buckets'
 import { BaseMap, type MapPin as MapPinT } from '@/components/map/BaseMap'
 import { areaName } from '@/components/map/geo'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
@@ -103,7 +104,7 @@ export default function WhereAmIPage({ embedded = false }: { embedded?: boolean 
   const vendorOptions = useMemo(() => [...vendors]
     .sort((a: any, b: any) => Number(!!a.location_id) - Number(!!b.location_id) || String(a.vendor_name ?? '').localeCompare(String(b.vendor_name ?? '')))
     .map((v: any) => ({ id: v.id, label: v.vendor_name, sub: v.location_id ? 'already has a place' : 'no place yet' })), [vendors])
-  const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
+  const projectOptions = useMemo(() => workProjectOptions(projects as PickerProject[], projectId), [projects, projectId])
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   const locate = async () => {

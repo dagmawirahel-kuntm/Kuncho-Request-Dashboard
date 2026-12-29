@@ -8,6 +8,7 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { formatCurrency } from '@/lib/utils'
 import type { PurchaseAllocation, PurchaseAllocationInsert } from '@/types/database'
 import { useExpensesList, useSubCategories, useProjects } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors'
@@ -61,7 +62,6 @@ function AllocationFormPageBody({ id, record }: { id?: string; record?: Purchase
       label: e.expense_code ? `${e.expense_code} — ${e.item_service_description ?? ''}` : (e.item_service_description ?? e.id),
       sub: e.amount_etb ? formatCurrency(e.amount_etb) : undefined,
     })), [expenses])
-    const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
     const subCategoryOptions = useMemo(() => subCategories.map((s: any) => ({ id: s.id, label: s.item_name })), [subCategories])
   
     
@@ -80,6 +80,7 @@ function AllocationFormPageBody({ id, record }: { id?: string; record?: Purchase
       }
       : {}
   )
+    const projectOptions = useMemo(() => openProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
   

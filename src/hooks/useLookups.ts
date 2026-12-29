@@ -20,7 +20,8 @@ export function useVendors() {
 export function useProjects() {
   return useQuery({
     queryKey: ['projects-lookup'],
-    staleTime: 300000,
+    // A minute: a project closed on another device leaves the pickers soon after.
+    staleTime: 60000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('projects')

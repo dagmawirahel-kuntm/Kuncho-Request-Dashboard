@@ -11,7 +11,7 @@ import { STALE_DAYS, WO_STATUS, daysSince, useMyJobIds, type WorkOrderBoardRow }
 import { BLOCKER_KIND, BlockedIcon, blockerEffect, dayWord, daysBetween, type BlockerKind } from '@/lib/workOrderBlockers'
 import { AlertTriangle, CalendarClock, Hammer, Plus, Search, Wrench, HardHat, CheckCircle2, Ruler, Link2 } from 'lucide-react'
 
-type Row = WorkOrder & { projects: { project_name: string } | null }
+type Row = WorkOrder & { projects: { project_name: string; costing_closed_at: string | null } | null }
 type Tab = 'mine' | 'attention' | 'blocked' | 'in_progress' | 'requested' | 'completed' | 'cancelled'
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -52,9 +52,10 @@ export default function WorkOrdersPage() {
   const { data: orders = [], isLoading } = useQuery({
     queryKey: ['work-orders'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('work_orders').select('*, projects(project_name)').order('created_at', { ascending: false })
+      const { data, error } = await supabase.from('work_orders').select('*, projects(project_name, costing_closed_at)').order('created_at', { ascending: false })
       if (error) throw error
-      return data as unknown as Row[]
+      // A closed project's unfinished orders leave the lists; its finished ones stay under Done.
+      return (data as unknown as Row[]).filter(o => !o.projects?.costing_closed_at || o.status === 'completed' || o.status === 'cancelled')
     },
   })
   const { data: board = [] } = useQuery({
@@ -71,7 +72,7 @@ export default function WorkOrdersPage() {
 
   const projects = useMemo(() => {
     const m = new Map<string, string>()
-    for (const o of orders) if (o.projects) m.set(o.project_id, o.projects.project_name)
+    for (const o of orders) if (o.projects && !o.projects.costing_closed_at) m.set(o.project_id, o.projects.project_name)
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]))
   }, [orders])
 

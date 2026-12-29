@@ -8,6 +8,7 @@ import { PlaceSearch } from '@/components/map/PlaceSearch'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FactList, Panel, RecordHeader, RecordLayout } from '@/components/record/Record'
 import { useProjects, useVendors } from '@/hooks/useLookups'
+import { openProjectOptions, type PickerProject } from '@/lib/buckets'
 import { LOCATION_KINDS, placeTakesProject } from '@/lib/locations'
 import { formatDate } from '@/lib/utils'
 import type { Location, LocationInsert, LocationKind } from '@/types/database'
@@ -65,7 +66,6 @@ function LocationFormBody({ id, record }: { id?: string; record?: Location }) {
   const { data: projects = [] } = useProjects()
   const { data: vendors = [] } = useVendors()
   /* eslint-disable @typescript-eslint/no-explicit-any */
-  const projectOptions = useMemo(() => projects.map((p: any) => ({ id: p.id, label: p.project_name })), [projects])
   const vendorOptions  = useMemo(() => vendors.map((v: any) => ({ id: v.id, label: v.vendor_name })), [vendors])
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -79,6 +79,7 @@ function LocationFormBody({ id, record }: { id?: string; record?: Location }) {
         }
       : { location_name: params.get('name') ?? '', kind: 'other', aliases: [], is_active: true }
   )
+  const projectOptions = useMemo(() => openProjectOptions(projects as PickerProject[], form.project_id), [projects, form.project_id])
   const [aliasDraft, setAliasDraft] = useState('')
   const [coordText, setCoordText] = useState('')
   const [saving, setSaving] = useState(false)

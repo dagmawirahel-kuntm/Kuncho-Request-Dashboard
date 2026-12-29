@@ -7,6 +7,7 @@ import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { SubcontractorEngagement, SubcontractorEngagementStatus } from '@/types/database'
 import { useVendors, useProjects } from '@/hooks/useLookups'
+import { pickableForWork, type PickerProject } from '@/lib/buckets'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency } from '@/lib/utils'
 import { useSubcontractLines, type SubcontractLine } from '@/lib/subcontracts'
@@ -93,10 +94,11 @@ function SubcontractFormPageBody({ id, record, lines }: { id?: string; record?: 
   const { data: vendors = [] } = useVendors()
   const { data: projects = [] } = useProjects()
   const vendorOptions = useMemo(() => (vendors as { id: string; vendor_name: string }[]).map(v => ({ id: v.id, label: v.vendor_name })), [vendors])
-  const projectOptions = useMemo(() => (projects as { id: string; project_name: string; department?: string | null }[]).map(p => ({ id: p.id, label: p.project_name, sub: p.department ?? undefined })), [projects])
 
   const [vendorId, setVendorId] = useState<string | null>(record?.vendor_id ?? params.get('vendor'))
   const [projectId, setProjectId] = useState<string | null>(record?.project_id ?? params.get('project'))
+  const projectOptions = useMemo(() => (projects as PickerProject[]).filter(p => pickableForWork(p, projectId))
+    .map(p => ({ id: p.id, label: p.project_name, sub: p.department ?? undefined })), [projects, projectId])
   const [workOrderId, setWorkOrderId] = useState<string | null>(record?.work_order_id ?? params.get('work_order'))
   const [summary, setSummary] = useState(record?.scope_of_work ?? '')
   const [status, setStatus] = useState<SubcontractorEngagementStatus>(record?.status ?? 'drafting')
