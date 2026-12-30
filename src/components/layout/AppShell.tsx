@@ -149,6 +149,8 @@ function NavLayoutPicker({ layout, onChange }: { layout: NavLayout; onChange: (n
 }
 
 const breadcrumbLabels: Record<string, string> = {
+  'sales-journey': 'Sales',
+  clients: 'Clients',
   dashboard: 'Dashboard',
   overview: 'Company Overview',
   requests: 'Requests',
@@ -324,7 +326,7 @@ export function AppShell() {
                   <NavLink to="/taxes" className="crumb-link whitespace-nowrap hover:text-slate-700 dark:hover:text-slate-200">{breadcrumbLabels[seg]}</NavLink>
                 ) : (
                   <span className={`whitespace-nowrap ${i === segments.length - 1 ? 'crumb-here font-medium text-slate-800 dark:text-slate-100' : ''}`}>
-                    {breadcrumbLabels[seg] ?? seg}
+                    {breadcrumbLabels[seg] ?? (/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(seg) ? 'Details' : seg)}
                   </span>
                 )}
               </span>

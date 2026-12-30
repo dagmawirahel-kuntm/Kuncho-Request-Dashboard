@@ -4,6 +4,13 @@ import type { ClientRelationshipRow } from '@/types/database'
 /** Which page the clients table is on: Sales asks about work, Money about payment. */
 export type ClientTableMode = 'sales' | 'money'
 
+// Checked for colour-blind separation and contrast on both surfaces.
+export const BAR = {
+  received: 'bg-[#0b7350] dark:bg-[#18845e]',
+  owed: 'bg-[#e0701c] dark:bg-[#e67c35]',
+  said: 'bg-[#4a6fe3] dark:bg-[#7c93ea]',
+}
+
 export const money = (n: number) => Math.round(Number(n)).toLocaleString('en-US')
 /** What they still owe, leaving out what they say is paid. */
 export const owedNow = (r: ClientRelationshipRow) => Number(r.outstanding) - Number(r.said_paid)

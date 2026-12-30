@@ -72,7 +72,7 @@ export default function SaleDetailPage() {
   async function setSaidPaid(said: boolean) {
     const { data, error } = await supabase.from('sales').update({ said_paid: said }).eq('id', id!).select('id')
     if (error || !data?.length) { toast(error?.message ?? 'You cannot change this invoice', 'error'); return }
-    for (const k of [['sale-detail', id], ['sales'], ['client-relationships'], ['client-relationship'], ['sales-open-invoices']]) qc.invalidateQueries({ queryKey: k })
+    for (const k of [['sale-detail', id], ['sales'], ['client-relationships'], ['client-relationship'], ['client-sales'], ['sales-open-invoices']]) qc.invalidateQueries({ queryKey: k })
     toast(said ? 'Marked as said paid' : 'Back to owed', 'success')
   }
 

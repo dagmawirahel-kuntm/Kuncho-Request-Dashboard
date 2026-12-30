@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlarmClock, Check, Clock, Search, UserPlus, X } from 'lucide-react'
+import { AlarmClock, Check, Clock, Search } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency, formatDate } from '@/lib/utils'
@@ -309,59 +309,6 @@ export function FindAnything({ deals, clients }: { deals: HubDeal[]; clients: Cl
           )) : <p className="px-3 py-2 text-sm text-slate-400">Nothing matches.</p>}
         </div>
       )}
-    </div>
-  )
-}
-
-// ── Record a new client ──────────────────────────────────────────────────
-export function NewClientDialog({ onClose }: { onClose: () => void }) {
-  const { toast } = useToast()
-  const navigate = useNavigate()
-  const refresh = useRefreshHub()
-  const [f, setF] = useState({ client_name: '', phone_number: '', email: '', business_type: '', address: '', tin: '' })
-  const [busy, setBusy] = useState(false)
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF(s => ({ ...s, [k]: e.target.value }))
-
-  async function save() {
-    if (!f.client_name.trim()) { toast('Give the client a name', 'error'); return }
-    setBusy(true)
-    const { data: dupes } = await supabase.from('clients').select('id, client_name').ilike('client_name', f.client_name.trim()).limit(1)
-    if (dupes?.length) { setBusy(false); toast(`${dupes[0].client_name} is already a client`, 'error'); navigate(`/sales-journey/clients/${dupes[0].id}`); return }
-    const row = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]))
-    const { data, error } = await supabase.from('clients').insert([row]).select('id').single()
-    setBusy(false)
-    if (error || !data) { toast(error?.message ?? 'Could not save', 'error'); return }
-    refresh()
-    toast('Client added', 'success')
-    onClose()
-    navigate(`/sales-journey/clients/${data.id}`)
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onClose}>
-      <div className={`${card} w-full max-w-md p-4`} onClick={e => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100"><UserPlus className="h-4 w-4" /> New client</h3>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
-        </div>
-        <div className="space-y-2">
-          <input className={inputCls} placeholder="Name *" value={f.client_name} onChange={set('client_name')} autoFocus />
-          <div className="grid grid-cols-2 gap-2">
-            <input className={inputCls} placeholder="Phone" value={f.phone_number} onChange={set('phone_number')} />
-            <input className={inputCls} placeholder="Email" type="email" value={f.email} onChange={set('email')} />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input className={inputCls} placeholder="Business type" value={f.business_type} onChange={set('business_type')} />
-            <input className={inputCls} placeholder="TIN" value={f.tin} onChange={set('tin')} />
-          </div>
-          <input className={inputCls} placeholder="Address" value={f.address} onChange={set('address')} />
-          <p className="text-[11px] text-slate-400">Add the people you deal with, and file their documents, on the client's page next.</p>
-        </div>
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm dark:border-slate-600">Cancel</button>
-          <button type="button" onClick={save} disabled={busy} className="rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Add client</button>
-        </div>
-      </div>
     </div>
   )
 }

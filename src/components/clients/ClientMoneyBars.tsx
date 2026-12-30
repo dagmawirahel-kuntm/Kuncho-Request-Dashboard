@@ -1,12 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { clientPath, money, moneyBars, owedNow, shortDate, waitingDays, type ClientTableMode } from '@/lib/clientTable'
+import { BAR, clientPath, money, moneyBars, owedNow, shortDate, waitingDays, type ClientTableMode } from '@/lib/clientTable'
 import type { ClientRelationshipRow } from '@/types/database'
 
-// Checked for colour-blind separation and contrast on both surfaces.
-const IN = 'bg-[#0b7350] dark:bg-[#18845e]'
-const OWED = 'bg-[#e0701c] dark:bg-[#e67c35]'
-const SAID = 'bg-[#4a6fe3] dark:bg-[#7c93ea]'
+const { received: IN, owed: OWED, said: SAID } = BAR
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
 
 interface Props {
