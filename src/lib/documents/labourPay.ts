@@ -9,6 +9,8 @@ export interface PayLine {
   staff_id: string | null; worker_name: string; first_day: string | null; last_day: string | null
   days: number | null; hours: number | null; overtime_hours: number | null; quantity: number | null; percent_done: number | null
   rate: number | null; overtime_amount: number | null; amount: number
+  /** How many of the days were night shifts (634). */
+  nights?: number | null
   /** How the overtime was priced, day by day — on sheets confirmed since migration 458. */
   overtime_detail?: { date: string; hours: number; night_hours: number; rule: string; basis: string; amount: number }[] | null
 }
@@ -34,7 +36,7 @@ export function buildPaySheetHtml(s: PaySheetPrint): string {
     <td class="c">${n + 1}</td>
     <td><div style="font-weight:600">${esc(l.worker_name)}</div>
       <div style="font-size:8.4pt;color:#6b6453">${esc(docDate(l.first_day))}${l.last_day && l.last_day !== l.first_day ? ` – ${esc(docDate(l.last_day))}` : ''}</div></td>
-    <td class="r">${byDay ? `${num(l.days)}${l.hours != null ? `<div style="font-size:8.4pt;color:#6b6453">${num(l.hours)} h</div>` : ''}` : byQty ? num(l.quantity, 3) : `${num(l.percent_done)}%`}</td>
+    <td class="r">${byDay ? `${num(l.days)}${l.hours != null ? `<div style="font-size:8.4pt;color:#6b6453">${num(l.hours)} h</div>` : ''}${l.nights ? `<div style="font-size:8.4pt;color:#6b6453">${num(l.nights)} night${Number(l.nights) === 1 ? '' : 's'}</div>` : ''}` : byQty ? num(l.quantity, 3) : `${num(l.percent_done)}%`}</td>
     ${byDay ? `<td class="r">${l.overtime_hours ? `${num(l.overtime_hours)} h<div style="font-size:8.4pt;color:#6b6453">${esc(docMoney(l.overtime_amount))}</div>` : '—'}</td>` : ''}
     <td class="r">${esc(docMoney(l.rate))}</td>
     <td class="r" style="font-weight:600">${esc(docMoney(l.amount))}</td>

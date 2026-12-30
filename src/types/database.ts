@@ -3006,7 +3006,7 @@ export interface FfeSpecification {
 export type FfeSpecificationInsert = Omit<FfeSpecification, 'id' | 'created_at'>
 
 // ── Business Development / Sales ─────────────────────────────────
-export type ContractStatus = 'draft' | 'signed' | 'active' | 'completed' | 'terminated'
+export type ContractStatus = 'draft' | 'signed' | 'active' | 'completed' | 'terminated' | 'archived'
 export interface Contract {
   id: string
   contract_no: string | null

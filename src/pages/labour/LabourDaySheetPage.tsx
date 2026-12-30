@@ -9,12 +9,14 @@ import { WorkerAvatar } from '@/components/labour/WorkerPhoto'
 import { NewWorkerForm, type NewWorker } from '@/components/labour/NewWorkerForm'
 import { PayWeekBanner, SitePulseCard, WorkerHistorySheet, WorkerSlipsSheet } from '@/components/labour/LabourGives'
 import { useDoorStatus } from '@/lib/labourGives'
+import { rateForDay, useOtherRates } from '@/lib/labourRates'
+import { NEW_NIGHT, NightPayFields, nightFields, nightOf, nightReady, nightTotal } from '@/components/labour/NightPay'
 import { addDays, dayLabel, fmtMoney, isoDay } from '@/lib/labour'
 import {
   BUCKET_LABEL, BUCKET_SHORT, DAY_STATUS, OTHER_BUCKETS, PROJECT_BUCKETS, REQUEST_STATUS, halfDays, pickProject, projectLabel, tradeName, useDayPeople, useLabourProjects, weekdaysLabel,
   type Alloc, type Bucket, type DaySheet, type PieceJob, type SheetWorker,
 } from '@/lib/labourDay'
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Hammer, Lock, MessageCircle, Plus, Ruler, Save, Send, Sheet, Tag, Trash2, Undo2, UserPlus, X } from 'lucide-react'
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Hammer, Lock, MessageCircle, Moon, Plus, Ruler, Save, Send, Sheet, Tag, Trash2, Undo2, UserPlus, X } from 'lucide-react'
 
 type Row = Omit<SheetWorker, 'alloc'> & { cells: Record<string, number> }
 type Col = { key: string; bucket: Bucket; project_id: string | null; project: string; group: string }
@@ -119,6 +121,7 @@ export default function LabourDaySheetPage() {
   // With HR's check at the door (518): the last date each unverified worker on the sheet can be recorded for.
   const unverifiedIds = useMemo(() => (sheet?.workers ?? []).filter(w => !w.verified).map(w => w.staff_id), [sheet])
   const { data: until } = useDoorStatus(unverifiedIds)
+  const otherRates = useOtherRates()
   const cols: Col[] = [
     ...projectCols.flatMap(p => PROJECT_BUCKETS.map(b => ({ key: cellKey(b, p.id), bucket: b, project_id: p.id, project: p.name, group: p.id }))),
     ...OTHER_BUCKETS.filter(b => sheet?.buckets?.[b as 'workshop']).map(b => ({ key: b, bucket: b, project_id: null, project: BUCKET_LABEL[b], group: b })),
@@ -174,7 +177,7 @@ export default function LabourDaySheetPage() {
 
   const payload = () => rows.map(r => ({
     staff_id: r.staff_id, paid_days: r.paid_days, overtime_hours: r.overtime_hours || 0, overtime_night_hours: r.overtime_night_hours || 0, note: r.note,
-    overtime_amount: r.overtime_amount ?? null,
+    overtime_amount: r.overtime_amount ?? null, paid_as: r.paid_as ?? null, ...nightFields(nightOf(r)),
     alloc: cols.filter(c => (r.cells[c.key] ?? 0) > 0).map(c => ({ bucket: c.bucket, project_id: c.project_id, days: r.cells[c.key] })),
   }))
   const updateJob = (id: string, f: (j: JobRow) => JobRow) => { setJobs(js => js.map(j => (j.id === id ? f(j) : j))); setDirty(true) }
@@ -220,7 +223,10 @@ export default function LabourDaySheetPage() {
     for (const r of rows) { const t = r.trade ?? 'none'; const v = m.get(t) ?? { asked: 0, came: 0 }; v.came += 1; m.set(t, v) }
     return [...m]
   }, [sheet, rows])
-  const dayCost = rows.reduce((s, r) => s + r.paid_days * Number(r.day_rate ?? 0), 0)
+  const nightMult = Number(sheet?.night_multiplier ?? 1.75)
+  const rateToday = (r: Row) => rateForDay(otherRates, r.staff_id, r.day_rate, r.paid_as, r.paid_rate)
+  const dayCost = rows.reduce((s, r) => { const n = nightOf(r); return s + (n ? nightTotal(n, rateToday(r), nightMult) : r.paid_days * Number(rateToday(r) ?? 0)) }, 0)
+  const nightsUnset = rows.filter(r => !nightReady(nightOf(r)))
 
   const projectPick = projects.map(p => ({ id: p.project_id, label: projectLabel(p) }))
   const workerOptions = workers.filter(w => !rows.some(r => r.staff_id === w.id))
@@ -340,18 +346,33 @@ export default function LabourDaySheetPage() {
                                 {tradeName(r.trade)} · {r.day_rate ? `${Number(r.day_rate).toLocaleString()}/day` : <span className="text-red-600">no day rate</span>}
                                 {!r.verified && <span className={until?.get(r.staff_id) && until.get(r.staff_id)! < date ? 'text-red-600' : 'text-amber-600'}> · not verified{until?.get(r.staff_id) ? `, can be recorded until ${dayLabel(until.get(r.staff_id)!)}` : ''}</span>}
                                 {r.elsewhere > 0 && <span className="text-blue-600"> · {halfDays(r.elsewhere)} on another sheet</span>}
+                                {Number(r.elsewhere_night ?? 0) > 0 && <span className="text-blue-600"> · that night on another sheet</span>}
                               </p>
+                              {(r.paid_as || otherRates.has(r.staff_id)) && (
+                                <select value={r.paid_as ?? ''} disabled={!canEdit} aria-label={`${r.name}: paid as`}
+                                  onChange={e => { const v = e.target.value || null; update(r.staff_id, x => ({ ...x, paid_as: v, paid_rate: null })) }}
+                                  className={`mt-1 max-w-full rounded-lg border px-1.5 py-1 text-base sm:text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 ${r.paid_as ? 'border-brand/50 bg-brand/5 font-semibold' : ''}`}>
+                                  <option value="">Today as {tradeName(r.trade).toLowerCase()}, {Number(r.day_rate ?? 0).toLocaleString()}</option>
+                                  {(otherRates.get(r.staff_id) ?? []).map(o => <option key={o.trade_tag} value={o.trade_tag}>Today as {tradeName(o.trade_tag).toLowerCase()}, {o.day_rate.toLocaleString()}</option>)}
+                                  {r.paid_as && !otherRates.get(r.staff_id)?.some(o => o.trade_tag === r.paid_as) && <option value={r.paid_as}>{tradeName(r.paid_as)}{r.paid_rate ? `, ${Number(r.paid_rate).toLocaleString()}` : ''}</option>}
+                                </select>
+                              )}
                             </div>
                           </div>
                         </td>
                         <td className="px-2 py-2 text-center">
                           <div className="inline-flex overflow-hidden rounded-lg border dark:border-slate-600">
                             {[0.5, 1].map(n => (
-                              <button key={n} disabled={!canEdit || (n + r.elsewhere > 1)} onClick={() => update(r.staff_id, x => ({ ...x, paid_days: n }))}
-                                className={`px-2.5 py-1.5 text-xs font-semibold ${r.paid_days === n ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-300'} disabled:opacity-40`}>
+                              <button key={n} disabled={!canEdit || (n + r.elsewhere > 1)} onClick={() => update(r.staff_id, x => ({ ...x, paid_days: n, night_pay: null }))}
+                                className={`px-2.5 py-1.5 text-xs font-semibold ${!r.night_pay && r.paid_days === n ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-300'} disabled:opacity-40`}>
                                 {halfDays(n)}
                               </button>
                             ))}
+                            <button disabled={!canEdit || Number(r.elsewhere_night ?? 0) > 0} aria-pressed={!!r.night_pay} title="A night shift, with no day work"
+                              onClick={() => update(r.staff_id, x => ({ ...x, paid_days: 1, overtime_hours: 0, overtime_night_hours: 0, overtime_amount: null, ...nightFields(nightOf(x) ?? NEW_NIGHT) }))}
+                              className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold ${r.night_pay ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'} disabled:opacity-40`}>
+                              <Moon className="h-3 w-3" /> Night
+                            </button>
                           </div>
                         </td>
                         {cols.map((c, i) => {
@@ -370,13 +391,25 @@ export default function LabourDaySheetPage() {
                               : <span className="font-semibold text-red-600" title="Each worker's columns must add up to the day they're paid">{halfDays(t)} of {halfDays(r.paid_days)}</span>}
                         </td>
                         <td className="px-2 py-2">
+                          {r.night_pay ? (
+                            <NightPayFields compact name={r.name} value={nightOf(r)!} rate={rateToday(r)} multiplier={nightMult} disabled={!canEdit}
+                              onChange={n => update(r.staff_id, x => ({ ...x, night_pay: n.pay, night_hours: n.hours, night_amount: n.amount }))} />
+                          ) : <>
                           <input type="number" min={0} max={16} step={0.5} disabled={!canEdit} value={r.overtime_hours || ''} placeholder="0"
-                            onChange={e => update(r.staff_id, x => ({ ...x, overtime_hours: Number(e.target.value) || 0 }))}
+                            onChange={e => update(r.staff_id, x => { const h = Number(e.target.value) || 0; return { ...x, overtime_hours: h, overtime_night_hours: Math.min(x.overtime_night_hours, h) } })}
                             className="w-16 rounded-lg border px-2 py-1.5 text-center text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
                           <input inputMode="decimal" disabled={!canEdit} value={r.overtime_amount ?? ''} placeholder="birr" aria-label={`${r.name}: overtime agreed as an amount`}
                             title="An amount agreed for the day's overtime — paid instead of hours × rate"
                             onChange={e => { const t = e.target.value.replace(/[^\d.]/g, ''); update(r.staff_id, x => ({ ...x, overtime_amount: t === '' ? null : Number(t) })) }}
                             className={`mt-1 block w-16 rounded-lg border px-2 py-1 text-right text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 ${r.overtime_amount != null ? 'border-brand/50 bg-brand/5' : ''}`} />
+                          {r.overtime_hours > 0 && r.overtime_amount == null && (
+                            <label className="mt-1 block text-[10px] leading-tight text-slate-500">after 10 pm
+                              <input type="number" min={0} max={r.overtime_hours} step={0.5} disabled={!canEdit} value={r.overtime_night_hours || ''} placeholder="0" aria-label={`${r.name}: overtime hours after 10 pm`}
+                                onChange={e => update(r.staff_id, x => ({ ...x, overtime_night_hours: Math.min(Number(e.target.value) || 0, x.overtime_hours) }))}
+                                className="block w-16 rounded-lg border px-2 py-1 text-center text-base sm:text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
+                            </label>
+                          )}
+                          </>}
                         </td>
                         <td className="px-2 py-2">
                           {canEdit && (
@@ -425,6 +458,12 @@ export default function LabourDaySheetPage() {
             </p>
           )}
 
+          {nightsUnset.length > 0 && (
+            <p className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
+              <AlertTriangle className="h-4 w-4 shrink-0" /> Enter the hours or the amount for the night: {nightsUnset.map(r => r.name).join(', ')}.
+            </p>
+          )}
+
           {/* Actions */}
           {canEdit && (
             <div className="sticky bottom-3 z-20">
@@ -433,7 +472,7 @@ export default function LabourDaySheetPage() {
                   <>
                     <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this locked day changing? (required)"
                       className="min-w-[14rem] flex-1 rounded-lg border px-3 py-2 text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
-                    <button onClick={() => save(false)} disabled={!dirty || !reason.trim() || mismatched.length > 0 || !!busy}
+                    <button onClick={() => save(false)} disabled={!dirty || !reason.trim() || mismatched.length > 0 || nightsUnset.length > 0 || !!busy}
                       className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                       <Save className="h-4 w-4" /> {busy === 'save' ? 'Saving…' : 'Save the change'}
                     </button>
@@ -442,11 +481,11 @@ export default function LabourDaySheetPage() {
                   <>
                     <span className="text-xs text-slate-500">{dirty ? 'Not saved yet' : sheet.day?.saved_at ? `Saved by ${sheet.day.saved_by_name ?? '—'}` : ''}</span>
                     <div className="ml-auto flex gap-2">
-                      <button onClick={() => save(false)} disabled={!!busy || (!dirty && !!sheet.day?.saved_at)}
+                      <button onClick={() => save(false)} disabled={!!busy || nightsUnset.length > 0 || (!dirty && !!sheet.day?.saved_at)}
                         className="flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200">
                         <Save className="h-4 w-4" /> {busy === 'save' ? 'Saving…' : 'Save'}
                       </button>
-                      <button onClick={() => save(true)} disabled={!!busy || (rows.length === 0 && !jobsActive) || mismatched.length > 0 || (status === 'submitted' && !dirty)}
+                      <button onClick={() => save(true)} disabled={!!busy || (rows.length === 0 && !jobsActive) || mismatched.length > 0 || nightsUnset.length > 0 || (status === 'submitted' && !dirty)}
                         className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                         <Send className="h-4 w-4" /> {busy === 'send' ? 'Sending…' : status === 'submitted' && !dirty ? 'Sent' : 'Send for review'}
                       </button>

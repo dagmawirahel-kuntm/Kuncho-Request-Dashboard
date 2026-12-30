@@ -227,7 +227,7 @@ export function useCash(from: string) {
 }
 
 // ── A site's week (labour_desk_attendance) ──────────────────────────────────
-export type AttendanceCell = { date: string; days: number; ot_hours: number | null; ot_amount: number | null; amount: number; bucket: string | null }
+export type AttendanceCell = { date: string; days: number; night?: boolean; ot_hours: number | null; ot_amount: number | null; amount: number; bucket: string | null }
 export type Attendance = {
   week_of: string
   days: { date: string; status: 'open' | 'submitted' | 'locked' | null; day_id: string | null }[]
