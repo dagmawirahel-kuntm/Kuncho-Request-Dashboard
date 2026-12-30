@@ -7,7 +7,7 @@ export type ClientTableMode = 'sales' | 'money'
 export const money = (n: number) => Math.round(Number(n)).toLocaleString('en-US')
 export const waitingDays = (r: ClientRelationshipRow) => (Number(r.outstanding) > 0 ? daysSince(r.oldest_unpaid) ?? 0 : 0)
 /** "3 Dec", with the year only when it is not this one. */
-function shortDate(iso: string) {
+export function shortDate(iso: string) {
   const d = new Date(iso)
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
@@ -48,6 +48,9 @@ export const CLIENT_COLUMNS: Record<ClientTableMode, ClientColumn[]> = {
     OWES,
   ],
 }
+
+/** Where a client opens: their history from Sales, their file from Money. */
+export const clientPath = (id: string, mode: ClientTableMode) => (mode === 'sales' ? `/sales-journey/clients/${id}` : `/clients/${id}`)
 
 /** What the client is to us: the departments on their jobs, else the event they took a package for, else their type. */
 export function clientAbout(r: ClientRelationshipRow): string {
@@ -95,6 +98,32 @@ export function groupClients(rows: ClientRelationshipRow[]): Record<ClientGroupK
 /** Business types to choose from. "Business" was the import's stand-in for "not known". */
 export const CLIENT_TYPES = ['Government', 'Private Company', 'Bank', 'Financial services', 'NGO / Non-Profit', 'Sole Proprietor', 'Partnership', 'Other']
 export const hasRealType = (t: string | null) => !!t && t !== 'Business'
+
+export interface MoneyBars {
+  /** Clients with a bar of their own. */
+  bars: ClientRelationshipRow[]
+  /** Many small clients of one event's package, drawn as one block of squares. */
+  blocks: { event: string; clients: ClientRelationshipRow[] }[]
+  notBilled: number
+}
+/** A package's clients share a block when their bars would be slivers and there are at least this many. */
+const BLOCK_MIN = 5
+const SLIVER = 0.03
+
+export function moneyBars(rows: ClientRelationshipRow[], by: 'billed' | 'owes', biggest: number, blocksToo: boolean): MoneyBars {
+  const billed = rows.filter(r => Number(r.invoiced) > 0)
+  const events = new Map<string, ClientRelationshipRow[]>()
+  if (blocksToo) {
+    for (const r of billed) {
+      if (r.package_events && !r.lead_departments && Number(r.invoiced) <= biggest * SLIVER) events.set(r.package_events, [...(events.get(r.package_events) ?? []), r])
+    }
+  }
+  const owedFirst = (a: ClientRelationshipRow, b: ClientRelationshipRow) => Number(b.outstanding) - Number(a.outstanding) || Number(b.invoiced) - Number(a.invoiced) || byName(a, b)
+  const billedFirst = (a: ClientRelationshipRow, b: ClientRelationshipRow) => Number(b.invoiced) - Number(a.invoiced) || byName(a, b)
+  const blocks = [...events].filter(([, c]) => c.length >= BLOCK_MIN).map(([event, clients]) => ({ event, clients: clients.sort(owedFirst) }))
+  const inBlock = new Set(blocks.flatMap(b => b.clients.map(c => c.client_id)))
+  return { bars: billed.filter(r => !inBlock.has(r.client_id)).sort(by === 'owes' ? owedFirst : billedFirst), blocks, notBilled: rows.length - billed.length }
+}
 
 export type FillField = 'phone_number' | 'tin' | 'email' | 'business_type'
 /** What is wrong with a typed value, or null when it can be saved. */

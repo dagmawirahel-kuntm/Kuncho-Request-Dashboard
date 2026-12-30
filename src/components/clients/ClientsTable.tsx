@@ -1,16 +1,17 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChevronDown, ClipboardPen, Plus, Search } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChartBarBig, ClipboardPen, List, Plus, Search } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { getClientLogoUrl } from '@/hooks/useClientLogo'
 import { emblemTransitionName } from '@/lib/clientWorld'
 import {
-  CLIENT_COLUMNS, CLIENT_GROUPS, clientAbout, clientSummary, groupClients, money,
+  CLIENT_COLUMNS, CLIENT_GROUPS, clientAbout, clientPath, clientSummary, groupClients, money,
   type ClientGroupKey, type ClientTableMode,
 } from '@/lib/clientTable'
 import type { ClientRelationshipRow } from '@/types/database'
 import { ClientFillSheet } from './ClientFillSheet'
+import { ClientMoneyBars } from './ClientMoneyBars'
 
 interface Props {
   mode: ClientTableMode
@@ -25,24 +26,29 @@ interface Props {
 }
 
 type Folds = Partial<Record<ClientGroupKey, boolean>>
+type View = 'list' | 'bars' | 'fill'
 type Sort = { key: string; down: boolean } | null
 
 function readFolds(mode: ClientTableMode): Folds {
   try { return JSON.parse(localStorage.getItem(`clients-folded-${mode}`) ?? '{}') as Folds } catch { return {} }
 }
 
+function readView(mode: ClientTableMode): View {
+  try { return localStorage.getItem(`clients-view-${mode}`) === 'bars' ? 'bars' : 'list' } catch { return 'list' }
+}
+
 /**
  * Every client, under what needs doing: owes us, open deal, job running,
  * paid up, nothing billed yet. The Sales and Money pages share it with their
- * own columns; "Fill in details" swaps it for the sheet of missing phones,
- * TINs, emails and types.
+ * own columns. Two other views of the same clients: money bars (received
+ * against still owed) and the sheet for missing phones, TINs, emails and types.
  */
 export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowMenu }: Props) {
   const { role } = useAuth()
   // Same people the clients table lets update a client.
   const canFill = role === 'admin' || role === 'finance' || (role as string) === 'sales'
   const [q, setQ] = useState('')
-  const [filling, setFilling] = useState(false)
+  const [view, setView] = useState<View>(() => readView(mode))
   const [sort, setSort] = useState<Sort>(null)
   const [folds, setFolds] = useState<Folds>(() => readFolds(mode))
   const [all, setAll] = useState<Folds>({})
@@ -70,6 +76,17 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
     setFolds(next)
     try { localStorage.setItem(`clients-folded-${mode}`, JSON.stringify(next)) } catch { /* private window */ }
   }
+  /** The list or the bars are remembered; the sheet is a job you open and finish. */
+  function show(v: View) {
+    setView(v)
+    if (v === 'fill') return
+    try { localStorage.setItem(`clients-view-${mode}`, v) } catch { /* private window */ }
+  }
+  const views = [
+    { key: 'list', label: 'List', icon: List },
+    { key: 'bars', label: 'Money bars', icon: ChartBarBig },
+    ...(canFill ? [{ key: 'fill', label: 'Fill in', icon: ClipboardPen }] : []),
+  ] as { key: View; label: string; icon: typeof List }[]
   const sortBy = (key: string) => setSort(s => (s?.key !== key ? { key, down: true } : s.down ? { key, down: false } : null))
 
   return (
@@ -78,19 +95,21 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
         {mode === 'sales'
           ? <h2 className="mr-auto text-lg font-bold text-slate-800 dark:text-slate-100">Clients</h2>
           : <h1 className="mr-auto text-xl font-bold text-slate-800 dark:text-slate-100">Clients</h1>}
-        {canFill && (
-          <button type="button" onClick={() => setFilling(f => !f)} aria-pressed={filling}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
-            <ClipboardPen className="h-4 w-4" /> {filling ? 'Back to the list' : 'Fill in details'}
-          </button>
-        )}
+        <div role="group" aria-label="View" className="order-last flex w-full rounded-lg border bg-white p-0.5 dark:border-slate-600 dark:bg-slate-800 @2xl:order-none @2xl:w-auto">
+          {views.map(({ key, label, icon: Icon }) => (
+            <button key={key} type="button" onClick={() => show(key)} aria-pressed={view === key}
+              className={`inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium ${view === key ? 'bg-slate-200 text-slate-900 dark:bg-slate-600 dark:text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
+              <Icon className="h-4 w-4 shrink-0" /> {label}
+            </button>
+          ))}
+        </div>
         {onNew && (
           <button type="button" onClick={onNew}
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-semibold text-brand-foreground hover:opacity-90">
             <Plus className="h-4 w-4" /> New client
           </button>
         )}
-        <label className="relative w-full order-last @2xl:order-none @2xl:w-64">
+        <label className="relative w-full order-last @2xl:order-none @2xl:w-52">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a client" aria-label="Find a client"
             className="min-h-10 w-full rounded-lg border bg-white pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
@@ -103,7 +122,9 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
         <p className="rounded-xl border bg-white p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">Loading clients…</p>
       ) : found.length === 0 ? (
         <p className="rounded-xl border bg-white p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">{term ? `No client matches "${q.trim()}".` : 'No clients yet.'}</p>
-      ) : filling && canFill ? (
+      ) : view === 'bars' ? (
+        <ClientMoneyBars mode={mode} rows={found} total={rows} searching={!!term} onPeek={onPeek} />
+      ) : view === 'fill' && canFill ? (
         <ClientFillSheet rows={found} total={rows} canChangeTin={(role as string) !== 'sales'} />
       ) : (
         <div className="space-y-3" onMouseLeave={() => onPeek?.(null)}>
@@ -176,7 +197,7 @@ function SortHead({ label, col, sort, onSort, right, className = '' }: { label: 
 function Row({ r, mode, onPeek, menu }: { r: ClientRelationshipRow; mode: ClientTableMode; onPeek?: Props['onPeek']; menu?: ReactNode }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const to = mode === 'sales' ? `/sales-journey/clients/${r.client_id}` : `/clients/${r.client_id}`
+  const to = clientPath(r.client_id, mode)
   // The client page reads the same row; handing it over means the page (and
   // its logo) is there the moment it opens, so the logo can morph.
   const enter = () => {
