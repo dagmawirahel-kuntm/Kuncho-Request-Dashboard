@@ -63,6 +63,7 @@ export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, proj
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }
   ws.getCell('F3').value = 'Fill the yellow cells.'
   ws.getCell('F4').value = "1 = full day · 0.5 = half day · empty = didn't work · 1+2 = 2 h overtime"
+  ws.getCell('F5').value = 'Night only · የሌሊት ሥራ ብቻ:  N8 = 8 hours at the night rate · N = paid as a normal day · N=1000 = fixed amount'
 
   // ── Workers ──
   ws.getCell('A6').value = 'Date'
@@ -84,7 +85,7 @@ export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, proj
     if (w.where) row.getCell(9).value = w.where
     for (let c = 2; c <= 10; c++) { const cell = row.getCell(c); cell.fill = YELLOW; cell.border = box; if (c <= 8) cell.alignment = { horizontal: 'center' } }
     row.getCell(1).border = box
-    row.getCell(11).value = { formula: `SUMPRODUCT(IFERROR(--LEFT(SUBSTITUTE(TRIM(B${r}:H${r}),"+"," ")&" ",FIND(" ",SUBSTITUTE(TRIM(B${r}:H${r}),"+"," ")&" ")-1),0))` }
+    row.getCell(11).value = { formula: `SUMPRODUCT(IFERROR(--LEFT(SUBSTITUTE(TRIM(B${r}:H${r}),"+"," ")&" ",FIND(" ",SUBSTITUTE(TRIM(B${r}:H${r}),"+"," ")&" ")-1),0))+SUMPRODUCT(--(UPPER(LEFT(TRIM(B${r}:H${r}),1))="N"))` }
     row.getCell(11).border = box
     r++
   }
@@ -100,7 +101,7 @@ export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, proj
   total.getCell(1).font = { bold: true }
   for (let c = 2; c <= 8; c++) {
     const col = String.fromCharCode(64 + c)
-    total.getCell(c).value = { formula: `SUMPRODUCT(IFERROR(--LEFT(SUBSTITUTE(TRIM(${col}${firstWorker}:${col}${lastWorker}),"+"," ")&" ",FIND(" ",SUBSTITUTE(TRIM(${col}${firstWorker}:${col}${lastWorker}),"+"," ")&" ")-1),0))` }
+    total.getCell(c).value = { formula: `SUMPRODUCT(IFERROR(--LEFT(SUBSTITUTE(TRIM(${col}${firstWorker}:${col}${lastWorker}),"+"," ")&" ",FIND(" ",SUBSTITUTE(TRIM(${col}${firstWorker}:${col}${lastWorker}),"+"," ")&" ")-1),0))+SUMPRODUCT(--(UPPER(LEFT(TRIM(${col}${firstWorker}:${col}${lastWorker}),1))="N"))` }
     total.getCell(c).alignment = { horizontal: 'center' }
   }
   total.getCell(11).value = { formula: `SUM(K${firstWorker}:K${lastWorker})` }
@@ -196,7 +197,7 @@ export async function buildWeekDraft({ pmName, week, workers, wheres, jobs, proj
     r++
   }
   r++
-  ws.getCell(r, 1).value = 'Days counts every day, including cells like "1 Workshop" or "1+2". Piece-work crews are paid by the job, not by the day — list them under Piece work, not as workers.'
+  ws.getCell(r, 1).value = 'Days counts every day, including cells like "1 Workshop" or "1+2", and each night as one. Piece-work crews are paid by the job, not by the day — list them under Piece work, not as workers.'
   ws.getCell(r + 1, 1).value = 'PM signature: ____________________     Date: ______________'
 
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer

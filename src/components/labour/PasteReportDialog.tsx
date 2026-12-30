@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ClipboardPaste, Download, Hammer, HardHat, Lock, Upload, UserPlus, X } from 'lucide-react'
+import { AlertTriangle, ClipboardPaste, Download, Hammer, HardHat, Lock, Moon, Upload, UserPlus, X } from 'lucide-react'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { halfDays, tradeName, useTrades, WEEKDAYS } from '@/lib/labourDay'
 import { addDays, dayLabel, fmtMoney, isoDay } from '@/lib/labour'
@@ -181,7 +181,7 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
                 className="w-full rounded-lg border px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100" />
               <div className="grid gap-2 text-xs text-slate-500 sm:grid-cols-2 dark:text-slate-400">
                 <p><b className="text-slate-700 dark:text-slate-200">From Excel:</b> select the rows (header too) and copy. Columns: Worker, Mon … Sun, Where, Overtime.</p>
-                <p><b className="text-slate-700 dark:text-slate-200">From a phone:</b> one worker a line — <span className="font-mono">Name: Mon … Sun Where</span>. 1 full, ½ half, - off, <span className="font-mono">1+2</span> = 2 h overtime, <span className="font-mono">1 Workshop</span> = that day elsewhere.</p>
+                <p><b className="text-slate-700 dark:text-slate-200">From a phone:</b> one worker a line — <span className="font-mono">Name: Mon … Sun Where</span>. 1 full, ½ half, - off, <span className="font-mono">1+2</span> = 2 h overtime, night only: <span className="font-mono">N8</span> = 8 hours, <span className="font-mono">N</span> = as a normal day, <span className="font-mono">N=1000</span> = fixed amount, <span className="font-mono">1 Workshop</span> = that day elsewhere.</p>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <input ref={fileRef} type="file" accept=".xlsx" className="hidden"
@@ -268,7 +268,7 @@ export function PasteReportDialog({ week, cols, colTag, workers, jobs, onSheet, 
                               : d === null ? <span className="text-slate-400">·</span>
                               : (
                                 <span className={`inline-block min-w-[3.5rem] rounded px-1 py-0.5 ${!editable[i] ? 'bg-slate-100 text-slate-400 line-through dark:bg-slate-700' : d.where ? 'bg-brand/10 text-slate-800 dark:text-slate-100' : 'bg-amber-50 text-amber-800'}`}>
-                                  <b>{halfDays(d.paid)}</b>{d.ot ? ` +${d.ot}h` : ''}
+                                  {d.night ? <b><Moon className="-mt-0.5 mr-0.5 inline h-3 w-3" />{d.night.pay === 'hours' ? `${d.night.hours}h` : d.night.pay === 'amount' ? Number(d.night.amount).toLocaleString() : 'Night'}</b> : <b>{halfDays(d.paid)}</b>}{d.ot ? ` +${d.ot}h` : ''}
                                   <span className="block truncate text-[10px] text-slate-500">{d.where ? colTag(d.where) : 'where?'}</span>
                                 </span>
                               )}

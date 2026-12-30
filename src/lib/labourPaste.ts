@@ -5,10 +5,13 @@
 // A day is 1 (full), 0.5 / ½ (half) or empty / - (not there). A day can name
 // its own place ("1 Workshop") and overtime ("1+2" = full day, 2 hours);
 // otherwise the row's Where applies. The Overtime column takes "Mon 2, Fri 3".
+// A night with no day work is N8 (8 hours, at the night rate), N (paid as a
+// normal day) or N=1000 (a fixed amount), with a place after it if needed.
+import type { NightPayKind } from '@/lib/labourDay'
 
 export type PasteCol = { key: string; bucket: string; project_id: string | null; project: string | null }
 export type PasteWorker = { id: string; name: string }
-export type PasteDay = { paid: number; where: string | null; whereText: string | null; ot: number }
+export type PasteDay = { paid: number; where: string | null; whereText: string | null; ot: number; night?: { pay: NightPayKind; hours: number | null; amount: number | null } | null }
 export type PasteRow = {
   line: number
   name: string
@@ -36,12 +39,21 @@ export function dayIndex(word: string): number {
 
 const FULL = new Set(['1', '1.0', 'x', '✓', '✔', 'p', 'full', 'f'])
 const HALF = new Set(['0.5', '.5', '0,5', '½', '1/2', 'h', 'half'])
+const NIGHT = /^(?:night|n|ሌሊት)(?:\s*=\s*(\d[\d,]*(?:\.\d+)?)|\s*(\d+(?:\.\d+)?)\s*h?)?(?:\s+(.+))?$/i
+const NIGHT_HELP = 'a night is N8 (8 hours), N (as a normal day) or N=1000 (fixed amount)'
 const NONE = new Set(['', '0', '-', '–', '—', 'a', 'abs', 'absent', 'off', '·'])
 
 /** One day's cell: "1", "0.5", "½ Workshop", "1+2", "1 +2h Solomon repair", "-". */
 export function parseDay(raw: string): { day: PasteDay | null; problem: string | null } {
   const s = raw.trim()
   if (NONE.has(s.toLowerCase())) return { day: null, problem: null }
+  const n = s.match(NIGHT)
+  if (n) {
+    const amount = n[1] ? Number(n[1].replace(/,/g, '')) : null, hours = n[2] ? Number(n[2]) : null
+    if (amount === 0 || hours === 0 || (hours ?? 0) > 16) return { day: null, problem: `"${s}": ${NIGHT_HELP}` }
+    return { day: { paid: 1, where: null, whereText: n[3]?.trim() || null, ot: 0, night: { pay: amount ? 'amount' : hours ? 'hours' : 'day', hours, amount } }, problem: null }
+  }
+  if (/^(?:night|n|ሌሊት)[\s\d=+]/i.test(s)) return { day: null, problem: `"${s}": ${NIGHT_HELP}` }
   const m = s.match(/^(\S+?)(?:\s*\+\s*(\d+(?:[.,]\d+)?)\s*h?)?(?:\s+(.+))?$/i)
   if (!m) return { day: null, problem: `"${s}" isn't a day` }
   const amount = m[1].toLowerCase()
@@ -120,7 +132,7 @@ function splitLine(line: string): { cells: string[]; short: boolean } | null {
     }
     const days = tokens.slice(0, 7)
     // "Abebe: 1 1 1 Solomon" — a place where a day should be.
-    const firstWord = days.findIndex(t => /^[^\d½✓✔xXpPhHfFaA\-–—·.]/.test(t) && !/^(half|full|off|abs)/i.test(t))
+    const firstWord = days.findIndex(t => /^[^\d½✓✔xXpPhHfFaA\-–—·.]/.test(t) && !/^(half|full|off|abs)/i.test(t) && !/^(night|n|ሌሊት)(=?[\d.,]+h?)?$/i.test(t))
     const n = firstWord >= 0 ? firstWord : days.length
     return { cells: [colon[1], ...days.slice(0, n), ...Array(7 - n).fill(''), [...days.slice(n), ...tokens.slice(7)].join(' ')], short: n < 7 }
   }
@@ -186,6 +198,7 @@ export function parseReport(text: string, workers: PasteWorker[], cols: PasteCol
         day.where = w.key
         if (w.problem && !problems.includes(w.problem)) problems.push(w.problem)
       } else day.where = defaultWhere
+      if (day.night && ot.hours[d]) problems.push(`${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d]}: a night takes no overtime, count its hours in the night (N8)`)
       day.ot += ot.hours[d] ?? 0
       days[d] = day
     }

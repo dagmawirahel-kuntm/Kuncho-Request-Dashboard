@@ -357,7 +357,7 @@ export default function LabourWeekSheetPage() {
         const date = dates[i]
         const before = row[date]
         if (!d) { if (before) { delete row[date]; touched.add(date) } return }
-        row[date] = { paid: d.paid, ot: d.ot, night: Math.min(before?.night ?? 0, d.ot), note: before?.note ?? null, amount: before?.amount ?? null, as: before?.as ?? null, asRate: before?.asRate ?? null, shift: before?.shift ?? null, alloc: d.where ? { [d.where]: d.paid } : {} }
+        row[date] = { paid: d.paid, ot: d.ot, night: Math.min(before?.night ?? 0, d.ot), note: before?.note ?? null, amount: d.night ? null : before?.amount ?? null, as: before?.as ?? null, asRate: before?.asRate ?? null, shift: d.night ?? null, alloc: d.where ? { [d.where]: d.paid } : {} }
         if (JSON.stringify(before) !== JSON.stringify(row[date])) touched.add(date)
       })
       next[r.staff_id] = row
