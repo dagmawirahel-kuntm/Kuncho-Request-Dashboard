@@ -39,6 +39,7 @@ export const REQUEST_STATUS: Record<RequestStatus, { label: string; tone: Tone }
 }
 
 export type Alloc = { project_id: string; bucket: Bucket; days: number }
+export type NightPayKind = 'hours' | 'day' | 'amount'
 export type SheetWorker = {
   staff_id: string; name: string; trade: string | null; day_rate: number | null; photo_url: string | null; verified: boolean
   paid_days: number; overtime_hours: number; overtime_night_hours: number; note: string | null
@@ -47,6 +48,10 @@ export type SheetWorker = {
   /** The trade this day is paid as when it isn't their own, and that trade's rate (631). */
   paid_as?: string | null
   paid_rate?: number | null
+  /** A night shift and how it is paid (634). Null: a day. */
+  night_pay?: NightPayKind | null; night_hours?: number | null; night_amount?: number | null
+  /** Nights on another project's sheet that date; `elsewhere` counts days only. */
+  elsewhere_night?: number
   paid: boolean; elsewhere: number; alloc: Alloc[]
 }
 export type DaySheet = {
@@ -56,6 +61,8 @@ export type DaySheet = {
   pm: { id: string | null; name: string | null }
   date: string
   starts_on: string | null
+  /** What an hour of a night shift is paid at on this date: the night rate, or the rest day or holiday one if higher. */
+  night_multiplier?: number | null
   can_edit: boolean
   is_approver: boolean
   day: null | {

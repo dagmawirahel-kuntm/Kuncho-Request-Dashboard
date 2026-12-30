@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarDays, ExternalLink } from 'lucide-react'
+import { CalendarDays, ExternalLink, Moon } from 'lucide-react'
 import { Pill } from '@/components/record/Record'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { addDays } from '@/lib/labour'
@@ -84,8 +84,8 @@ export function AttendanceTab({ week, setWeek, project, setProject }: {
                       return (
                         <td key={d} className="border-b px-1 py-1 text-center dark:border-slate-700/60" title={cs.length ? `${birr2(cs.reduce((s, c) => s + Number(c.amount), 0))} ETB` : ''}>
                           {cs.length === 0 ? <span className="text-slate-200 dark:text-slate-600">·</span> : (
-                            <div className={`mx-auto flex h-10 w-full max-w-[4.5rem] flex-col items-center justify-center rounded-md ${dd >= 1 ? 'bg-emerald-50 dark:bg-emerald-500/10' : dd > 0 ? 'bg-amber-50 dark:bg-amber-500/10' : 'bg-slate-50 dark:bg-slate-700/30'}`}>
-                              <span className="font-semibold tabular-nums">{dd === 0.5 ? '½' : qty(dd)}</span>
+                            <div className={`mx-auto flex h-10 w-full max-w-[4.5rem] flex-col items-center justify-center rounded-md ${cs.some(c => c.night) ? 'bg-indigo-50 dark:bg-indigo-500/10' : dd >= 1 ? 'bg-emerald-50 dark:bg-emerald-500/10' : dd > 0 ? 'bg-amber-50 dark:bg-amber-500/10' : 'bg-slate-50 dark:bg-slate-700/30'}`}>
+                              <span className="font-semibold tabular-nums">{cs.some(c => c.night) && <Moon className="-mt-0.5 mr-0.5 inline h-3 w-3 text-indigo-600 dark:text-indigo-300" aria-label="Night shift" />}{dd === 0.5 ? '½' : qty(dd)}</span>
                               {oh > 0 && <span className={`text-[10px] font-semibold ${oa > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-red-600'}`}>+{qty(oh)}h{oa > 0 ? '' : ' ⚠'}</span>}
                             </div>
                           )}

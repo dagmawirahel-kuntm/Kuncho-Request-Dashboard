@@ -13,16 +13,17 @@ import { useOtCrew } from '@/lib/overtimeSheets'
 import { useAuth } from '@/contexts/AuthContext'
 import { autoApproveRequest } from '@/lib/labourGives'
 import { downloadWeekDraft } from '@/lib/labourWeekDraft'
+import { NEW_NIGHT, NightPayFields, nightFields, nightOf, nightReady, nightTotal, type Night } from '@/components/labour/NightPay'
 import { RATE_QUERY_KEYS, rateForDay, rateMessage, setOtherRate, setWorkerRate, useOtherRates, useTradeRates, type OtherRate } from '@/lib/labourRates'
 import { addDays, dayLabel, fmtMoney, isoDay } from '@/lib/labour'
 import {
   BUCKET_LABEL, BUCKET_SHORT, DAY_STATUS, OTHER_BUCKETS, PROJECT_BUCKETS, WEEKDAYS, halfDays, pickProject, projectLabel, tradeName, useDayPeople, useDaySettings, useLabourProjects, useTrades,
   type Bucket, type DaySheet, type DayStatus, type PieceJob,
 } from '@/lib/labourDay'
-import { CalendarRange, ChevronLeft, ChevronRight, ClipboardPaste, Copy, FileDown, Plus, Save, Send, UserPlus, X } from 'lucide-react'
+import { CalendarRange, ChevronLeft, ChevronRight, ClipboardPaste, Copy, FileDown, Moon, Plus, Save, Send, UserPlus, X } from 'lucide-react'
 
 type Col = { key: string; bucket: Bucket; project_id: string | null; project: string | null; label: string; tag: string }
-type Cell = { paid: number; alloc: Record<string, number>; ot: number; night: number; note: string | null; amount?: number | null; as?: string | null; asRate?: number | null }
+type Cell = { paid: number; alloc: Record<string, number>; ot: number; night: number; note: string | null; amount?: number | null; as?: string | null; asRate?: number | null; shift?: Night | null }
 type WRow = { staff_id: string; name: string; trade: string | null; day_rate: number | null; photo_url: string | null; verified: boolean }
 type JobDay = { present: string[]; measured: number | null }
 
@@ -119,7 +120,7 @@ export default function LabourWeekSheetPage() {
           c[w.staff_id] = { ...(c[w.staff_id] ?? {}) }
           c[w.staff_id][d] = {
             paid: Number(w.paid_days), ot: Number(w.overtime_hours) || 0, night: Number(w.overtime_night_hours) || 0, note: w.note,
-            amount: w.overtime_amount != null ? Number(w.overtime_amount) : null, as: w.paid_as ?? null, asRate: w.paid_rate ?? null,
+            amount: w.overtime_amount != null ? Number(w.overtime_amount) : null, as: w.paid_as ?? null, asRate: w.paid_rate ?? null, shift: nightOf(w),
             alloc: Object.fromEntries(w.alloc.map(a => [PROJECT_BUCKETS.includes(a.bucket) ? cellKey(a.bucket, a.project_id) : a.bucket, Number(a.days)])),
           }
         }
@@ -208,7 +209,7 @@ export default function LabourWeekSheetPage() {
       for (const w of carried.workers) {
         next[w.staff_id] = { ...(next[w.staff_id] ?? {}) }
         next[w.staff_id][to] = {
-          paid: Number(w.paid_days), ot: 0, night: 0, note: null,
+          paid: Number(w.paid_days), ot: 0, night: 0, note: null, shift: nightOf(w),
           alloc: Object.fromEntries(w.alloc.map(a => [PROJECT_BUCKETS.includes(a.bucket) ? cellKey(a.bucket, a.project_id) : a.bucket, Number(a.days)])),
         }
       }
@@ -251,7 +252,7 @@ export default function LabourWeekSheetPage() {
     date: d,
     workers: Object.entries(cells).filter(([, row]) => row[d]?.paid).map(([staff, row]) => ({
       staff_id: staff, paid_days: row[d].paid, overtime_hours: row[d].ot, overtime_night_hours: Math.min(row[d].night, row[d].ot), note: row[d].note,
-      overtime_amount: row[d].amount ?? null, paid_as: row[d].as ?? null,
+      overtime_amount: row[d].amount ?? null, paid_as: row[d].as ?? null, ...nightFields(row[d].shift),
       alloc: Object.entries(row[d].alloc).filter(([, v]) => v > 0).map(([k, v]) => {
         const c = cols.find(x => x.key === k)
         return { bucket: c?.bucket ?? k, project_id: c?.project_id ?? null, days: v }
@@ -356,7 +357,7 @@ export default function LabourWeekSheetPage() {
         const date = dates[i]
         const before = row[date]
         if (!d) { if (before) { delete row[date]; touched.add(date) } return }
-        row[date] = { paid: d.paid, ot: d.ot, night: Math.min(before?.night ?? 0, d.ot), note: before?.note ?? null, amount: before?.amount ?? null, as: before?.as ?? null, asRate: before?.asRate ?? null, alloc: d.where ? { [d.where]: d.paid } : {} }
+        row[date] = { paid: d.paid, ot: d.ot, night: Math.min(before?.night ?? 0, d.ot), note: before?.note ?? null, amount: before?.amount ?? null, as: before?.as ?? null, asRate: before?.asRate ?? null, shift: before?.shift ?? null, alloc: d.where ? { [d.where]: d.paid } : {} }
         if (JSON.stringify(before) !== JSON.stringify(row[date])) touched.add(date)
       })
       next[r.staff_id] = row
@@ -432,8 +433,9 @@ export default function LabourWeekSheetPage() {
 
   const anyEditable = dates.some((_, i) => dayInfo(i).editable)
   const rateOf = (w: WRow) => rateSet[w.staff_id] ?? (w.day_rate ? Number(w.day_rate) : null)
+  const nightMult = (d: string) => Number(sheets[dates.indexOf(d)]?.night_multiplier ?? 1.75)
   const cellRate = (w: WRow, c: Cell | undefined) => rateForDay(new Map([[w.staff_id, othersOf(w.staff_id)]]), w.staff_id, rateOf(w), c?.as, c?.asRate)
-  const weekCost = workers.reduce((s, w) => s + dates.reduce((t, d) => { const c = cells[w.staff_id]?.[d]; return t + (c?.paid ?? 0) * Number(cellRate(w, c) ?? 0) }, 0), 0)
+  const weekCost = workers.reduce((s, w) => s + dates.reduce((t, d) => { const c = cells[w.staff_id]?.[d]; return t + (c?.shift ? nightTotal(c.shift, cellRate(w, c), nightMult(d)) : (c?.paid ?? 0) * Number(cellRate(w, c) ?? 0)) }, 0), 0)
   // Put another trade's rate on file for a worker, from the day it's first needed.
   async function addOtherRate(w: WRow, trade: string, rate: number) {
     try {
@@ -554,12 +556,12 @@ export default function LabourWeekSheetPage() {
                         return (
                           <td key={d} className="border-l px-1 py-1.5 text-center dark:border-slate-700">
                             <button disabled={!editable && !c} onClick={() => setEditing({ staff: w.staff_id, date: d })}
-                              className={`h-12 w-full min-w-[6rem] rounded-lg border px-1 text-[11px] leading-tight ${c ? (ok ? 'border-brand/40 bg-brand/10 text-slate-800 dark:text-slate-100' : 'border-red-300 bg-red-50 text-red-700 dark:bg-red-900/20') : 'border-dashed text-slate-300 dark:border-slate-600 dark:text-slate-600'} disabled:cursor-default`}>
+                              className={`h-12 w-full min-w-[6rem] rounded-lg border px-1 text-[11px] leading-tight ${c ? (ok ? c.shift ? 'border-indigo-300 bg-indigo-50 text-indigo-900 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-100' : 'border-brand/40 bg-brand/10 text-slate-800 dark:text-slate-100' : 'border-red-300 bg-red-50 text-red-700 dark:bg-red-900/20') : 'border-dashed text-slate-300 dark:border-slate-600 dark:text-slate-600'} disabled:cursor-default`}>
                               {c ? (
                                 <>
-                                  <span className="block text-sm font-semibold">{halfDays(c.paid)}{c.amount != null ? <span className="text-[10px] font-normal text-slate-500"> +{Number(c.amount).toLocaleString()} OT</span> : c.ot ? <span className="text-[10px] font-normal text-slate-500"> +{c.ot}h</span> : null}</span>
+                                  <span className="block text-sm font-semibold">{c.shift ? <><Moon className="-mt-0.5 mr-0.5 inline h-3 w-3" />Night <span className="text-[10px] font-normal text-slate-500">{nightTotal(c.shift, cellRate(w, c), nightMult(d)).toLocaleString()}</span></> : halfDays(c.paid)}{c.amount != null ? <span className="text-[10px] font-normal text-slate-500"> +{Number(c.amount).toLocaleString()} OT</span> : c.ot ? <span className="text-[10px] font-normal text-slate-500"> +{c.ot}h</span> : null}</span>
                                   <span className="block truncate text-slate-500">{keys.length === 1 ? colTag(keys[0]) : keys.length > 1 ? 'split' : 'where?'}</span>
-                                  {c.as && <span className="block truncate text-[10px] font-semibold text-violet-700 dark:text-violet-300">{tradeName(c.as)} {Number(cellRate(w, c) ?? 0).toLocaleString()}</span>}
+                                  {c.as && <span className="block truncate text-[10px] font-semibold text-violet-700 dark:text-violet-300">{tradeName(c.as)}{c.shift ? '' : ` ${Number(cellRate(w, c) ?? 0).toLocaleString()}`}</span>}
                                 </>
                               ) : editable ? '+' : '·'}
                             </button>
@@ -696,6 +698,7 @@ export default function LabourWeekSheetPage() {
           dayLink={`/labour/day?date=${editing.date}${project ? `&project=${project}` : ''}`}
           trade={editingWorker.trade} rate={rateOf(editingWorker)} others={othersOf(editing.staff)}
           addable={canSetRate || isHr ? trades.map(t => t.trade_tag).filter(t => t !== editingWorker.trade) : []}
+          nightMult={nightMult(editing.date)}
           onAddRate={(t, r) => addOtherRate(editingWorker, t, r)}
           onClose={() => setEditing(null)}
           onSave={c => { setCell(editing.staff, editing.date, c); setEditing(null) }}
@@ -707,11 +710,11 @@ export default function LabourWeekSheetPage() {
 
 // One worker's day: paid ½ or 1, where it went, overtime. A day already split
 // across columns is kept as it is here and changed on the day sheet.
-function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, others, addable, onAddRate, onClose, onSave }: {
+function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, others, addable, nightMult, onAddRate, onClose, onSave }: {
   name: string; date: string; cols: Col[]; cell: Cell | null; editable: boolean; dayLink: string
   trade: string | null; rate: number | null; others: OtherRate[]
   /** Trades another rate can be put on file for; empty when this person doesn't set rates. */
-  addable: string[]; onAddRate: (trade: string, rate: number) => Promise<boolean>
+  addable: string[]; nightMult: number; onAddRate: (trade: string, rate: number) => Promise<boolean>
   onClose: () => void; onSave: (c: Cell | null) => void
 }) {
   const keys = cell ? Object.keys(cell.alloc).filter(k => cell.alloc[k] > 0) : []
@@ -719,6 +722,8 @@ function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, ot
   const [paid, setPaid] = useState(cell?.paid ?? 1)
   const [where, setWhere] = useState<string | null>(keys.length === 1 ? keys[0] : null)
   const [ot, setOt] = useState(cell?.ot ?? 0)
+  const [late, setLate] = useState(cell?.night ?? 0)
+  const [shift, setShift] = useState<Night | null>(cell?.shift ?? null)
   const [amount, setAmount] = useState(cell?.amount != null ? String(cell.amount) : '')
   const [as, setAs] = useState<string | null>(cell?.as ?? null)
   const [adding, setAdding] = useState<{ trade: string; rate: string } | null>(null)
@@ -734,7 +739,7 @@ function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, ot
   }
   const chip = (on: boolean) => `rounded-lg border px-3 py-2 text-sm ${on ? 'border-brand bg-brand/10 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`
   const save = (p: number) => onSave(p === 0 ? null : {
-    paid: p, ot, night: cell?.night ?? 0, note: cell?.note ?? null, amount: amount.trim() === '' ? null : Math.max(0, Number(amount) || 0),
+    paid: shift ? 1 : p, shift, ot: shift ? 0 : ot, night: shift ? 0 : Math.min(late, ot), note: cell?.note ?? null, amount: shift || amount.trim() === '' ? null : Math.max(0, Number(amount) || 0),
     as, asRate: as ? choices.find(o => o.trade_tag === as)?.day_rate ?? null : null,
     alloc: split && cell ? cell.alloc : where ? { [where]: p } : {},
   })
@@ -751,9 +756,12 @@ function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, ot
           <div className="space-y-3">
             <div className="flex gap-2">
               {[0.5, 1].map(n => (
-                <button key={n} onClick={() => setPaid(n)} className={`flex-1 rounded-lg border py-2 text-sm font-semibold ${paid === n ? 'border-brand bg-brand text-white' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{n === 1 ? 'Full day' : 'Half day'}</button>
+                <button key={n} onClick={() => { setPaid(n); setShift(null) }} className={`flex-1 rounded-lg border py-2 text-sm font-semibold ${!shift && paid === n ? 'border-brand bg-brand text-white' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{n === 1 ? 'Full day' : 'Half day'}</button>
               ))}
+              <button onClick={() => { setPaid(1); setShift(s => s ?? NEW_NIGHT) }} aria-pressed={!!shift} disabled={split && paid !== 1}
+                className={`flex flex-1 items-center justify-center gap-1 rounded-lg border py-2 text-sm font-semibold disabled:opacity-40 ${shift ? 'border-indigo-600 bg-indigo-600 text-white' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}><Moon className="h-3.5 w-3.5" /> Night</button>
             </div>
+            {shift && <NightPayFields name={name} value={shift} onChange={setShift} multiplier={nightMult} rate={as ? choices.find(o => o.trade_tag === as)?.day_rate ?? rate : rate} />}
             {(choices.length > 0 || addable.length > 0) && (
               <div>
                 <p className="mb-1 text-xs text-slate-500">Paid this day as</p>
@@ -790,18 +798,27 @@ function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, ot
                 <p className="pt-1 text-[11px] text-slate-500">Split across two projects? <Link to={dayLink} className="underline">Use the day sheet</Link>.</p>
               </div>
             )}
+            {!shift && <>
             <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">Overtime hours
               <input type="number" min={0} max={16} step={0.5} value={ot || ''} placeholder="0" onChange={e => setOt(Number(e.target.value) || 0)}
                 className="w-20 rounded-lg border px-2 py-1.5 text-center text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
             </label>
+            {ot > 0 && amount.trim() === '' && (
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">of them, after 10 pm
+                <input type="number" min={0} max={ot} step={0.5} value={late || ''} placeholder="0" onChange={e => setLate(Math.min(Number(e.target.value) || 0, ot))}
+                  className="w-20 rounded-lg border px-2 py-1.5 text-center text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
+                <span className="text-[11px] text-slate-400">paid at the night rate</span>
+              </label>
+            )}
             <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">or an agreed amount
               <input inputMode="decimal" value={amount} placeholder="birr" onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
                 className="w-24 rounded-lg border px-2 py-1.5 text-right text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
               <span className="text-[11px] text-slate-400">paid instead of hours × rate</span>
             </label>
+            </>}
             <div className="flex gap-2 pt-1">
               {cell && <button onClick={() => onSave(null)} className="rounded-lg px-3 py-2 text-sm text-red-600">Didn't work</button>}
-              <button onClick={() => save(paid)} disabled={!split && !where} className="ml-auto rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Done</button>
+              <button onClick={() => save(paid)} disabled={(!split && !where) || !nightReady(shift)} className="ml-auto rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Done</button>
             </div>
           </div>
         )}
