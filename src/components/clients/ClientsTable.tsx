@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { getClientLogoUrl } from '@/hooks/useClientLogo'
 import { emblemTransitionName } from '@/lib/clientWorld'
 import {
-  CLIENT_COLUMNS, CLIENT_GROUPS, clientAbout, clientPath, clientSummary, groupClients, money,
+  CLIENT_COLUMNS, CLIENT_GROUPS, clientAbout, clientPath, clientSummary, groupClients, money, owedNow,
   type ClientGroupKey, type ClientTableMode,
 } from '@/lib/clientTable'
 import type { ClientRelationshipRow } from '@/types/database'
@@ -26,6 +26,8 @@ interface Props {
 }
 
 type Folds = Partial<Record<ClientGroupKey, boolean>>
+const AMOUNT = { owes: 'text-orange-700 dark:text-orange-400', check: 'text-blue-700 dark:text-blue-300' }
+
 type View = 'list' | 'bars' | 'fill'
 type Sort = { key: string; down: boolean } | null
 
@@ -38,7 +40,7 @@ function readView(mode: ClientTableMode): View {
 }
 
 /**
- * Every client, under what needs doing: owes us, open deal, job running,
+ * Every client, under what needs doing: owes us, said paid, open deal, job running,
  * paid up, nothing billed yet. The Sales and Money pages share it with their
  * own columns. Two other views of the same clients: money bars (received
  * against still owed) and the sheet for missing phones, TINs, emails and types.
@@ -69,6 +71,8 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
     }
     return g
   }, [found, sort, cols])
+
+  const byId = useMemo(() => new Map(rows.map(r => [r.client_id, r])), [rows])
 
   const isFolded = (k: ClientGroupKey) => !term && (folds[k] ?? k === 'rest')
   function toggle(k: ClientGroupKey) {
@@ -134,7 +138,7 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
             const folded = isFolded(g.key)
             const open = !!term || !!all[g.key]
             const shown = open ? list : list.slice(0, g.first)
-            const owed = list.reduce((s, r) => s + Number(r.outstanding), 0)
+            const owed = list.reduce((s, r) => s + owedNow(r), 0)
             return (
               <div key={g.key} className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
                 <button type="button" onClick={() => toggle(g.key)} aria-expanded={!folded}
@@ -144,7 +148,7 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
                   <span className="order-last w-full pl-6.5 text-[13px] text-slate-500 dark:text-slate-400 @2xl:order-none @2xl:w-auto @2xl:pl-0">
                     {list.length} client{list.length === 1 ? '' : 's'}. {sort ? 'In the order you chose' : g.hint}
                   </span>
-                  {g.key === 'owes' && <span className="ml-auto text-[15px] font-bold tabular-nums text-orange-700 dark:text-orange-400">ETB {money(owed)}</span>}
+                  {owed > 0 && <span className={`ml-auto text-[15px] font-bold tabular-nums ${AMOUNT[g.key === 'check' ? 'check' : 'owes']}`}>ETB {money(owed)}</span>}
                 </button>
                 {!folded && (
                   <>
@@ -153,14 +157,16 @@ export function ClientsTable({ mode, rows, isLoading, error, onNew, onPeek, rowM
                         <tr className="border-b dark:border-slate-700">
                           <SortHead label="Client" col="name" sort={sort} onSort={sortBy} className="@3xl:w-[34%]" />
                           {cols.map(c => (
-                            <SortHead key={c.key} label={c.label} col={c.key} sort={sort} onSort={sortBy} right
+                            <SortHead key={c.key} label={c.owed && g.key === 'check' ? 'Said paid' : c.label} col={c.key} sort={sort} onSort={sortBy} right
                               className={c.owed ? 'w-28 @3xl:w-auto' : 'hidden @3xl:table-cell'} />
                           ))}
                           {rowMenu && <th className="w-12"><span className="sr-only">Actions</span></th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y dark:divide-slate-700">
-                        {shown.map(r => <Row key={r.client_id} r={r} mode={mode} onPeek={onPeek} menu={rowMenu?.(r)} />)}
+                        {shown.map(r => (
+                          <Row key={r.client_id} r={r} full={byId.get(r.client_id) ?? r} mode={mode} said={g.key === 'check'} onPeek={onPeek} menu={rowMenu?.(r)} />
+                        ))}
                       </tbody>
                     </table>
                     {!term && list.length > g.first && (
@@ -194,22 +200,23 @@ function SortHead({ label, col, sort, onSort, right, className = '' }: { label: 
   )
 }
 
-function Row({ r, mode, onPeek, menu }: { r: ClientRelationshipRow; mode: ClientTableMode; onPeek?: Props['onPeek']; menu?: ReactNode }) {
+/** r is what the group shows; full is the whole client, for the page that opens. */
+function Row({ r, full, mode, said, onPeek, menu }: { r: ClientRelationshipRow; full: ClientRelationshipRow; said: boolean; mode: ClientTableMode; onPeek?: Props['onPeek']; menu?: ReactNode }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const to = clientPath(r.client_id, mode)
   // The client page reads the same row; handing it over means the page (and
   // its logo) is there the moment it opens, so the logo can morph.
   const enter = () => {
-    onPeek?.(r)
-    if (mode === 'sales' && !qc.getQueryData(['client-relationship', r.client_id])) qc.setQueryData(['client-relationship', r.client_id], r)
+    onPeek?.(full)
+    if (mode === 'sales' && !qc.getQueryData(['client-relationship', r.client_id])) qc.setQueryData(['client-relationship', r.client_id], full)
   }
   return (
     <tr onClick={() => navigate(to, { viewTransition: mode === 'sales' })} onMouseEnter={enter}
       className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/40">
       <td className="py-2.5 pl-4 pr-2">
         <div className="flex items-center gap-3">
-          <Tile r={r} morph={mode === 'sales'} />
+          <Tile r={r} morph={mode === 'sales' && !(said && owedNow(full) > 0)} />
           <div className="min-w-0">
             <Link to={to} viewTransition={mode === 'sales'} onClick={e => e.stopPropagation()} onFocus={enter}
               className="block break-words font-semibold leading-snug text-slate-800 hover:underline dark:text-slate-100">{r.client_name}</Link>
@@ -221,7 +228,7 @@ function Row({ r, mode, onPeek, menu }: { r: ClientRelationshipRow; mode: Client
       {CLIENT_COLUMNS[mode].map(c => {
         const t = c.text(r)
         return (
-          <td key={c.key} className={`whitespace-nowrap px-2.5 py-2.5 text-right last:pr-4 ${c.owed ? '' : 'hidden @3xl:table-cell'} ${t && c.owed ? 'font-semibold text-orange-700 dark:text-orange-400' : t ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 dark:text-slate-500'}`}>
+          <td key={c.key} className={`whitespace-nowrap px-2.5 py-2.5 text-right last:pr-4 ${c.owed ? '' : 'hidden @3xl:table-cell'} ${t && c.owed ? `font-semibold ${AMOUNT[said ? 'check' : 'owes']}` : t ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 dark:text-slate-500'}`}>
             {t ?? (c.key === 'spoke' ? 'Not logged' : '–')}
           </td>
         )

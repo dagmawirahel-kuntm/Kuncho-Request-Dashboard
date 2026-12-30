@@ -5,7 +5,9 @@ import type { ClientRelationshipRow } from '@/types/database'
 export type ClientTableMode = 'sales' | 'money'
 
 export const money = (n: number) => Math.round(Number(n)).toLocaleString('en-US')
-export const waitingDays = (r: ClientRelationshipRow) => (Number(r.outstanding) > 0 ? daysSince(r.oldest_unpaid) ?? 0 : 0)
+/** What they still owe, leaving out what they say is paid. */
+export const owedNow = (r: ClientRelationshipRow) => Number(r.outstanding) - Number(r.said_paid)
+export const waitingDays = (r: ClientRelationshipRow) => (owedNow(r) > 0 ? daysSince(r.oldest_owed) ?? 0 : 0)
 /** "3 Dec", with the year only when it is not this one. */
 export function shortDate(iso: string) {
   const d = new Date(iso)
@@ -25,7 +27,7 @@ export interface ClientColumn {
 
 const OWES: ClientColumn = {
   key: 'owes', label: 'Owes us', owed: true,
-  sort: r => Number(r.outstanding), text: r => (Number(r.outstanding) > 0 ? money(r.outstanding) : null),
+  sort: owedNow, text: r => (owedNow(r) > 0 ? money(owedNow(r)) : null),
 }
 
 export const CLIENT_COLUMNS: Record<ClientTableMode, ClientColumn[]> = {
@@ -67,7 +69,7 @@ export function clientSummary(r: ClientRelationshipRow, mode: ClientTableMode): 
   return bits.filter(Boolean).join(', ') || clientAbout(r)
 }
 
-export type ClientGroupKey = 'owes' | 'deal' | 'job' | 'paid' | 'rest'
+export type ClientGroupKey = 'owes' | 'check' | 'deal' | 'job' | 'paid' | 'rest'
 interface GroupDef {
   key: ClientGroupKey
   label: string
@@ -79,9 +81,14 @@ interface GroupDef {
 }
 const byName = (a: ClientRelationshipRow, b: ClientRelationshipRow) => a.client_name.localeCompare(b.client_name)
 
+/** The client as the "said paid" group shows them: only the amount to look for in the bank. */
+const asSaidPaid = (r: ClientRelationshipRow): ClientRelationshipRow => ({ ...r, outstanding: r.said_paid, said_paid: 0, oldest_owed: r.oldest_said_paid })
+const mostOwed = (a: ClientRelationshipRow, b: ClientRelationshipRow) => owedNow(b) - owedNow(a) || waitingDays(b) - waitingDays(a) || byName(a, b)
+
 /** In order of what needs doing first; a client sits in the first group that fits. */
 export const CLIENT_GROUPS: GroupDef[] = [
-  { key: 'owes', label: 'Owes us', hint: 'Biggest amount first', first: 6, has: r => Number(r.outstanding) > 0, order: (a, b) => Number(b.outstanding) - Number(a.outstanding) || waitingDays(b) - waitingDays(a) || byName(a, b) },
+  { key: 'owes', label: 'Owes us', hint: 'Biggest amount first', first: 6, has: r => owedNow(r) > 0, order: mostOwed },
+  { key: 'check', label: 'Said paid, check the bank', hint: 'Find the money before asking them again', first: 4, has: r => Number(r.said_paid) > 0, order: mostOwed },
   { key: 'deal', label: 'Open deal', hint: 'Waiting for our answer or theirs', first: 6, has: r => r.open_deals > 0, order: (a, b) => Number(b.pipeline_value) - Number(a.pipeline_value) || byName(a, b) },
   { key: 'job', label: 'Job running', hint: 'Nothing owed right now', first: 4, has: r => r.projects_open > 0, order: (a, b) => b.projects_open - a.projects_open || byName(a, b) },
   { key: 'paid', label: 'Paid up', hint: 'Worth a call for the next job', first: 4, has: r => Number(r.received) > 0, order: (a, b) => Number(b.received) - Number(a.received) || byName(a, b) },
@@ -89,8 +96,13 @@ export const CLIENT_GROUPS: GroupDef[] = [
 ]
 
 export function groupClients(rows: ClientRelationshipRow[]): Record<ClientGroupKey, ClientRelationshipRow[]> {
-  const out: Record<ClientGroupKey, ClientRelationshipRow[]> = { owes: [], deal: [], job: [], paid: [], rest: [] }
-  for (const r of rows) out[CLIENT_GROUPS.find(g => g.has(r))!.key].push(r)
+  const out: Record<ClientGroupKey, ClientRelationshipRow[]> = { owes: [], check: [], deal: [], job: [], paid: [], rest: [] }
+  for (const r of rows) {
+    const key = CLIENT_GROUPS.find(g => g.has(r))!.key
+    out[key].push(key === 'check' ? asSaidPaid(r) : r)
+    // One invoice owed and another said paid: in both, each with its own amount.
+    if (key === 'owes' && Number(r.said_paid) > 0) out.check.push(asSaidPaid(r))
+  }
   for (const g of CLIENT_GROUPS) out[g.key].sort(g.order)
   return out
 }
@@ -118,7 +130,7 @@ export function moneyBars(rows: ClientRelationshipRow[], by: 'billed' | 'owes', 
       if (r.package_events && !r.lead_departments && Number(r.invoiced) <= biggest * SLIVER) events.set(r.package_events, [...(events.get(r.package_events) ?? []), r])
     }
   }
-  const owedFirst = (a: ClientRelationshipRow, b: ClientRelationshipRow) => Number(b.outstanding) - Number(a.outstanding) || Number(b.invoiced) - Number(a.invoiced) || byName(a, b)
+  const owedFirst = (a: ClientRelationshipRow, b: ClientRelationshipRow) => owedNow(b) - owedNow(a) || Number(b.said_paid) - Number(a.said_paid) || Number(b.invoiced) - Number(a.invoiced) || byName(a, b)
   const billedFirst = (a: ClientRelationshipRow, b: ClientRelationshipRow) => Number(b.invoiced) - Number(a.invoiced) || byName(a, b)
   const blocks = [...events].filter(([, c]) => c.length >= BLOCK_MIN).map(([event, clients]) => ({ event, clients: clients.sort(owedFirst) }))
   const inBlock = new Set(blocks.flatMap(b => b.clients.map(c => c.client_id)))

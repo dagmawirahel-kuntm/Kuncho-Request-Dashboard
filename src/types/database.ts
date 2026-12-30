@@ -981,6 +981,8 @@ export interface Sale {
   is_final_payment: boolean
   /** Invoiced before this fiscal year and still owed at its start (migration 370). */
   carried_forward?: boolean
+  /** The client says it is paid; no bank credit matched yet (migration 633). */
+  said_paid: boolean
   created_at: string
   updated_at: string
 }
@@ -1208,6 +1210,10 @@ export interface ClientRelationshipRow {
   /** Departments leading this client's projects, and events they took a package for. */
   lead_departments: string | null
   package_events: string | null
+  /** Migration 633: the part of outstanding the client says is paid, not found in the bank yet. */
+  said_paid: number
+  oldest_owed: string | null
+  oldest_said_paid: string | null
 }
 export type TimelineKind =
   | 'deal_opened' | 'deal_moved' | 'deal_won' | 'deal_lost'

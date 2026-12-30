@@ -29,7 +29,7 @@ const DOC_CLS: Record<SalesChecklistItem['status'], string> = {
   not_needed: 'bg-slate-50 text-slate-300 border-slate-100 line-through dark:bg-slate-800/50 dark:text-slate-600 dark:border-slate-700',
 }
 
-interface OpenInvoice { id: string; invoice_number: string | null; amount: number; date: string | null; due_date: string | null; approval_status: string | null; clients: { client_name: string } | null }
+interface OpenInvoice { id: string; invoice_number: string | null; amount: number; date: string | null; due_date: string | null; approval_status: string | null; said_paid: boolean; clients: { client_name: string } | null }
 
 /** Days since the invoice fell due (or was raised, when no due date was set). */
 function ageDays(r: OpenInvoice) {
@@ -72,17 +72,21 @@ export default function SalesJourneyPage() {
   })
 
   // Invoices raised but not yet paid, the same ones the clients table counts.
-  const { data: openInvoices = [] } = useQuery({
+  const { data: unpaidInvoices = [] } = useQuery({
     queryKey: ['sales-open-invoices'],
     queryFn: async () => {
       const { data, error } = await supabase.from('sales')
-        .select('id, invoice_number, amount, date, due_date, approval_status, clients(client_name)')
+        .select('id, invoice_number, amount, date, due_date, approval_status, said_paid, clients(client_name)')
         .eq('sales_status', 'Invoiced')
         .eq('is_archived', false)
       if (error) throw error
       return (data ?? []) as unknown as OpenInvoice[]
     },
   })
+
+  // What the client says is paid waits for the bank, not for the client.
+  const openInvoices = useMemo(() => unpaidInvoices.filter(i => !i.said_paid), [unpaidInvoices])
+  const saidPaid = unpaidInvoices.filter(i => i.said_paid)
 
   // Sales this year not tied to any contract: they sit outside every deal.
   const { data: unlinked = [] } = useQuery({
@@ -176,6 +180,11 @@ export default function SalesJourneyPage() {
             </div>
           ))}
         </div>
+        {saidPaid.length > 0 && (
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            Not counted here: {saidPaid.length} invoice{saidPaid.length === 1 ? '' : 's'}, {formatCurrency(saidPaid.reduce((s, i) => s + Number(i.amount), 0))}, that clients say they paid. The money is not found in the bank yet.
+          </p>
+        )}
         {unlinked.length > 0 && (
           <details className="group mt-3 text-sm">
             <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-amber-700 dark:text-amber-400">
