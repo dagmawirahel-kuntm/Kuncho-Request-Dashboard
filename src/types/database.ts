@@ -3106,11 +3106,14 @@ export interface Opportunity {
   won_proof_note?: string | null
   won_at?: string | null
   handed_over_at?: string | null
+  /** 631: the advance request saved when the deal was won, or why none was. */
+  advance_request_id?: string | null
+  advance_request_note?: string | null
   stage_changed_at: string | null
   created_at: string
   updated_at: string
 }
-export type OpportunityInsert = Omit<Opportunity, 'id' | 'created_at' | 'updated_at' | 'stage_changed_at' | 'won_proof' | 'won_proof_note' | 'won_at' | 'handed_over_at'>
+export type OpportunityInsert = Omit<Opportunity, 'id' | 'created_at' | 'updated_at' | 'stage_changed_at' | 'won_proof' | 'won_proof_note' | 'won_at' | 'handed_over_at' | 'advance_request_id' | 'advance_request_note'>
 
 // ── HR & People ───────────────────────────────────────────────────
 export type LeaveType = 'annual' | 'sick' | 'unpaid' | 'maternity' | 'paternity' | 'marriage' | 'compassionate' | 'other'

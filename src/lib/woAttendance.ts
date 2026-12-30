@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { useMyManagedProjects } from '@/hooks/useMyStaff'
+import { useQuery } from '@tanstack/react-query'
 import { addDays, isoDay } from '@/lib/labour'
 import { printHtml } from '@/lib/overtimeSheets'
 import { crewForSheet, siteSheetHtml } from '@/lib/siteWeekSheets'
@@ -12,11 +12,36 @@ export const mondayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00`)
 export const woSheetPhotoPath = (projectId: string, code: string, week: string, ext: string) =>
   `site-week-sheets/${projectId}/${code}-${week}-${Date.now()}.${ext}`
 
-/** Who signs: the project's PM, or operations and admin for them (can_sign_wo_attendance). */
-export function useCanSignWoAttendance(projectId: string) {
-  const { hasRole, isOpsManager } = useAuth()
-  const { projects } = useMyManagedProjects()
-  return hasRole('admin', 'operations_manager') || isOpsManager || (projects ?? []).some(p => p.id === projectId)
+/** Who signs: the project's PM, or operations and admin for them; on a
+ *  supporting department's work order, whoever runs that part, or its
+ *  department head when the job owner runs it (can_sign_wo_sheet, 631). */
+export function useCanSignWoAttendance(woId: string) {
+  const { user } = useAuth()
+  const { data = false } = useQuery({
+    queryKey: ['can-sign-wo-sheet', woId, user?.id],
+    enabled: !!woId && !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('can_sign_wo_sheet', { p_wo: woId })
+      if (error) throw error
+      return !!data
+    },
+  })
+  return data
+}
+
+/** Who signs a supporting department's work order sheet, or null on the job's own work. */
+export function useWoSheetSigner(woId: string) {
+  return useQuery({
+    queryKey: ['wo-sheet-signer', woId],
+    enabled: !!woId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('support_work_order_approver', { p_wo: woId })
+      if (error) throw error
+      if (!data) return null
+      const { data: st } = await supabase.from('staff').select('employee_name').eq('id', data as string).maybeSingle()
+      return { staffId: data as string, name: (st?.employee_name as string | undefined) ?? null }
+    },
+  })
 }
 
 /** This week's Monday, in the app's dates. */

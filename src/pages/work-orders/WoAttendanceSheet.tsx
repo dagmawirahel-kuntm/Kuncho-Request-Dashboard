@@ -7,7 +7,7 @@ import { Pill } from '@/components/record/Record'
 import { addDays, isoDay } from '@/lib/labour'
 import { useWorkOrderPeople } from '@/lib/workOrders'
 import { SHEET_DAYS, crewForSheet } from '@/lib/siteWeekSheets'
-import { mondayOf, printWoAttendance, useCanSignWoAttendance, woSheetPhotoPath } from '@/lib/woAttendance'
+import { mondayOf, printWoAttendance, useCanSignWoAttendance, useWoSheetSigner, woSheetPhotoPath } from '@/lib/woAttendance'
 import { formatDate } from '@/lib/utils'
 
 const card = 'rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800'
@@ -25,7 +25,8 @@ type Sheet = { days: { staff_id: string; date: string; am: boolean; pm: boolean 
 export function WoAttendanceCard({ wo }: { wo: { id: string; code?: string | null; title?: string | null; scope_of_work: string; project_id: string; status: string; projects?: { project_name: string } | null } }) {
   const qc = useQueryClient()
   const { toast } = useToast()
-  const canSign = useCanSignWoAttendance(wo.project_id)
+  const canSign = useCanSignWoAttendance(wo.id)
+  const { data: supportSigner } = useWoSheetSigner(wo.id)
   const today = isoDay(new Date())
   const thisWeek = mondayOf(today)
   const [week, setWeek] = useState(thisWeek)
@@ -166,7 +167,9 @@ export function WoAttendanceCard({ wo }: { wo: { id: string; code?: string | nul
               <span className="text-xs text-slate-500">Tick from the paper sheet, add its photo, and sign. The days go to our staff's site attendance.</span>
               <input ref={fileRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden" onChange={e => { setPhoto(e.target.files?.[0] ?? null); e.target.value = '' }} />
             </div>
-          ) : <p className="text-xs text-slate-500">The project's PM signs this sheet.</p>}
+          ) : <p className="text-xs text-slate-500">{supportSigner
+            ? `This is a supporting department's part, so ${supportSigner.name ?? 'its department head'} signs this sheet.`
+            : "The project's PM signs this sheet."}</p>}
         </div>
       )}
     </section>
