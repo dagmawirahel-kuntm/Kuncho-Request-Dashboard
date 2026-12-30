@@ -68,6 +68,14 @@ export default function SaleDetailPage() {
     setRejectionReason('')
   }
 
+  /** The client says it is paid: keep it owed in the books, but stop chasing until the bank is checked. */
+  async function setSaidPaid(said: boolean) {
+    const { data, error } = await supabase.from('sales').update({ said_paid: said }).eq('id', id!).select('id')
+    if (error || !data?.length) { toast(error?.message ?? 'You cannot change this invoice', 'error'); return }
+    for (const k of [['sale-detail', id], ['sales'], ['client-relationships'], ['client-relationship'], ['sales-open-invoices']]) qc.invalidateQueries({ queryKey: k })
+    toast(said ? 'Marked as said paid' : 'Back to owed', 'success')
+  }
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -141,6 +149,12 @@ export default function SaleDetailPage() {
               Resubmit
             </button>
           )}
+          {canEdit && sale.sales_status === 'Invoiced' && !sale.said_paid && (
+            <button type="button" onClick={() => void setSaidPaid(true)}
+              className="rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700">
+              Client says it is paid
+            </button>
+          )}
           <Link
             to={`/invoices/${id}`}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
@@ -157,6 +171,17 @@ export default function SaleDetailPage() {
           )}
         </div>
       </div>
+
+      {sale.sales_status === 'Invoiced' && sale.said_paid && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-100">
+          <p className="min-w-0 flex-1 basis-64"><b>The client says this is paid.</b> The money is not matched to a bank line yet, so it still counts as owed in the books.</p>
+          {canEdit && (
+            <button type="button" onClick={() => void setSaidPaid(false)} className="min-h-10 rounded-md border border-blue-300 px-3 font-medium hover:bg-blue-100 dark:border-blue-700 dark:hover:bg-blue-900/40">
+              It is not paid
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Rejection panel */}
       {rejecting && (
