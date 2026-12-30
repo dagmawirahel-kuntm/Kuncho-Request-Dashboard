@@ -7,7 +7,8 @@ import { FilePlus, Handshake, MessagesSquare, UserPlus, Users } from 'lucide-rea
 import { useAuth } from '@/contexts/AuthContext'
 import { ClientPickerDialog } from '@/components/shared/ClientPickerDialog'
 import { useHubClients, useHubDeals, useHubFeed, useHubFollowups } from '@/lib/salesHub'
-import { FeedPanel, FindAnything, FollowupsPanel, KpiStrip, NewClientDialog, Panel, PipelineBoard, QuickLog, Scorecard } from './HubParts'
+import { NewClientDialog } from '@/components/clients/NewClientDialog'
+import { FeedPanel, FindAnything, FollowupsPanel, KpiStrip, Panel, PipelineBoard, QuickLog, Scorecard } from './HubParts'
 import { DepartmentsPanel, WonPanel } from './BoardParts'
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -77,7 +78,7 @@ export default function SalesHubPage() {
 
       <Scorecard />
 
-      {dialog === 'client' && <NewClientDialog onClose={() => setDialog(null)} />}
+      {dialog === 'client' && <NewClientDialog mode="sales" onClose={() => setDialog(null)} />}
       {dialog === 'pick-log' && (
         <ClientPickerDialog title="Log a conversation with…" onClose={() => setDialog(null)}
           onPick={cid => { setDialog(null); setLogFor(cid) }} />

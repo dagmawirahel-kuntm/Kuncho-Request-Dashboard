@@ -13,7 +13,7 @@ import { fallbackPalette, useClientWorld } from '@/lib/clientWorld'
 import { ClientAtmosphere, type Mote } from '@/components/clientWorld/ClientAtmosphere'
 import { ChecklistLine } from '@/components/clients/ChecklistLine'
 import { ClientsTable } from '@/components/clients/ClientsTable'
-import { NewClientDialog } from './hub/HubParts'
+import { NewClientDialog } from '@/components/clients/NewClientDialog'
 import { isEngaged, useClientRelationships } from './client-history/useClientRelationships'
 import { AlertTriangle, Banknote, ChevronDown, FileWarning, Target, TrendingUp } from 'lucide-react'
 
@@ -210,7 +210,7 @@ export default function SalesJourneyPage() {
 
       <ClientsTable mode="sales" rows={relationships} isLoading={clientsLoading} error={clientsError}
         onNew={canAddClient ? () => setAdding(true) : undefined} onPeek={setPeek} />
-      {adding && <NewClientDialog onClose={() => setAdding(false)} />}
+      {adding && <NewClientDialog mode="sales" onClose={() => setAdding(false)} />}
 
       {/* Deals */}
       <div className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">

@@ -96,7 +96,7 @@ export interface ScoreRow {
   avg_discount_pct: number | null
 }
 
-export const HUB_KEYS = ['hub-deals', 'hub-followups', 'hub-feed', 'hub-score', 'hub-clients', 'client-relationships'] as const
+export const HUB_KEYS = ['hub-deals', 'hub-followups', 'hub-feed', 'hub-score', 'hub-clients', 'client-relationships', 'clients', 'clients-lookup', 'opportunities', 'sales-engagements'] as const
 
 export function useRefreshHub() {
   const qc = useQueryClient()

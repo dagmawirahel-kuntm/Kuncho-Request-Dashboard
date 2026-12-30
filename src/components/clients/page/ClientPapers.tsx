@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { useQuery } from '@tanstack/react-query'
 import { formatCurrency } from '@/lib/utils'
+import { fileClientDocument } from '@/lib/clientDocuments'
 import { money, shortDate } from '@/lib/clientTable'
 import { saleTax, taxReceiptsWaiting, type ClientFile, type ClientSale, type PapersPart } from '@/lib/clientPage'
 import type { AttachmentCategory, ClientAttachment } from '@/types/database'
@@ -28,17 +29,6 @@ const CATEGORIES: { value: AttachmentCategory; label: string }[] = [
 ]
 const TAX: Record<string, string> = { pending_review: 'Waiting for the tax check', tax_reviewed: 'In the tax filing', rejected: 'Rejected' }
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xlsx,.csv'
-
-/** Files the document in the client's private folder and lists it on their page. Returns what went wrong. */
-async function fileDocument(clientId: string, file: File, category: AttachmentCategory, extra: { notes?: string | null; amount?: number | null; sale_id?: string | null } = {}) {
-  const path = `${clientId}/${category}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
-  const { error: up } = await supabase.storage.from('client-documents').upload(path, file, { upsert: false })
-  if (up) return `Upload failed: ${up.message}`
-  const { error } = await supabase.from('client_attachments').insert([{
-    client_id: clientId, file_name: file.name, file_path: path, file_size: file.size, mime_type: file.type || null, category, ...extra,
-  }])
-  return error?.message ?? null
-}
 
 function Section({ part, title, side, children }: { part?: PapersPart; title: string; side?: ReactNode; children: ReactNode }) {
   return (
@@ -155,7 +145,7 @@ function TaxReceiptLine({ s, clientId, canWrite }: { s: ClientSale; clientId: st
           const f = e.target.files?.[0]; e.target.value = ''
           if (!f) return
           setBusy(true)
-          const err = await fileDocument(clientId, f, 'wht_receipt', { sale_id: s.id })
+          const err = await fileClientDocument(clientId, f, 'wht_receipt', { sale_id: s.id })
           setBusy(false)
           if (err) { toast(err, 'error'); return }
           refresh(); toast('Withholding receipt filed', 'success')
@@ -183,7 +173,7 @@ function UploadBox({ clientId, sales }: { clientId: string; sales: ClientSale[] 
     setBusy(true)
     let done = 0
     for (const f of Array.from(files)) {
-      const err = await fileDocument(clientId, f, category, { notes: notes.trim() || null, sale_id: forSale && saleId ? saleId : null })
+      const err = await fileClientDocument(clientId, f, category, { notes: notes.trim() || null, sale_id: forSale && saleId ? saleId : null })
       if (err) { toast(`${f.name}: ${err}`, 'error'); break }
       done++
     }

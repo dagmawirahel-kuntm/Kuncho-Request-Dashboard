@@ -63,9 +63,9 @@ export default function ClientPage() {
     },
   })
   const world = useClientWorld(rel?.client_name, rel ? getClientLogoUrl(rel.logo_url, rel.email) : null, clientColor(rel?.client_name ?? ''))
-  const { client, deals, projects, sales, contacts, talks, attachments } = f
-  const file = useMemo<ClientFile | null>(() => (rel ? { rel, client, deals, projects, sales, contacts, talks, attachments } : null),
-    [rel, client, deals, projects, sales, contacts, talks, attachments])
+  const { client, deals, projects, sales, contacts, talks, attachments, dealSteps } = f
+  const file = useMemo<ClientFile | null>(() => (rel ? { rel, client, deals, projects, sales, contacts, talks, attachments, dealSteps } : null),
+    [rel, client, deals, projects, sales, contacts, talks, attachments, dealSteps])
   const jobs = useMemo(() => (file ? clientJobs(file) : []), [file])
   const todos = useMemo(() => (file ? clientTodos(mode, file, jobs) : []), [mode, file, jobs])
 

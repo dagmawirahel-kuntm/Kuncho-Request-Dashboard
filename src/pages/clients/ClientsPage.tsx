@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Award, FilePlus, FileText, Medal, MoreHorizontal, Pencil, ShoppingCart, Trash2, Trophy } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { ClientsTable } from '@/components/clients/ClientsTable'
+import { NewClientDialog } from '@/components/clients/NewClientDialog'
 import { useClientRelationships } from '@/pages/sales/client-history/useClientRelationships'
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
@@ -129,7 +130,8 @@ function ClientRowMenu({ id, name, canWrite, onDelete }: { id: string; name: str
 export default function ClientsPage() {
   const { toast } = useToast()
   const qc = useQueryClient()
-  const navigate = useNavigate()
+  // /clients/new and old links to it open the form over the list.
+  const [params, setParams] = useSearchParams()
   const { role } = useAuth()
   const canWrite = role === 'admin' || role === 'finance'
   const { data: rows = [], isLoading, error } = useClientRelationships()
@@ -142,9 +144,10 @@ export default function ClientsPage() {
     toast('Client deleted', 'success')
   }
 
-  return (
+  return (<>
     <ClientsTable mode="money" rows={rows} isLoading={isLoading} error={error}
-      onNew={canWrite ? () => navigate('/clients/new') : undefined}
+      onNew={canWrite ? () => setParams({ new: '1' }) : undefined}
       rowMenu={r => <ClientRowMenu id={r.client_id} name={r.client_name} canWrite={canWrite} onDelete={() => void remove(r.client_id, r.client_name)} />} />
-  )
+    {canWrite && params.has('new') && <NewClientDialog mode="money" onClose={() => setParams({}, { replace: true })} />}
+  </>)
 }

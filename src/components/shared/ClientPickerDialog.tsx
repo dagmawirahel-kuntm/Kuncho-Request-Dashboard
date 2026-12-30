@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Search, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { fieldCls } from '@/lib/formStyles'
 import { useClients } from '@/hooks/useLookups'
+import { useAuth } from '@/contexts/AuthContext'
+import { NewClientDialog } from '@/components/clients/NewClientDialog'
 
 /**
  * Pick the client something is for — a new proforma, or a copy of one for
@@ -23,12 +24,15 @@ export function ClientPickerDialog({ title, description, projectId, projectName,
 }) {
   const { data: clients = [] } = useClients()
   const [q, setQ] = useState('')
+  const [adding, setAdding] = useState(false)
+  const { role } = useAuth()
+  const canAdd = role === 'admin' || role === 'finance' || (role as string) === 'sales'
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !adding) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, adding])
 
   // Who pays under the project, and the proforma each already has there.
   const { data: onProject } = useQuery({
@@ -57,6 +61,9 @@ export function ClientPickerDialog({ title, description, projectId, projectName,
   }, [clients, q, onProject, excludeClientId])
   const shown = list.slice(0, 60)
   const left = onProject ? list.filter(c => c.onProject && !c.has).length : 0
+
+  // Added from here, the new client is the one picked.
+  if (adding) return <NewClientDialog mode="sales" onClose={() => setAdding(false)} onAdded={onPick} />
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
@@ -99,7 +106,7 @@ export function ClientPickerDialog({ title, description, projectId, projectName,
           {list.length > shown.length && <li className="px-5 py-2 text-center text-xs text-slate-400">{list.length - shown.length} more — type to narrow down</li>}
         </ul>
         <div className="flex items-center justify-between border-t px-5 py-3 text-sm dark:border-slate-700">
-          <Link to="/clients/new" className="inline-flex items-center gap-1.5 text-slate-500 hover:text-brand"><UserPlus className="h-4 w-4" /> Client not listed? Add it</Link>
+          {canAdd ? <button type="button" onClick={() => setAdding(true)} className="inline-flex min-h-10 items-center gap-1.5 text-slate-600 hover:underline dark:text-slate-300"><UserPlus className="h-4 w-4" /> Client not listed? Add them</button> : <span />}
           <button onClick={onClose} className="rounded-md border px-3 py-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</button>
         </div>
       </div>

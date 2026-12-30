@@ -636,7 +636,7 @@ export const router = createBrowserRouter([
               { path: 'sales/new', element: <SaleFormPage /> },
               // Engagements many clients pay a set package for (455).
               { path: 'package-receipts', element: <PackageReceiptsPage /> },
-              { path: 'clients/new', element: <ClientFormPage /> },
+              { path: 'clients/new', element: <Navigate to="/clients?new=1" replace /> },
               { path: 'clients/:id/edit', element: <ClientFormPage /> },
               // tax_summary was an empty manual monthly rollup; periods now
               // follow from each record's date (migration 314).

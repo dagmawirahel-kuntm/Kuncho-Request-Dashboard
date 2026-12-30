@@ -24,7 +24,10 @@ export interface ClientFile {
   contacts: ClientContact[]
   talks: ClientInteraction[]
   attachments: ClientAttachment[]
+  /** Next steps written on their open deals. */
+  dealSteps: DealStep[]
 }
+export interface DealStep { id: string; title: string; next_step: string; next_step_due: string | null }
 
 /** One piece of work for the client: its project, its deals and contracts, and their invoices, as one line. */
 export interface ClientJob {
@@ -170,7 +173,7 @@ export function taxReceiptsWaiting(sales: ClientSale[], attachments: ClientAttac
 export type PapersPart = 'missing' | 'tax' | 'files' | 'details'
 export type TodoAct =
   | { do: 'remind'; sale: ClientSale } | { do: 'log' } | { do: 'contact' } | { do: 'papers'; at: PapersPart }
-  | { do: 'done'; talk: ClientInteraction } | { do: 'go'; to: string; needs?: 'money' }
+  | { do: 'done'; talk: ClientInteraction } | { do: 'deal-done'; deal: DealStep } | { do: 'go'; to: string; needs?: 'money' }
 export interface Todo {
   key: string
   title: string
@@ -199,6 +202,14 @@ export function clientTodos(mode: ClientTableMode, file: ClientFile, jobs: Clien
     add('step', {
       key: `step:${t.id}`, title: t.next_step!, button: 'Done', act: { do: 'done', talk: t }, late,
       detail: [`Promised on ${shortDate(t.occurred_at)}${who ? ` to ${who}` : ''}`, t.next_step_due && `${late ? 'was due' : 'due'} ${shortDate(t.next_step_due)}`].filter(Boolean).join(', '),
+    })
+  }
+
+  for (const d of file.dealSteps) {
+    const late = !!d.next_step_due && d.next_step_due < today
+    add('step', {
+      key: `deal:${d.id}`, title: d.next_step, button: 'Done', act: { do: 'deal-done', deal: d }, late,
+      detail: [`For ${d.title.trim()}`, d.next_step_due && `${late ? 'was due' : 'due'} ${shortDate(d.next_step_due)}`].filter(Boolean).join(', '),
     })
   }
 

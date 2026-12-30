@@ -31,7 +31,12 @@ export function ClientTodoList({ todos, clientId, contacts, rel, canMoney, onLog
     else if (a.do === 'contact') onContact()
     else if (a.do === 'papers') onPapers(a.at)
     else if (a.do === 'go') navigate(a.to)
-    else {
+    else if (a.do === 'deal-done') {
+      const { error } = await supabase.from('opportunities').update({ next_step: null, next_step_due: null }).eq('id', a.deal.id)
+      if (error) { toast(error.message, 'error'); return }
+      refresh()
+      toast('Done. Write the next one on the deal', 'success')
+    } else {
       const { error } = await supabase.from('client_interactions').update({ next_step_done_at: new Date().toISOString() }).eq('id', a.talk.id)
       if (error) { toast(error.message, 'error'); return }
       refresh()
@@ -60,7 +65,7 @@ export function ClientTodoList({ todos, clientId, contacts, rel, canMoney, onLog
               {(t.act.do !== 'go' || !t.act.needs || canMoney) && (
                 <button type="button" onClick={() => void run(t)}
                   className={`w-full @2xl:w-auto ${i === 0 ? 'min-h-10 rounded-lg bg-brand px-3.5 text-sm font-semibold text-brand-foreground hover:opacity-90' : smallBtn}`}>
-                  {t.act.do === 'done' && <Check className="mr-1 inline h-4 w-4" />}{t.button}
+                  {(t.act.do === 'done' || t.act.do === 'deal-done') && <Check className="mr-1 inline h-4 w-4" />}{t.button}
                 </button>
               )}
             </li>
