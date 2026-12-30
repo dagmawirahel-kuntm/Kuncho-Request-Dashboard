@@ -44,6 +44,9 @@ export type SheetWorker = {
   paid_days: number; overtime_hours: number; overtime_night_hours: number; note: string | null
   /** Overtime agreed as a fixed amount for the day (549); replaces hours × rate. */
   overtime_amount?: number | null
+  /** The trade this day is paid as when it isn't their own, and that trade's rate (631). */
+  paid_as?: string | null
+  paid_rate?: number | null
   paid: boolean; elsewhere: number; alloc: Alloc[]
 }
 export type DaySheet = {

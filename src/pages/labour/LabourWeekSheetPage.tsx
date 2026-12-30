@@ -13,7 +13,7 @@ import { useOtCrew } from '@/lib/overtimeSheets'
 import { useAuth } from '@/contexts/AuthContext'
 import { autoApproveRequest } from '@/lib/labourGives'
 import { downloadWeekDraft } from '@/lib/labourWeekDraft'
-import { RATE_QUERY_KEYS, rateMessage, setWorkerRate, useTradeRates } from '@/lib/labourRates'
+import { RATE_QUERY_KEYS, rateForDay, rateMessage, setOtherRate, setWorkerRate, useOtherRates, useTradeRates, type OtherRate } from '@/lib/labourRates'
 import { addDays, dayLabel, fmtMoney, isoDay } from '@/lib/labour'
 import {
   BUCKET_LABEL, BUCKET_SHORT, DAY_STATUS, OTHER_BUCKETS, PROJECT_BUCKETS, WEEKDAYS, halfDays, pickProject, projectLabel, tradeName, useDayPeople, useDaySettings, useLabourProjects, useTrades,
@@ -22,7 +22,7 @@ import {
 import { CalendarRange, ChevronLeft, ChevronRight, ClipboardPaste, Copy, FileDown, Plus, Save, Send, UserPlus, X } from 'lucide-react'
 
 type Col = { key: string; bucket: Bucket; project_id: string | null; project: string | null; label: string; tag: string }
-type Cell = { paid: number; alloc: Record<string, number>; ot: number; night: number; note: string | null; amount?: number | null }
+type Cell = { paid: number; alloc: Record<string, number>; ot: number; night: number; note: string | null; amount?: number | null; as?: string | null; asRate?: number | null }
 type WRow = { staff_id: string; name: string; trade: string | null; day_rate: number | null; photo_url: string | null; verified: boolean }
 type JobDay = { present: string[]; measured: number | null }
 
@@ -50,6 +50,10 @@ export default function LabourWeekSheetPage() {
   const canSetRate = hasRole('admin', 'operations_manager')
   const { data: tradeRates = [] } = useTradeRates()
   const isHr = hasRole('hr_officer')
+  // Another trade's rate for some of their days (631).
+  const otherRates = useOtherRates()
+  const [rateAdded, setRateAdded] = useState<OtherRate[]>([])
+  const othersOf = (staff: string) => { const m = new Map((otherRates.get(staff) ?? []).map(o => [o.trade_tag, o])); for (const o of rateAdded) if (o.staff_id === staff) m.set(o.trade_tag, o); return [...m.values()] }
   // Rates set here this visit, before the sheets reload.
   const [rateSet, setRateSet] = useState<Record<string, number>>({})
   const today = isoDay(new Date())
@@ -115,7 +119,7 @@ export default function LabourWeekSheetPage() {
           c[w.staff_id] = { ...(c[w.staff_id] ?? {}) }
           c[w.staff_id][d] = {
             paid: Number(w.paid_days), ot: Number(w.overtime_hours) || 0, night: Number(w.overtime_night_hours) || 0, note: w.note,
-            amount: w.overtime_amount != null ? Number(w.overtime_amount) : null,
+            amount: w.overtime_amount != null ? Number(w.overtime_amount) : null, as: w.paid_as ?? null, asRate: w.paid_rate ?? null,
             alloc: Object.fromEntries(w.alloc.map(a => [PROJECT_BUCKETS.includes(a.bucket) ? cellKey(a.bucket, a.project_id) : a.bucket, Number(a.days)])),
           }
         }
@@ -183,7 +187,7 @@ export default function LabourWeekSheetPage() {
       const next: typeof c = {}
       for (const [staff, row] of Object.entries(c)) {
         next[staff] = { ...row }
-        if (row[from]) next[staff][to] = { ...row[from], ot: 0, night: 0, note: null, amount: null }
+        if (row[from]) next[staff][to] = { ...row[from], ot: 0, night: 0, note: null, amount: null, as: null, asRate: null }
       }
       return next
     })
@@ -247,7 +251,7 @@ export default function LabourWeekSheetPage() {
     date: d,
     workers: Object.entries(cells).filter(([, row]) => row[d]?.paid).map(([staff, row]) => ({
       staff_id: staff, paid_days: row[d].paid, overtime_hours: row[d].ot, overtime_night_hours: Math.min(row[d].night, row[d].ot), note: row[d].note,
-      overtime_amount: row[d].amount ?? null,
+      overtime_amount: row[d].amount ?? null, paid_as: row[d].as ?? null,
       alloc: Object.entries(row[d].alloc).filter(([, v]) => v > 0).map(([k, v]) => {
         const c = cols.find(x => x.key === k)
         return { bucket: c?.bucket ?? k, project_id: c?.project_id ?? null, days: v }
@@ -352,7 +356,7 @@ export default function LabourWeekSheetPage() {
         const date = dates[i]
         const before = row[date]
         if (!d) { if (before) { delete row[date]; touched.add(date) } return }
-        row[date] = { paid: d.paid, ot: d.ot, night: Math.min(before?.night ?? 0, d.ot), note: before?.note ?? null, amount: before?.amount ?? null, alloc: d.where ? { [d.where]: d.paid } : {} }
+        row[date] = { paid: d.paid, ot: d.ot, night: Math.min(before?.night ?? 0, d.ot), note: before?.note ?? null, amount: before?.amount ?? null, as: before?.as ?? null, asRate: before?.asRate ?? null, alloc: d.where ? { [d.where]: d.paid } : {} }
         if (JSON.stringify(before) !== JSON.stringify(row[date])) touched.add(date)
       })
       next[r.staff_id] = row
@@ -428,7 +432,18 @@ export default function LabourWeekSheetPage() {
 
   const anyEditable = dates.some((_, i) => dayInfo(i).editable)
   const rateOf = (w: WRow) => rateSet[w.staff_id] ?? (w.day_rate ? Number(w.day_rate) : null)
-  const weekCost = workers.reduce((s, w) => s + dates.reduce((t, d) => t + (cells[w.staff_id]?.[d]?.paid ?? 0) * Number(rateOf(w) ?? 0), 0), 0)
+  const cellRate = (w: WRow, c: Cell | undefined) => rateForDay(new Map([[w.staff_id, othersOf(w.staff_id)]]), w.staff_id, rateOf(w), c?.as, c?.asRate)
+  const weekCost = workers.reduce((s, w) => s + dates.reduce((t, d) => { const c = cells[w.staff_id]?.[d]; return t + (c?.paid ?? 0) * Number(cellRate(w, c) ?? 0) }, 0), 0)
+  // Put another trade's rate on file for a worker, from the day it's first needed.
+  async function addOtherRate(w: WRow, trade: string, rate: number) {
+    try {
+      await setOtherRate(w.staff_id, trade, rate)
+      setRateAdded(x => [...x.filter(o => !(o.staff_id === w.staff_id && o.trade_tag === trade)), { staff_id: w.staff_id, trade_tag: trade, day_rate: rate }])
+      qc.invalidateQueries({ queryKey: ['worker-other-rates'] })
+      toast(`${w.name}: ${rate.toLocaleString()} on ${tradeName(trade).toLowerCase()} days`, 'success')
+      return true
+    } catch (e) { toast((e as Error).message, 'error'); return false }
+  }
   // Piece workers carry no day rate; one is asked for only when they are put
   // on day work. HR sets it (worker_set_day_rate); day pay waits until then.
   async function setDayRate(w: WRow) {
@@ -453,6 +468,7 @@ export default function LabourWeekSheetPage() {
   }
 
   const due = (() => { const dow = settings?.week_due_dow ?? 6; return addDays(week, dow - 1) })()
+  const editingWorker = editing ? workers.find(w => w.staff_id === editing.staff) ?? null : null
   const editingCell = editing ? cells[editing.staff]?.[editing.date] ?? null : null
 
   return (
@@ -543,6 +559,7 @@ export default function LabourWeekSheetPage() {
                                 <>
                                   <span className="block text-sm font-semibold">{halfDays(c.paid)}{c.amount != null ? <span className="text-[10px] font-normal text-slate-500"> +{Number(c.amount).toLocaleString()} OT</span> : c.ot ? <span className="text-[10px] font-normal text-slate-500"> +{c.ot}h</span> : null}</span>
                                   <span className="block truncate text-slate-500">{keys.length === 1 ? colTag(keys[0]) : keys.length > 1 ? 'split' : 'where?'}</span>
+                                  {c.as && <span className="block truncate text-[10px] font-semibold text-violet-700 dark:text-violet-300">{tradeName(c.as)} {Number(cellRate(w, c) ?? 0).toLocaleString()}</span>}
                                 </>
                               ) : editable ? '+' : '·'}
                             </button>
@@ -672,11 +689,14 @@ export default function LabourWeekSheetPage() {
           onClose={() => setPasting(false)} onFill={fillFromReport} />
       )}
 
-      {editing && (
+      {editing && editingWorker && (
         <CellEditor
-          name={workers.find(w => w.staff_id === editing.staff)?.name ?? ''} date={editing.date} cols={cols}
+          name={editingWorker.name} date={editing.date} cols={cols}
           cell={editingCell} editable={dayInfo(dates.indexOf(editing.date)).editable}
           dayLink={`/labour/day?date=${editing.date}${project ? `&project=${project}` : ''}`}
+          trade={editingWorker.trade} rate={rateOf(editingWorker)} others={othersOf(editing.staff)}
+          addable={canSetRate || isHr ? trades.map(t => t.trade_tag).filter(t => t !== editingWorker.trade) : []}
+          onAddRate={(t, r) => addOtherRate(editingWorker, t, r)}
           onClose={() => setEditing(null)}
           onSave={c => { setCell(editing.staff, editing.date, c); setEditing(null) }}
         />
@@ -687,8 +707,11 @@ export default function LabourWeekSheetPage() {
 
 // One worker's day: paid ½ or 1, where it went, overtime. A day already split
 // across columns is kept as it is here and changed on the day sheet.
-function CellEditor({ name, date, cols, cell, editable, dayLink, onClose, onSave }: {
+function CellEditor({ name, date, cols, cell, editable, dayLink, trade, rate, others, addable, onAddRate, onClose, onSave }: {
   name: string; date: string; cols: Col[]; cell: Cell | null; editable: boolean; dayLink: string
+  trade: string | null; rate: number | null; others: OtherRate[]
+  /** Trades another rate can be put on file for; empty when this person doesn't set rates. */
+  addable: string[]; onAddRate: (trade: string, rate: number) => Promise<boolean>
   onClose: () => void; onSave: (c: Cell | null) => void
 }) {
   const keys = cell ? Object.keys(cell.alloc).filter(k => cell.alloc[k] > 0) : []
@@ -697,8 +720,22 @@ function CellEditor({ name, date, cols, cell, editable, dayLink, onClose, onSave
   const [where, setWhere] = useState<string | null>(keys.length === 1 ? keys[0] : null)
   const [ot, setOt] = useState(cell?.ot ?? 0)
   const [amount, setAmount] = useState(cell?.amount != null ? String(cell.amount) : '')
+  const [as, setAs] = useState<string | null>(cell?.as ?? null)
+  const [adding, setAdding] = useState<{ trade: string; rate: string } | null>(null)
+  const [addBusy, setAddBusy] = useState(false)
+  // A day saved at a rate since taken off file still shows what it is paid as.
+  const choices = as && !others.some(o => o.trade_tag === as) ? [...others, { staff_id: '', trade_tag: as, day_rate: Number(cell?.asRate ?? 0) }] : others
+  async function addRate() {
+    if (!adding) return
+    setAddBusy(true)
+    const ok = await onAddRate(adding.trade, Number(adding.rate))
+    setAddBusy(false)
+    if (ok) { setAs(adding.trade); setAdding(null) }
+  }
+  const chip = (on: boolean) => `rounded-lg border px-3 py-2 text-sm ${on ? 'border-brand bg-brand/10 font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`
   const save = (p: number) => onSave(p === 0 ? null : {
     paid: p, ot, night: cell?.night ?? 0, note: cell?.note ?? null, amount: amount.trim() === '' ? null : Math.max(0, Number(amount) || 0),
+    as, asRate: as ? choices.find(o => o.trade_tag === as)?.day_rate ?? null : null,
     alloc: split && cell ? cell.alloc : where ? { [where]: p } : {},
   })
   return (
@@ -717,6 +754,31 @@ function CellEditor({ name, date, cols, cell, editable, dayLink, onClose, onSave
                 <button key={n} onClick={() => setPaid(n)} className={`flex-1 rounded-lg border py-2 text-sm font-semibold ${paid === n ? 'border-brand bg-brand text-white' : 'text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{n === 1 ? 'Full day' : 'Half day'}</button>
               ))}
             </div>
+            {(choices.length > 0 || addable.length > 0) && (
+              <div>
+                <p className="mb-1 text-xs text-slate-500">Paid this day as</p>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => setAs(null)} aria-pressed={!as} className={chip(!as)}>{tradeName(trade)}{rate ? ` · ${rate.toLocaleString()}` : ''}</button>
+                  {choices.map(o => (
+                    <button key={o.trade_tag} onClick={() => setAs(o.trade_tag)} aria-pressed={as === o.trade_tag} className={chip(as === o.trade_tag)}>{tradeName(o.trade_tag)} · {o.day_rate.toLocaleString()}</button>
+                  ))}
+                  {addable.length > 0 && !adding && <button onClick={() => setAdding({ trade: '', rate: '' })} className="px-1 py-2 text-xs text-slate-500 underline decoration-dotted hover:text-brand">Another rate</button>}
+                </div>
+                {adding && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <select value={adding.trade} onChange={e => setAdding({ ...adding, trade: e.target.value })} aria-label="Trade"
+                      className="min-w-0 flex-1 rounded-lg border px-2 py-1.5 text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                      <option value="">Which trade?</option>
+                      {addable.map(t => <option key={t} value={t}>{tradeName(t)}</option>)}
+                    </select>
+                    <input inputMode="decimal" value={adding.rate} placeholder="birr a day" aria-label="Birr a day" onChange={e => setAdding({ ...adding, rate: e.target.value.replace(/[^\d.]/g, '') })}
+                      className="w-24 rounded-lg border px-2 py-1.5 text-right text-base sm:text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" />
+                    <button onClick={addRate} disabled={addBusy || !adding.trade || !(Number(adding.rate) > 0)} className="rounded-lg border px-3 py-1.5 text-sm font-semibold text-brand disabled:opacity-40 dark:border-slate-600">Add</button>
+                    <button onClick={() => setAdding(null)} aria-label="Cancel" className="p-1 text-slate-400"><X className="h-4 w-4" /></button>
+                  </div>
+                )}
+              </div>
+            )}
             {split ? (
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">Split across {keys.length} columns. <Link to={dayLink} className="font-semibold underline">Change the split on the day sheet</Link>.</p>
             ) : (

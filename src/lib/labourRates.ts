@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 
@@ -45,6 +46,40 @@ export async function setWorkerRate(staffId: string, rate: number, reason?: stri
   return data as SetRateResult
 }
 
+// A worker's other rates, by trade (631): a labourer who some days works as a
+// plasterer. Each day on the sheet says which one it is paid as.
+export type OtherRate = { staff_id: string; trade_tag: string; day_rate: number }
+export type OtherRates = Map<string, OtherRate[]>
+
+export function useOtherRates() {
+  const { data } = useQuery({
+    queryKey: ['worker-other-rates'],
+    staleTime: 300_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('worker_other_rates').select('staff_id, trade_tag, day_rate').order('trade_tag')
+      if (error) throw error
+      return (data ?? []) as OtherRate[]
+    },
+  })
+  return useMemo(() => {
+    const m: OtherRates = new Map()
+    for (const r of data ?? []) m.set(r.staff_id, [...(m.get(r.staff_id) ?? []), { ...r, day_rate: Number(r.day_rate) }])
+    return m
+  }, [data])
+}
+
+/** Admin, HR and operations put another rate on file for a worker. */
+export async function setOtherRate(staffId: string, trade: string, rate: number) {
+  const { error } = await supabase.rpc('worker_set_other_rate', { p_staff: staffId, p_trade: trade, p_rate: rate })
+  if (error) throw error
+}
+
+/** What a day is paid at: the rate of the trade it's paid as, or the worker's own. */
+export function rateForDay(others: OtherRates, staffId: string, own: number | null, paidAs: string | null | undefined, savedRate?: number | null) {
+  if (!paidAs) return own
+  return others.get(staffId)?.find(o => o.trade_tag === paidAs)?.day_rate ?? (savedRate ? Number(savedRate) : own)
+}
+
 export function rateMessage(name: string, r: SetRateResult) {
   const n = Number(r.rate).toLocaleString()
   if (r.status === 'requested') return `Raise to ${n} a day asked for ${name} — admin or operations approve it. Until then they're paid the standard ${Number(r.standard).toLocaleString()}.`
@@ -53,4 +88,4 @@ export function rateMessage(name: string, r: SetRateResult) {
   return `${name}: ${n} a day`
 }
 
-export const RATE_QUERY_KEYS = ['labour-rate-raises', 'labour-trade-rates', 'labour-pm-workers', 'labour-casual-workers', 'labour-day', 'labour-pay-weeks', 'worker-register']
+export const RATE_QUERY_KEYS = ['worker-other-rates', 'labour-rate-raises', 'labour-trade-rates', 'labour-pm-workers', 'labour-casual-workers', 'labour-day', 'labour-pay-weeks', 'worker-register']

@@ -18,6 +18,9 @@ import { AlertTriangle, Banknote, CheckCircle2, ChevronDown, Circle, FileWarning
 
 type Filter = 'all' | 'open' | 'won' | 'missing_docs' | 'owed'
 
+// A project with more deals than this is one line in the list.
+const ONE_LINE_OVER = 5
+
 // The journey's own sky, until a client is hovered and lends it theirs.
 const JOURNEY_PALETTE = fallbackPalette('#6366F1')
 
@@ -59,7 +62,7 @@ export default function SalesJourneyPage() {
     .map(r => ({ key: r.client_id, logo: getClientLogoUrl(r.logo_url, r.email), initials: clientInitials(r.client_name), color: clientColor(r.client_name) })),
   [relationships])
 
-  const { data: deals = [], isLoading } = useQuery({
+  const { data: allDeals = [], isLoading } = useQuery({
     queryKey: ['sales-engagements'],
     queryFn: async () => {
       const { data, error } = await supabase.from('v_sales_engagements').select('*').order('created_at', { ascending: false })
@@ -67,6 +70,9 @@ export default function SalesJourneyPage() {
       return data as SalesEngagementRow[]
     },
   })
+
+  // An archived contract with no deal of its own is off the books here too.
+  const deals = useMemo(() => allDeals.filter(d => d.opportunity_id || d.contract_status !== 'archived'), [allDeals])
 
   // Invoices raised and approved but not yet paid — what clients owe.
   const { data: openInvoices = [] } = useQuery({
@@ -127,12 +133,35 @@ export default function SalesJourneyPage() {
     return { buckets: b, total: b.reduce((s, x) => s + x.total, 0) }
   }, [openInvoices])
 
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  const [showUnlinked, setShowUnlinked] = useState(false)
+  const unlinkedTotal = unlinked.reduce((s, u) => s + Number(u.amount), 0)
   const shown = deals.filter(d =>
     filter === 'all' ? true
       : filter === 'open' ? OPEN_STAGES.includes(d.stage)
       : filter === 'won' ? isWon(d.stage)
       : filter === 'missing_docs' ? d.docs_missing > 0
       : Number(d.outstanding) > 0 || Number(d.wht_certificates_due) > Number(d.wht_certificates_collected))
+
+  // An event signed with many clients (EFF, 50 exhibitors) is one line that
+  // opens into its clients, so it doesn't bury the other deals.
+  const lines = useMemo(() => {
+    const perProject = new Map<string, number>()
+    for (const d of deals) if (d.project_id) perProject.set(d.project_id, (perProject.get(d.project_id) ?? 0) + 1)
+    const out: (SalesEngagementRow | SalesEngagementRow[])[] = []
+    const groups = new Map<string, SalesEngagementRow[]>()
+    for (const d of shown) {
+      if (!d.project_id || (perProject.get(d.project_id) ?? 0) <= ONE_LINE_OVER) { out.push(d); continue }
+      const g = groups.get(d.project_id)
+      if (g) { g.push(d); continue }
+      const first = [d]
+      groups.set(d.project_id, first)
+      out.push(first)
+    }
+    for (const g of groups.values()) g.sort((a, b) => Number(b.outstanding) - Number(a.outstanding) || Number(b.contract_value ?? 0) - Number(a.contract_value ?? 0))
+    return out
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deals, filter])
 
   return (
     <div className="client-world space-y-5">
@@ -172,12 +201,24 @@ export default function SalesJourneyPage() {
           ))}
         </div>
         {unlinked.length > 0 && (
-          <p className="mt-3 flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-            <FileWarning className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {unlinked.length} invoice{unlinked.length === 1 ? ' is' : 's are'} not linked to a contract, so {unlinked.length === 1 ? 'it sits' : 'they sit'} outside every deal:{' '}
-            {unlinked.map(u => `${u.invoice_number ?? 'no number'} (${u.clients?.client_name ?? '—'}, ${formatCurrency(Number(u.amount))})`).join(', ')}.
-            Link {unlinked.length === 1 ? 'it' : 'them'} from the sale.
-          </p>
+          <div className="mt-3 text-[11px]">
+            <button type="button" onClick={() => setShowUnlinked(v => !v)} aria-expanded={showUnlinked}
+              className="flex items-center gap-1.5 text-left text-amber-700 hover:underline dark:text-amber-400">
+              <FileWarning className="h-3.5 w-3.5 shrink-0" />
+              {unlinked.length} invoice{unlinked.length === 1 ? ' has' : 's have'} no contract · {formatCurrency(unlinkedTotal)}
+              <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${showUnlinked ? 'rotate-180' : ''}`} />
+            </button>
+            {showUnlinked && (
+              <div className="mt-2 max-h-72 divide-y overflow-y-auto rounded-lg border dark:divide-slate-700 dark:border-slate-700">
+                {[...unlinked].sort((x, y) => Number(y.amount) - Number(x.amount)).map(u => (
+                  <Link key={u.id} to={`/sales/${u.id}`} className="flex items-center gap-3 px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                    <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">{u.clients?.client_name ?? 'No client'} <span className="text-slate-400">{u.invoice_number ?? 'no number'}</span></span>
+                    <span className="tabular-nums text-slate-600 dark:text-slate-300">{formatCurrency(Number(u.amount))}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -206,9 +247,13 @@ export default function SalesJourneyPage() {
           <p className="py-8 text-center text-sm text-slate-400">Nothing here.</p>
         ) : (
           <div className="divide-y dark:divide-slate-700">
-            {shown.map(d => (
-              <DealRow key={d.engagement_id} d={d} open={open === d.engagement_id}
-                onToggle={() => setOpen(o => (o === d.engagement_id ? null : d.engagement_id))} canUpload={canUpload} />
+            {lines.map(l => Array.isArray(l) ? (
+              <ProjectDeals key={l[0].project_id} deals={l} open={openGroup === l[0].project_id}
+                onToggle={() => setOpenGroup(g => (g === l[0].project_id ? null : l[0].project_id))}
+                openDeal={open} onDeal={id => setOpen(o => (o === id ? null : id))} canUpload={canUpload} />
+            ) : (
+              <DealRow key={l.engagement_id} d={l} open={open === l.engagement_id}
+                onToggle={() => setOpen(o => (o === l.engagement_id ? null : l.engagement_id))} canUpload={canUpload} />
             ))}
           </div>
         )}
@@ -217,7 +262,52 @@ export default function SalesJourneyPage() {
   )
 }
 
-function DealRow({ d, open, onToggle, canUpload }: { d: SalesEngagementRow; open: boolean; onToggle: () => void; canUpload: boolean }) {
+/** One project's many deals on one line: their money together, opening into each client. */
+function ProjectDeals({ deals, open, onToggle, openDeal, onDeal, canUpload }: {
+  deals: SalesEngagementRow[]; open: boolean; onToggle: () => void; openDeal: string | null; onDeal: (id: string) => void; canUpload: boolean
+}) {
+  const sum = (f: (d: SalesEngagementRow) => number) => deals.reduce((s, d) => s + f(d), 0)
+  const value = sum(d => Number(d.contract_value ?? d.estimated_value ?? 0))
+  const received = sum(d => Number(d.received)), invoiced = sum(d => Number(d.invoiced)), owed = sum(d => Number(d.outstanding))
+  const wht = sum(d => Number(d.wht_certificates_due) - Number(d.wht_certificates_collected))
+  const unsigned = deals.filter(d => d.checklist.some(c => c.type === 'contract' && c.status === 'missing')).length
+  const pct = (n: number) => (value > 0 ? Math.min(100, (n / value) * 100) : 0)
+  return (
+    <div>
+      <button type="button" onClick={onToggle} aria-expanded={open}
+        className="grid w-full grid-cols-1 gap-2 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/30 md:grid-cols-[1.6fr_1.2fr_1fr_auto] md:items-center">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+            {deals[0].project_name}
+          </p>
+          <p className="truncate pl-5 text-[11px] text-slate-500 dark:text-slate-400">{deals.length} client{deals.length === 1 ? '' : 's'}{owed > 0 ? ` · ${formatCurrency(owed)} still owed` : ''}</p>
+        </div>
+        <div>
+          <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+            <span>{formatCurrency(value)}</span><span>received {formatCurrency(received)}</span>
+          </div>
+          <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+            <span className="absolute inset-y-0 left-0 bg-indigo-200 dark:bg-indigo-800" style={{ width: `${pct(invoiced)}%` }} />
+            <span className="absolute inset-y-0 left-0 bg-emerald-500" style={{ width: `${pct(received)}%` }} />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {unsigned > 0 && <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${DOC_CLS.missing}`}>Not signed ×{unsigned}</span>}
+          {wht > 0 && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-300">WHT ×{wht}</span>}
+        </div>
+        <span className="justify-self-start text-[11px] font-medium text-brand md:justify-self-end">{open ? 'Close' : 'See clients'}</span>
+      </button>
+      {open && (
+        <div className="divide-y border-t bg-slate-50/60 pl-3 dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-900/20">
+          {deals.map(d => <DealRow key={d.engagement_id} d={d} byClient open={openDeal === d.engagement_id} onToggle={() => onDeal(d.engagement_id)} canUpload={canUpload} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DealRow({ d, open, onToggle, canUpload, byClient }: { d: SalesEngagementRow; open: boolean; onToggle: () => void; canUpload: boolean; byClient?: boolean }) {
   const st = STAGE_BY_VALUE[d.stage]
   const value = Number(d.contract_value ?? d.estimated_value ?? 0)
   const paidPct = value > 0 ? Math.min(100, (Number(d.received) / value) * 100) : 0
@@ -232,10 +322,10 @@ function DealRow({ d, open, onToggle, canUpload }: { d: SalesEngagementRow; open
         <div className="min-w-0">
           <p className="flex items-center gap-2 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
             <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
-            {d.title}
+            {byClient ? d.client_name ?? d.title : d.title}
           </p>
           <p className="truncate pl-5 text-[11px] text-slate-500 dark:text-slate-400">
-            {d.client_name ?? 'No client yet'}
+            {byClient ? d.contract_no ?? d.title : d.client_name ?? 'No client yet'}
             {d.source ? ` · ${SOURCE_LABEL[d.source]}` : ''}{d.brought_by_name ? ` · by ${d.brought_by_name}` : ''}{d.referrer_name ? ` · via ${d.referrer_name}` : ''}
           </p>
         </div>

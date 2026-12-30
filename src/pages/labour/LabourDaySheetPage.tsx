@@ -9,6 +9,7 @@ import { WorkerAvatar } from '@/components/labour/WorkerPhoto'
 import { NewWorkerForm, type NewWorker } from '@/components/labour/NewWorkerForm'
 import { PayWeekBanner, SitePulseCard, WorkerHistorySheet, WorkerSlipsSheet } from '@/components/labour/LabourGives'
 import { useDoorStatus } from '@/lib/labourGives'
+import { rateForDay, useOtherRates } from '@/lib/labourRates'
 import { addDays, dayLabel, fmtMoney, isoDay } from '@/lib/labour'
 import {
   BUCKET_LABEL, BUCKET_SHORT, DAY_STATUS, OTHER_BUCKETS, PROJECT_BUCKETS, REQUEST_STATUS, halfDays, pickProject, projectLabel, tradeName, useDayPeople, useLabourProjects, weekdaysLabel,
@@ -119,6 +120,7 @@ export default function LabourDaySheetPage() {
   // With HR's check at the door (518): the last date each unverified worker on the sheet can be recorded for.
   const unverifiedIds = useMemo(() => (sheet?.workers ?? []).filter(w => !w.verified).map(w => w.staff_id), [sheet])
   const { data: until } = useDoorStatus(unverifiedIds)
+  const otherRates = useOtherRates()
   const cols: Col[] = [
     ...projectCols.flatMap(p => PROJECT_BUCKETS.map(b => ({ key: cellKey(b, p.id), bucket: b, project_id: p.id, project: p.name, group: p.id }))),
     ...OTHER_BUCKETS.filter(b => sheet?.buckets?.[b as 'workshop']).map(b => ({ key: b, bucket: b, project_id: null, project: BUCKET_LABEL[b], group: b })),
@@ -174,7 +176,7 @@ export default function LabourDaySheetPage() {
 
   const payload = () => rows.map(r => ({
     staff_id: r.staff_id, paid_days: r.paid_days, overtime_hours: r.overtime_hours || 0, overtime_night_hours: r.overtime_night_hours || 0, note: r.note,
-    overtime_amount: r.overtime_amount ?? null,
+    overtime_amount: r.overtime_amount ?? null, paid_as: r.paid_as ?? null,
     alloc: cols.filter(c => (r.cells[c.key] ?? 0) > 0).map(c => ({ bucket: c.bucket, project_id: c.project_id, days: r.cells[c.key] })),
   }))
   const updateJob = (id: string, f: (j: JobRow) => JobRow) => { setJobs(js => js.map(j => (j.id === id ? f(j) : j))); setDirty(true) }
@@ -220,7 +222,7 @@ export default function LabourDaySheetPage() {
     for (const r of rows) { const t = r.trade ?? 'none'; const v = m.get(t) ?? { asked: 0, came: 0 }; v.came += 1; m.set(t, v) }
     return [...m]
   }, [sheet, rows])
-  const dayCost = rows.reduce((s, r) => s + r.paid_days * Number(r.day_rate ?? 0), 0)
+  const dayCost = rows.reduce((s, r) => s + r.paid_days * Number(rateForDay(otherRates, r.staff_id, r.day_rate, r.paid_as, r.paid_rate) ?? 0), 0)
 
   const projectPick = projects.map(p => ({ id: p.project_id, label: projectLabel(p) }))
   const workerOptions = workers.filter(w => !rows.some(r => r.staff_id === w.id))
@@ -341,6 +343,15 @@ export default function LabourDaySheetPage() {
                                 {!r.verified && <span className={until?.get(r.staff_id) && until.get(r.staff_id)! < date ? 'text-red-600' : 'text-amber-600'}> · not verified{until?.get(r.staff_id) ? `, can be recorded until ${dayLabel(until.get(r.staff_id)!)}` : ''}</span>}
                                 {r.elsewhere > 0 && <span className="text-blue-600"> · {halfDays(r.elsewhere)} on another sheet</span>}
                               </p>
+                              {(r.paid_as || otherRates.has(r.staff_id)) && (
+                                <select value={r.paid_as ?? ''} disabled={!canEdit} aria-label={`${r.name}: paid as`}
+                                  onChange={e => { const v = e.target.value || null; update(r.staff_id, x => ({ ...x, paid_as: v, paid_rate: null })) }}
+                                  className={`mt-1 max-w-full rounded-lg border px-1.5 py-1 text-base sm:text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 ${r.paid_as ? 'border-brand/50 bg-brand/5 font-semibold' : ''}`}>
+                                  <option value="">Today as {tradeName(r.trade).toLowerCase()}, {Number(r.day_rate ?? 0).toLocaleString()}</option>
+                                  {(otherRates.get(r.staff_id) ?? []).map(o => <option key={o.trade_tag} value={o.trade_tag}>Today as {tradeName(o.trade_tag).toLowerCase()}, {o.day_rate.toLocaleString()}</option>)}
+                                  {r.paid_as && !otherRates.get(r.staff_id)?.some(o => o.trade_tag === r.paid_as) && <option value={r.paid_as}>{tradeName(r.paid_as)}{r.paid_rate ? `, ${Number(r.paid_rate).toLocaleString()}` : ''}</option>}
+                                </select>
+                              )}
                             </div>
                           </div>
                         </td>
