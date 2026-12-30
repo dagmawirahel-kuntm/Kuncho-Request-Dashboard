@@ -1202,6 +1202,12 @@ export interface ClientRelationshipRow {
   active_window_days: number
   /** The earliest thing on record with the client (migration 335). */
   first_seen: string
+  /** Migration 632. The date is the due date, or the invoice date when none was set. */
+  unpaid_invoices: number
+  oldest_unpaid: string | null
+  /** Departments leading this client's projects, and events they took a package for. */
+  lead_departments: string | null
+  package_events: string | null
 }
 export type TimelineKind =
   | 'deal_opened' | 'deal_moved' | 'deal_won' | 'deal_lost'

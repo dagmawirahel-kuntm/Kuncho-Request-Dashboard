@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
-import { formatCurrency, formatDate } from '@/lib/utils'
+import { formatCurrency, formatCurrencyCompact, formatDate } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { OPEN_STAGES, SOURCE_LABEL, STAGE_BY_VALUE, isWon } from '@/lib/salesJourney'
@@ -12,7 +12,8 @@ import { getClientLogoUrl } from '@/hooks/useClientLogo'
 import { clientColor, clientInitials } from '@/pages/clients/ClientsPage'
 import { fallbackPalette, useClientWorld } from '@/lib/clientWorld'
 import { ClientAtmosphere, type Mote } from '@/components/clientWorld/ClientAtmosphere'
-import { ClientsStrip } from './client-history/ClientsStrip'
+import { ClientsTable } from '@/components/clients/ClientsTable'
+import { NewClientDialog } from './hub/HubParts'
 import { isEngaged, useClientRelationships } from './client-history/useClientRelationships'
 import { AlertTriangle, Banknote, CheckCircle2, ChevronDown, Circle, FileWarning, Target, TrendingUp, Upload } from 'lucide-react'
 
@@ -28,7 +29,7 @@ const DOC_CLS: Record<SalesChecklistItem['status'], string> = {
   not_needed: 'bg-slate-50 text-slate-300 border-slate-100 line-through dark:bg-slate-800/50 dark:text-slate-600 dark:border-slate-700',
 }
 
-interface OpenInvoice { id: string; invoice_number: string | null; amount: number; date: string | null; due_date: string | null; contract_id: string | null; clients: { client_name: string } | null }
+interface OpenInvoice { id: string; invoice_number: string | null; amount: number; date: string | null; due_date: string | null; approval_status: string | null; clients: { client_name: string } | null }
 
 /** Days since the invoice fell due (or was raised, when no due date was set). */
 function ageDays(r: OpenInvoice) {
@@ -45,14 +46,16 @@ function ageDays(r: OpenInvoice) {
  */
 export default function SalesJourneyPage() {
   const { role } = useAuth()
+  const canAddClient = role === 'admin' || role === 'finance' || (role as string) === 'sales'
   const canUpload = role === 'admin' || role === 'executive' || role === 'finance' || (role as string) === 'sales'
   const [filter, setFilter] = useState<Filter>('all')
   const [open, setOpen] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [peek, setPeek] = useState<ClientRelationshipRow | null>(null)
   const peekWorld = useClientWorld(peek?.client_name, peek ? getClientLogoUrl(peek.logo_url, peek.email) : null, clientColor(peek?.client_name ?? ''))
 
   // Every client we work with drifts behind the page, each in its colour.
-  const { data: relationships = [] } = useClientRelationships()
+  const { data: relationships = [], isLoading: clientsLoading, error: clientsError } = useClientRelationships()
   const motes = useMemo<Mote[]>(() => relationships.filter(isEngaged)
     .sort((a, b) => b.projects_open - a.projects_open || Number(b.invoiced) - Number(a.invoiced))
     .slice(0, 24)
@@ -68,15 +71,13 @@ export default function SalesJourneyPage() {
     },
   })
 
-  // Invoices raised and approved but not yet paid — what clients owe.
+  // Invoices raised but not yet paid, the same ones the clients table counts.
   const { data: openInvoices = [] } = useQuery({
     queryKey: ['sales-open-invoices'],
     queryFn: async () => {
       const { data, error } = await supabase.from('sales')
-        .select('id, invoice_number, amount, date, due_date, contract_id, clients(client_name)')
-        .is('payment_date', null)
-        .in('approval_status', ['manager_approved', 'finance_approved'])
-        .neq('sales_status', 'Cancelled')
+        .select('id, invoice_number, amount, date, due_date, approval_status, clients(client_name)')
+        .eq('sales_status', 'Invoiced')
         .eq('is_archived', false)
       if (error) throw error
       return (data ?? []) as unknown as OpenInvoice[]
@@ -127,6 +128,8 @@ export default function SalesJourneyPage() {
     return { buckets: b, total: b.reduce((s, x) => s + x.total, 0) }
   }, [openInvoices])
 
+  const notApproved = openInvoices.filter(i => !['manager_approved', 'finance_approved'].includes(i.approval_status ?? '')).length
+
   const shown = deals.filter(d =>
     filter === 'all' ? true
       : filter === 'open' ? OPEN_STAGES.includes(d.stage)
@@ -150,17 +153,19 @@ export default function SalesJourneyPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Pipeline" value={formatCurrency(k.pipeline)} sub={`${k.pipelineCount} open deal${k.pipelineCount === 1 ? '' : 's'} · estimated`} icon={Target} color="bg-sky-50 text-sky-600" />
-        <KpiCard label="Contracted" value={formatCurrency(k.contracted)} sub={`${k.wonCount} won · ${formatCurrency(k.notYetInvoiced)} not yet invoiced`} icon={TrendingUp} color="bg-indigo-50 text-indigo-600" />
-        <KpiCard label="Received" value={formatCurrency(k.received)} sub={`of ${formatCurrency(k.invoiced)} invoiced on contracts`} icon={Banknote} color="bg-emerald-50 text-emerald-600" />
-        <KpiCard label="Clients owe" value={formatCurrency(aging.total)} sub={`${openInvoices.length} unpaid invoice${openInvoices.length === 1 ? '' : 's'} · ${k.whtOwed} WHT certificate${k.whtOwed === 1 ? '' : 's'} to collect`} icon={AlertTriangle} color="bg-amber-50 text-amber-600" />
+        <KpiCard label="Pipeline" value={formatCurrencyCompact(k.pipeline)} title={formatCurrency(k.pipeline)} sub={`${k.pipelineCount} open deal${k.pipelineCount === 1 ? '' : 's'} · estimated`} icon={Target} color="bg-sky-50 text-sky-600" />
+        <KpiCard label="Contracted" value={formatCurrencyCompact(k.contracted)} title={formatCurrency(k.contracted)} sub={`${k.wonCount} won · ${formatCurrencyCompact(k.notYetInvoiced)} not yet invoiced`} icon={TrendingUp} color="bg-indigo-50 text-indigo-600" />
+        <KpiCard label="Received" value={formatCurrencyCompact(k.received)} title={formatCurrency(k.received)} sub={`of ${formatCurrencyCompact(k.invoiced)} invoiced on contracts`} icon={Banknote} color="bg-emerald-50 text-emerald-600" />
+        <KpiCard label="Clients owe" value={formatCurrencyCompact(aging.total)} title={formatCurrency(aging.total)} sub={`${openInvoices.length} unpaid · ${k.whtOwed} WHT to collect`} icon={AlertTriangle} color="bg-amber-50 text-amber-600" />
       </div>
 
       {/* Receivables by age */}
       <div className="rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">What clients owe, by age</h2>
-          <span className="text-xs text-slate-400">from the due date, or the invoice date when none was set</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Counted from the due date, or the invoice date when none was set{notApproved > 0 ? `. ${notApproved} of ${openInvoices.length} invoices are not approved yet` : ''}.
+          </span>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {aging.buckets.map((x, i) => (
@@ -172,16 +177,31 @@ export default function SalesJourneyPage() {
           ))}
         </div>
         {unlinked.length > 0 && (
-          <p className="mt-3 flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-            <FileWarning className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {unlinked.length} invoice{unlinked.length === 1 ? ' is' : 's are'} not linked to a contract, so {unlinked.length === 1 ? 'it sits' : 'they sit'} outside every deal:{' '}
-            {unlinked.map(u => `${u.invoice_number ?? 'no number'} (${u.clients?.client_name ?? '—'}, ${formatCurrency(Number(u.amount))})`).join(', ')}.
-            Link {unlinked.length === 1 ? 'it' : 'them'} from the sale.
-          </p>
+          <details className="group mt-3 text-sm">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-amber-700 dark:text-amber-400">
+              <FileWarning className="h-4 w-4 shrink-0" />
+              {unlinked.length} invoice{unlinked.length === 1 ? ' is' : 's are'} not linked to a contract
+              <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+            </summary>
+            <p className="mb-1 text-[13px] text-slate-500 dark:text-slate-400">They do not count in any deal below. Open one to link it.</p>
+            <ul className="divide-y dark:divide-slate-700">
+              {unlinked.map(u => (
+                <li key={u.id}>
+                  <Link to={`/sales/${u.id}`} className="flex min-h-10 items-center gap-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                    <span className="w-28 shrink-0 font-medium text-slate-700 dark:text-slate-200">{u.invoice_number ?? 'No number'}</span>
+                    <span className="min-w-0 flex-1 text-slate-600 dark:text-slate-300">{u.clients?.client_name ?? 'No client'}</span>
+                    <span className="shrink-0 tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(Number(u.amount))}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </div>
 
-      <ClientsStrip onPeek={setPeek} />
+      <ClientsTable mode="sales" rows={relationships} isLoading={clientsLoading} error={clientsError}
+        onNew={canAddClient ? () => setAdding(true) : undefined} onPeek={setPeek} />
+      {adding && <NewClientDialog onClose={() => setAdding(false)} />}
 
       {/* Deals */}
       <div className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">

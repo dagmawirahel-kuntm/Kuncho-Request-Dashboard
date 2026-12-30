@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import type { Client, ClientInsert, WithholdingProfile } from '@/types/database'
 import { WITHHOLDING_PROFILES } from '@/lib/clientWithholding'
+import { CLIENT_TYPES } from '@/lib/clientTable'
 import { useToast } from '@/contexts/ToastContext'
 
 const inputCls = 'w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors'
@@ -83,6 +84,7 @@ function ClientFormBody({ id, record, returnTo }: { id?: string; record?: Client
     dropRecordCache(qc, 'client')
     qc.invalidateQueries({ queryKey: ['clients'] })
     qc.invalidateQueries({ queryKey: ['clients-lookup'] })
+    qc.invalidateQueries({ queryKey: ['client-relationships'] })
     if (isEdit) qc.invalidateQueries({ queryKey: ['client', id] })
     toast(isEdit ? 'Client updated' : 'Client added', 'success')
     navigate(isEdit ? `/clients/${id}` : '/clients')
@@ -109,12 +111,7 @@ function ClientFormBody({ id, record, returnTo }: { id?: string; record?: Client
       <Field label="Business Type">
         <select className={inputCls} value={form.business_type ?? ''} onChange={e => set('business_type', e.target.value || null)}>
           <option value="">— Select —</option>
-          <option>Government</option>
-          <option>NGO / Non-Profit</option>
-          <option>Private Company</option>
-          <option>Sole Proprietor</option>
-          <option>Partnership</option>
-          <option>Other</option>
+          {[...new Set([...(form.business_type ? [form.business_type] : []), ...CLIENT_TYPES])].map(t => <option key={t}>{t}</option>)}
         </select>
       </Field>
       </div>
