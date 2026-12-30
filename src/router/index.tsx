@@ -129,12 +129,11 @@ const GovernmentStatementPage = lazyPage(() => import('@/pages/reports/Governmen
 const SalesPage = lazyPage(() => import('@/pages/sales/SalesPage'))
 const PackageReceiptsPage = lazyPage(() => import('@/pages/sales/PackageReceiptsPage'))
 const SalesJourneyPage = lazyPage(() => import('@/pages/sales/SalesJourneyPage'))
-const ClientHistoryPage = lazyPage(() => import('@/pages/sales/client-history/ClientHistoryPage'))
 const SaleFormPage = lazyPage(() => import('@/pages/sales/SaleFormPage'))
 const SaleDetailPage = lazyPage(() => import('@/pages/sales/SaleDetailPage'))
 const ProformasPage = lazyPage(() => import('@/pages/sales/ProformasPage'))
 const ClientsPage = lazyPage(() => import('@/pages/clients/ClientsPage'))
-const ClientDetailPage = lazyPage(() => import('@/pages/clients/ClientDetailPage'))
+const ClientPage = lazyPage(() => import('@/pages/clients/ClientPage'))
 const ClientFormPage = lazyPage(() => import('@/pages/clients/ClientFormPage'))
 const ProformaInvoicePage = lazyPage(() => import('@/pages/clients/ProformaInvoicePage'))
 const SalesHubPage = lazyPage(() => import('@/pages/sales/hub/SalesHubPage'))
@@ -572,7 +571,7 @@ export const router = createBrowserRouter([
               { path: 'sales/:id/edit', element: <SaleFormPage /> },
               { path: 'settings/company', element: <CompanyProfilePage /> },
               { path: 'clients', element: <ClientsPage /> },
-              { path: 'clients/:id', element: <ClientDetailPage /> },
+              { path: 'clients/:id', element: <ClientPage /> },
               { path: 'clients/:id/payment-request', element: <PaymentRequestPage /> },
               // Tax Summary was a Gregorian-month filing-status grid over
               // tax_engagements; Tax Filings replaced it with Ethiopian
@@ -600,8 +599,8 @@ export const router = createBrowserRouter([
               { path: 'sales/:id', element: <SaleDetailPage /> },
               // Every deal, its money and its documents (migration 331).
               { path: 'sales-journey', element: <SalesJourneyPage /> },
-              // One client's whole relationship (migration 334).
-              { path: 'sales-journey/clients/:id', element: <ClientHistoryPage /> },
+              // One client, the same page as Money's with the work first.
+              { path: 'sales-journey/clients/:id', element: <ClientPage /> },
               // Sales writes proformas (537): drafts, revisions, copies, sent /
               // accepted / declined and the numbered copy. Costs, discount
               // approval, payment requests and the BOQ stay finance's — the

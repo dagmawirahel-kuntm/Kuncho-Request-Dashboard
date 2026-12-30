@@ -13,7 +13,11 @@ const FIELDS: { key: Exclude<FillField, 'business_type'>; label: string; add: st
 const cell = 'min-h-10 w-full rounded-md border border-transparent bg-transparent px-2 text-sm text-slate-800 outline-none hover:border-slate-300 focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-brand disabled:hover:border-transparent dark:text-slate-100 dark:hover:border-slate-600 dark:focus:bg-slate-900 max-sm:border-slate-200 dark:max-sm:border-slate-600'
 
 /** Type the missing phones, TINs, emails and types row by row; each cell saves as you leave it. */
-export function ClientFillSheet({ rows, total, canChangeTin }: { rows: ClientRelationshipRow[]; total: ClientRelationshipRow[]; canChangeTin: boolean }) {
+export function ClientFillSheet({ rows, total, canChangeTin, single = false }: {
+  rows: ClientRelationshipRow[]; total: ClientRelationshipRow[]; canChangeTin: boolean
+  /** One client on their own page: no counts. */
+  single?: boolean
+}) {
   const qc = useQueryClient()
   const [all, setAll] = useState(false)
   // Who matters most first. None of the fields typed here change the order,
@@ -42,7 +46,7 @@ export function ClientFillSheet({ rows, total, canChangeTin }: { rows: ClientRel
 
   return (
     <div>
-      <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-4">
+      {!single && <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-4">
         {done.map(([label, n]) => (
           <div key={label}>
             <dt className="text-[13px] text-slate-500 dark:text-slate-400">{label}</dt>
@@ -50,7 +54,7 @@ export function ClientFillSheet({ rows, total, canChangeTin }: { rows: ClientRel
             <div className="mt-1 h-1.5 bg-slate-200 dark:bg-slate-700"><div className="h-full bg-brand" style={{ width: `${total.length ? (n / total.length) * 100 : 0}%` }} /></div>
           </div>
         ))}
-      </dl>
+      </dl>}
       <div className="rounded-xl border bg-white dark:border-slate-700 dark:bg-slate-800">
         <div className="hidden grid-cols-[1.5fr_1fr_1fr_1.3fr_1fr] gap-1 border-b px-3 py-2.5 text-[13px] font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-400 @3xl:grid">
           <span className="px-1">Client</span>{FIELDS.map(f => <span key={f.key} className="px-2">{f.label}</span>)}<span className="px-2">Type</span>

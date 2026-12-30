@@ -3,10 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Award, FilePlus, FileText, Medal, MoreHorizontal, Pencil, ShoppingCart, Trash2, Trophy } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import type { Client } from '@/types/database'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
-import { getClientLogoUrl } from '@/hooks/useClientLogo'
 import { ClientsTable } from '@/components/clients/ClientsTable'
 import { useClientRelationships } from '@/pages/sales/client-history/useClientRelationships'
 
@@ -57,7 +55,7 @@ export function computeClientTiers(
   return result
 }
 
-export const TIER_STYLES = {
+const TIER_STYLES = {
   gold:   { label: 'Gold',   Icon: Trophy, bg: 'linear-gradient(135deg,#F59E0B,#D97706)', color: '#F59E0B', glow: 'rgba(245,158,11,0.5)',  shadow: 'rgba(245,158,11,0.32)' },
   silver: { label: 'Silver', Icon: Award,  bg: 'linear-gradient(135deg,#94A3B8,#64748B)', color: '#94A3B8', glow: 'rgba(100,116,139,0.4)', shadow: 'rgba(148,163,184,0.26)' },
   bronze: { label: 'Bronze', Icon: Medal,  bg: 'linear-gradient(135deg,#CD7F32,#92400E)', color: '#CD7F32', glow: 'rgba(180,100,40,0.45)', shadow: 'rgba(205,127,50,0.3)'  },
@@ -79,21 +77,6 @@ export function TierBadge({ tier, size = 'md' }: { tier: ClientTier; size?: 'sm'
   )
 }
 
-/** Floating circular icon badge — sits on the corner of avatars */
-export function TierIconBadge({ tier, size = 'md' }: { tier: ClientTier; size?: 'sm' | 'md' | 'lg' }) {
-  if (!tier) return null
-  const { Icon, bg, glow } = TIER_STYLES[tier]
-  const dims  = size === 'lg' ? 'h-8 w-8'    : size === 'sm' ? 'h-4 w-4'     : 'h-6 w-6'
-  const border= size === 'lg' ? 'border-[2.5px]' : 'border-2'
-  const icon  = size === 'lg' ? 'h-4 w-4'    : size === 'sm' ? 'h-2 w-2'     : 'h-3 w-3'
-  return (
-    <span className={`${dims} ${border} rounded-full flex items-center justify-center border-white dark:border-slate-800 shadow-md`}
-      style={{ background: bg, boxShadow: `0 0 8px 2px ${glow}` }}>
-      <Icon className={`${icon} text-white`} />
-    </span>
-  )
-}
-
 export function clientColor(name: string) {
   let h = 0
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) & 0xffffffff
@@ -102,54 +85,6 @@ export function clientColor(name: string) {
 export function clientInitials(name: string) {
   const w = name.trim().split(/\s+/)
   return w.length >= 2 ? (w[0][0] + w[1][0]).toUpperCase() : name.slice(0, 2).toUpperCase()
-}
-
-// ── Profile completeness (still used on the detail page) ───────────────────────
-export function profileScore(client: Client): { score: number; total: number; checks: { label: string; done: boolean }[] } {
-  const checks = [
-    { label: 'Email',          done: !!client.email },
-    { label: 'Phone',          done: !!client.phone_number },
-    { label: 'Address',        done: !!client.address },
-    { label: 'Business type',  done: !!client.business_type },
-    { label: 'Notes',          done: !!client.notes },
-  ]
-  return { score: checks.filter(c => c.done).length, total: checks.length, checks }
-}
-
-// ── Logo avatar (still used on the detail page) ─────────────────────────────────
-export function ClientAvatar({ client, size = 'md', tier }: { client: Client; size?: 'sm' | 'md' | 'lg'; tier?: ClientTier }) {
-  const color = clientColor(client.client_name)
-  const initials = clientInitials(client.client_name)
-  const logoUrl = getClientLogoUrl(client.logo_url, client.email)
-  const [failed, setFailed] = useState(false)
-
-  const dims = size === 'lg' ? 'h-20 w-20 text-3xl' : size === 'sm' ? 'h-9 w-9 text-xs' : 'h-14 w-14 text-lg'
-  const radius = size === 'lg' ? 'rounded-2xl' : 'rounded-xl'
-  const badgePos = size === 'lg' ? '-bottom-2 -right-2' : size === 'sm' ? '-bottom-1 -right-1' : '-bottom-1.5 -right-1.5'
-
-  const inner = logoUrl && !failed ? (
-    <div className={`${dims} ${radius} bg-white shadow-md overflow-hidden border border-slate-100 dark:border-slate-600 transition-all duration-300 group-hover:shadow-[0_0_20px_6px] group-hover:scale-110 flex items-center justify-center`}
-      style={{ '--glow': color + '44' } as React.CSSProperties}
-    >
-      <img src={logoUrl} alt={client.client_name} className="h-full w-full object-contain p-1.5" onError={() => setFailed(true)} />
-    </div>
-  ) : (
-    <div className={`${dims} ${radius} flex items-center justify-center font-black text-white shadow-md transition-all duration-300 group-hover:scale-110 group-hover:brightness-110`}
-      style={{ backgroundColor: color }}>
-      {initials}
-    </div>
-  )
-
-  return (
-    <div className="relative flex-shrink-0">
-      {inner}
-      {tier && (
-        <span className={`absolute ${badgePos} z-10`}>
-          <TierIconBadge tier={tier} size={size === 'lg' ? 'lg' : size === 'sm' ? 'sm' : 'md'} />
-        </span>
-      )}
-    </div>
-  )
 }
 
 // ── Row menu ───────────────────────────────────────────────────────────────────
