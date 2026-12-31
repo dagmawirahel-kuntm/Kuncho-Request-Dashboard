@@ -114,15 +114,14 @@ function LineRow({ line: l, units, first, onPatch, onRemove }: { line: Line; uni
 /** The requests made for a job, and where each item stands. */
 export function JobPartsCard({ job, canWork }: { job: MaintJob; canWork: boolean }) {
   const { data: rows = [] } = useMaintJobRequests(job.id)
-  const [asking, setAsking] = useState(false)
   const [attaching, setAttaching] = useState(false)
   const open = isOpen(job.status)
   if (rows.length === 0 && !(canWork && open)) return null
   const btn = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold'
   return (
     <div className={`${maintCard} p-4`}>
-      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100"><ShoppingCart className="h-4 w-4 text-slate-400" /> Parts requested</p>
-      {rows.length === 0 ? <p className="mb-3 text-sm text-slate-500">Nothing requested yet.</p> : (
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100"><ShoppingCart className="h-4 w-4 text-slate-400" /> Asked from purchasing</p>
+      {rows.length === 0 ? <p className="mb-3 text-sm text-slate-500">Nothing asked yet. Use Buy parts above.</p> : (
         <ul className="mb-3 space-y-2">
           {rows.map(r => (
             <li key={r.id} className="rounded-lg border dark:border-slate-700">
@@ -146,11 +145,9 @@ export function JobPartsCard({ job, canWork }: { job: MaintJob; canWork: boolean
       )}
       {canWork && open && (
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => setAsking(true)} className={`${btn} bg-brand text-white`}><Plus className="h-4 w-4" /> Request parts</button>
           <button onClick={() => setAttaching(true)} className={`${btn} border text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700`}><Link2 className="h-4 w-4" /> Add one already made</button>
         </div>
       )}
-      {asking && <RequestPartsSheet job={job} onClose={() => setAsking(false)} />}
       {attaching && <AttachSheet job={job} onClose={() => setAttaching(false)} />}
     </div>
   )

@@ -7,18 +7,19 @@ import { useMyStaffId } from '@/hooks/useMyStaff'
 import { useMyJobIds } from '@/lib/workOrders'
 import { formatDate } from '@/lib/utils'
 import {
-  TRADES, isOpen, maintCard, useIsMaintManager, useMaintChecks, useMaintCosts, useMaintJobs, useMaintPlaces, useTradePeople,
+  TRADES, isOpen, maintCard, useIsMaintManager, useMaintChecks, useMaintCosts, useKeepsMachines, useMaintJobs, useMaintMachines, useMaintPlaces, useTradePeople,
   type MaintCheck, type MaintJob,
 } from '@/lib/maintenance'
 import { Empty, JobCard, ReportSheet } from './MaintParts'
 import { ChecksTab, CheckRunSheet } from './MaintChecks'
 import { MachinesTab } from './MaintMachines'
 import { CostsTab } from './MaintCosts'
-import { RequestPartsSheet } from './MaintRequest'
+import { GarageTab } from './MaintGarage'
+import { NeedSheet } from './MaintPay'
 import { TradePeopleSheet } from './MaintTradePeople'
 import { AlertOctagon, CheckCircle2, ClipboardCheck, Hammer, Plus, Search, ShoppingCart, Users, Wrench } from 'lucide-react'
 
-type Tab = 'mine' | 'open' | 'checks' | 'machines' | 'done' | 'costs'
+type Tab = 'mine' | 'open' | 'checks' | 'machines' | 'garage' | 'done' | 'costs'
 const COST_ROLES = ['admin', 'executive', 'operations_manager', 'project_manager', 'finance'] as const
 
 // Stopped work first, then by priority, then the oldest.
@@ -33,6 +34,8 @@ export default function MaintenancePage() {
   const { data: manager = false } = useIsMaintManager()
   const { data: jobs = [], isLoading } = useMaintJobs()
   const { data: checks = [] } = useMaintChecks()
+  const { data: machines = [] } = useMaintMachines()
+  const { data: keeps = false } = useKeepsMachines()
   const { data: tradePeople = [] } = useTradePeople()
   const { data: costs } = useMaintCosts(canSeeCosts)
   const { data: places = [] } = useMaintPlaces()
@@ -59,11 +62,15 @@ export default function MaintenancePage() {
   const checksDue = checks.filter(c => c.active && c.days_to_due <= 0)
   const done = useMemo(() => jobs.filter(j => !isOpen(j.status)), [jobs])
 
+  const away = machines.filter(m => m.garage_trip_id)
+  const today = new Date().toISOString().slice(0, 10)
+
   const tabs: { key: Tab; label: string; n?: number; alert?: boolean }[] = [
     ...(worksHere ? [{ key: 'mine' as Tab, label: 'My work', n: mineJobs.length + myChecks.length, alert: mineJobs.some(j => j.is_down) }] : []),
     { key: 'open', label: 'Open', n: open.length, alert: down.length > 0 },
     { key: 'checks', label: 'Planned checks', n: checksDue.length, alert: checksDue.some(c => c.days_to_due < 0) },
     { key: 'machines', label: 'Machines' },
+    { key: 'garage', label: 'Garage', n: away.length, alert: away.some(m => !!m.garage_due && m.garage_due < today) },
     { key: 'done', label: 'Fixed' },
     ...(canSeeCosts ? [{ key: 'costs' as Tab, label: 'Costs' }] : []),
   ]
@@ -81,9 +88,9 @@ export default function MaintenancePage() {
               <Users className="h-4 w-4" /> Who does each trade
             </button>
           )}
-          {(manager || myTrades.size > 0) && (
+          {(manager || myTrades.size > 0 || keeps) && (
             <button onClick={() => setAsking(true)} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
-              <ShoppingCart className="h-4 w-4" /> Request parts
+              <ShoppingCart className="h-4 w-4" /> Parts, payment or garage
             </button>
           )}
           <button onClick={() => setReporting(true)} className="hidden items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90 sm:inline-flex">
@@ -131,6 +138,7 @@ export default function MaintenancePage() {
         : tab === 'open' ? <JobGrid jobs={open.filter(match)} costs={costs} empty={<><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Nothing open. Report a fault when something breaks.</>} />
         : tab === 'checks' ? <ChecksTab manager={manager} />
         : tab === 'machines' ? <MachinesTab />
+        : tab === 'garage' ? <GarageTab />
         : tab === 'done' ? <JobGrid jobs={done.filter(match).slice(0, 120)} costs={costs} empty="Nothing fixed yet." />
         : <CostsTab />}
 
@@ -141,7 +149,7 @@ export default function MaintenancePage() {
       </button>
 
       {reporting && <ReportSheet onClose={() => setReporting(false)} />}
-      {asking && <RequestPartsSheet onClose={() => setAsking(false)} />}
+      {asking && <NeedSheet work={manager || myTrades.size > 0} garage={keeps} onClose={() => setAsking(false)} />}
       {peopleOpen && <TradePeopleSheet onClose={() => setPeopleOpen(false)} />}
     </div>
   )

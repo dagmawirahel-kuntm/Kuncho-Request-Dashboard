@@ -75,7 +75,7 @@ export default function ExpenseStartPage() {
           <span className="block text-xs text-slate-500">Say what it is in a full sentence and add a photo of the receipt. Finance places it.</span>
         </span>
       </button>
-      <p className="text-xs text-slate-500">Fuel for a company vehicle has its own form: <Link to="/expenses/fuel/new" className="font-medium text-brand hover:underline">ask for fuel</Link>.</p>
+      <p className="text-xs text-slate-500">Fuel for a company vehicle has its own form: <Link to="/expenses/fuel/new" className="font-medium text-brand hover:underline">ask for fuel</Link>. Repairing our own tool or machine? Ask from <Link to="/maintenance" className="font-medium text-brand hover:underline">Maintenance</Link>, so the cost stays with that machine.</p>
     </div>
   )
 }

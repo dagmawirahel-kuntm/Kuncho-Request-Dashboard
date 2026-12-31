@@ -14,11 +14,12 @@ import {
 } from '@/lib/maintenance'
 import type { DeliveryPhoto } from '@/types/database'
 import { Empty, Label, ReportSheet, Sheet, TradePicker } from './MaintParts'
+import { SendSheet } from './MaintGarage'
 import { ConditionPicker, GiveToolSheet, ReturnToolSheet } from './MaintTools'
-import { AlertOctagon, HandHelping, Megaphone, Pencil, Plus, Search, Undo2 } from 'lucide-react'
+import { AlertOctagon, HandHelping, Megaphone, Pencil, Plus, Search, Undo2, Wrench } from 'lucide-react'
 
 const STATUS: Record<MaintMachine['status'], string> = { in_use: 'In use', stored: 'Stored', retired: 'Retired' }
-type Show = 'machines' | 'tools' | 'repair' | 'out' | 'check'
+type Show = 'machines' | 'tools' | 'repair' | 'garage' | 'out' | 'check'
 
 export function MachinesTab() {
   const { data: machines = [], isLoading } = useMaintMachines()
@@ -30,28 +31,29 @@ export function MachinesTab() {
   const [report, setReport] = useState<MaintMachine | null>(null)
   const [give, setGive] = useState<MaintMachine | null>(null)
   const [back, setBack] = useState<MaintMachine | null>(null)
+  const [send, setSend] = useState<MaintMachine | null>(null)
   const show = (params.get('show') as Show) || 'machines'
   const setParam = (k: string, v: string | null) => setParams(p => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); return n }, { replace: true })
   const open = machines.find(m => m.id === params.get('m')) ?? null
 
   const live = useMemo(() => machines.filter(m => showRetired || m.status !== 'retired'), [machines, showRetired])
   const is: Record<Show, (m: MaintMachine) => boolean> = {
-    machines: m => !m.is_tool, tools: m => m.is_tool, repair: m => m.open_jobs > 0, out: m => !!m.holder_staff_id, check: m => !!m.to_check,
+    machines: m => !m.is_tool, tools: m => m.is_tool, repair: m => m.open_jobs > 0, garage: m => !!m.garage_trip_id, out: m => !!m.holder_staff_id, check: m => !!m.to_check,
   }
   const chips: { key: Show; label: string }[] = [
-    { key: 'machines', label: 'Machines' }, { key: 'tools', label: 'Hand tools' }, { key: 'repair', label: 'To repair' },
+    { key: 'machines', label: 'Machines' }, { key: 'tools', label: 'Hand tools' }, { key: 'repair', label: 'To repair' }, { key: 'garage', label: 'At a garage' },
     { key: 'out', label: 'Given out' }, { key: 'check', label: 'Details to check' },
   ]
   // A search looks through everything, whichever chip is on.
   const s = q.trim().toLowerCase()
   const list = live.filter(m => s
-    ? [m.code, m.name, m.kind, m.make, m.model, m.place_name, m.serial_number, m.holder_name].some(x => x?.toLowerCase().includes(s))
+    ? [m.code, m.name, m.kind, m.make, m.model, m.place_name, m.serial_number, m.holder_name, m.garage_name].some(x => x?.toLowerCase().includes(s))
     : is[show](m))
-  const groups = useMemo(() => {
+  const groups = (() => {
     const by = new Map<string, MaintMachine[]>()
     for (const m of list) { const k = m.kind ?? 'Other'; by.set(k, [...(by.get(k) ?? []), m]) }
     return [...by.entries()].sort((a, b) => Number(b[0] === 'Workshop machine') - Number(a[0] === 'Workshop machine') || a[0].localeCompare(b[0]))
-  }, [list])
+  })()
 
   if (isLoading) return <p className="py-12 text-center text-sm text-slate-400">Loading…</p>
   return (
@@ -76,7 +78,7 @@ export function MachinesTab() {
         <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-500"><input type="checkbox" checked={showRetired} onChange={e => setShowRetired(e.target.checked)} /> Show retired</label>
       </div>
 
-      {list.length === 0 ? <Empty>{s ? 'Nothing matches.' : show === 'out' ? 'No tool is given out.' : show === 'repair' ? 'Nothing waiting for a repair.' : show === 'check' ? 'Every machine has its details.' : 'Nothing listed yet.'}</Empty>
+      {list.length === 0 ? <Empty>{s ? 'Nothing matches.' : show === 'out' ? 'No tool is given out.' : show === 'garage' ? 'Nothing is at a garage.' : show === 'repair' ? 'Nothing waiting for a repair.' : show === 'check' ? 'Every machine has its details.' : 'Nothing listed yet.'}</Empty>
         : groups.map(([kind, items]) => (
           <section key={kind}>
             <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{kind} <span className="font-normal tabular-nums">{items.length}</span></h3>
@@ -90,14 +92,15 @@ export function MachinesTab() {
                       <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{m.name}</span>
                       <span className="block truncate text-xs text-slate-500">{[m.code, machineLine(m)].filter(Boolean).join(' · ')}</span>
                       <span className="mt-1 flex flex-wrap items-center gap-1.5 empty:hidden">
-                        {m.is_down ? <Pill tone="red" icon={AlertOctagon}>Stopped</Pill> : m.open_jobs > 0 && <Pill tone="amber">To repair</Pill>}
+                        {m.is_down ? <Pill tone="red" icon={AlertOctagon}>Stopped</Pill> : m.open_jobs > 0 && !m.garage_trip_id && <Pill tone="amber">To repair</Pill>}
                         {m.status !== 'in_use' && <Pill tone="slate">{STATUS[m.status]}</Pill>}
+                        {m.garage_name && <Pill tone={garageLate(m) ? 'red' : 'blue'} icon={Wrench}>At {m.garage_name}{garageLate(m) ? ' · late' : ''}</Pill>}
                         {m.holder_name && <Pill tone={late(m) ? 'red' : 'blue'}>With {m.holder_name}{late(m) ? ' · late' : ''}</Pill>}
                         {show === 'check' && m.to_check && <span className="text-xs text-amber-700 dark:text-amber-400">{m.to_check}</span>}
                       </span>
                     </span>
                   </button>
-                  {m.is_tool && keeps && m.status !== 'retired' ? (
+                  {m.garage_trip_id ? <Link to="/maintenance?tab=garage" className={rowBtn}><Wrench className="h-3.5 w-3.5" /> Trip</Link> : m.is_tool && keeps && m.status !== 'retired' ? (
                     m.holder_staff_id
                       ? <button onClick={() => setBack(m)} className={rowBtn}><Undo2 className="h-3.5 w-3.5" /> Return</button>
                       : <button onClick={() => setGive(m)} className={rowBtn}><HandHelping className="h-3.5 w-3.5" /> Give</button>
@@ -107,12 +110,13 @@ export function MachinesTab() {
             </ul>
           </section>
         ))}
-      {open && !edit && !report && !give && !back && (
-        <MachineSheet machine={open} keeps={keeps} onClose={() => setParam('m', null)} onEdit={() => setEdit(open)} onReport={() => setReport(open)} onGive={() => setGive(open)} onReturn={() => setBack(open)} />
+      {open && !edit && !report && !give && !back && !send && (
+        <MachineSheet machine={open} keeps={keeps} onClose={() => setParam('m', null)} onEdit={() => setEdit(open)} onReport={() => setReport(open)} onGive={() => setGive(open)} onReturn={() => setBack(open)} onGarage={() => setSend(open)} />
       )}
       {edit && <MachineEditSheet machine={edit === 'new' ? null : edit} tool={show === 'tools'} onClose={() => setEdit(null)} />}
       {report && <ReportSheet machineId={report.id} propertyId={report.property_id ?? undefined} onClose={() => setReport(null)} />}
       {give && <GiveToolSheet machine={give} onClose={() => setGive(null)} />}
+      {send && <SendSheet machine={send} onClose={() => setSend(null)} />}
       {back && <ReturnToolSheet machine={back} onClose={() => setBack(null)} />}
     </div>
   )
@@ -121,8 +125,10 @@ export function MachinesTab() {
 const rowBtn = 'inline-flex flex-none items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-brand hover:text-brand dark:border-slate-600 dark:text-slate-300'
 const late = (m: MaintMachine) => !!m.held_due && m.held_due < new Date().toISOString().slice(0, 10)
 
-function MachineSheet({ machine: m, keeps, onClose, onEdit, onReport, onGive, onReturn }: {
-  machine: MaintMachine; keeps: boolean; onClose: () => void; onEdit: () => void; onReport: () => void; onGive: () => void; onReturn: () => void
+const garageLate = (m: MaintMachine) => !!m.garage_due && m.garage_due < new Date().toISOString().slice(0, 10)
+
+function MachineSheet({ machine: m, keeps, onClose, onEdit, onReport, onGive, onReturn, onGarage }: {
+  machine: MaintMachine; keeps: boolean; onClose: () => void; onEdit: () => void; onReport: () => void; onGive: () => void; onReturn: () => void; onGarage: () => void
 }) {
   const { data: jobs = [] } = useMaintJobs()
   const { data: loans = [] } = useToolLoans(m.is_tool ? m.id : undefined)
@@ -135,7 +141,8 @@ function MachineSheet({ machine: m, keeps, onClose, onEdit, onReport, onGive, on
     { label: 'Serial number', value: m.serial_number ?? '—' },
     ...(m.spec ? [{ label: 'Power or size', value: m.spec }] : []),
     { label: 'Condition', value: m.condition ? CONDITION[m.condition].label : '—' },
-    { label: 'Where', value: m.holder_name ? `With ${m.holder_name}${m.held_project_name ? `, ${m.held_project_name}` : ''}` : [m.place_name, m.location_note].filter(Boolean).join(' · ') || '—' },
+    { label: 'Where', value: m.garage_name ? `At ${m.garage_name} since ${formatDate(m.garage_since!)}` : m.holder_name ? `With ${m.holder_name}${m.held_project_name ? `, ${m.held_project_name}` : ''}` : [m.place_name, m.location_note].filter(Boolean).join(' · ') || '—' },
+    ...(m.garage_due ? [{ label: 'Back by', value: formatDate(m.garage_due), tone: garageLate(m) ? 'red' as const : undefined }] : []),
     ...(m.held_due ? [{ label: 'Back by', value: formatDate(m.held_due), tone: late(m) ? 'red' as const : undefined }] : []),
     ...(m.purchase_date || bought ? [{ label: 'Bought', value: formatDate(m.purchase_date ?? bought!.received_on), hint: bought ? `${bought.supplier ?? ''} · ${bought.bundle_code}` : undefined }] : []),
     ...(bought?.unit_price != null ? [{ label: 'Price before VAT', value: formatCurrency(bought.unit_price) }] : []),
@@ -146,11 +153,13 @@ function MachineSheet({ machine: m, keeps, onClose, onEdit, onReport, onGive, on
     <Sheet title={m.name} sub={`${m.code}${m.kind && m.kind !== m.name ? ` · ${m.kind}` : ''}`} onClose={onClose}>
       <div className="space-y-4">
         {m.to_check && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"><b>To check:</b> {m.to_check}</p>}
-        <div className="flex gap-2">
-          {m.is_tool && keeps && m.status !== 'retired' && (m.holder_staff_id
+        <div className="flex flex-wrap gap-2">
+          {m.is_tool && keeps && m.status !== 'retired' && !m.garage_trip_id && (m.holder_staff_id
             ? <button onClick={onReturn} className={btn}><Undo2 className="h-4 w-4" /> Return</button>
             : <button onClick={onGive} className={btn}><HandHelping className="h-4 w-4" /> Give out</button>)}
           <button onClick={onReport} className={btn}><Megaphone className="h-4 w-4" /> Fault</button>
+          {m.garage_trip_id ? <Link to="/maintenance?tab=garage" className={btn}><Wrench className="h-4 w-4" /> Garage trip</Link>
+            : keeps && m.status !== 'retired' && <button onClick={onGarage} className={btn}><Wrench className="h-4 w-4" /> Garage</button>}
           {keeps && <button onClick={onEdit} className={btn}><Pencil className="h-4 w-4" /> Edit</button>}
         </div>
         {m.photos.length > 0 && <div className="flex gap-2 overflow-x-auto">{m.photos.map(p => <a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.name ?? ''} className="h-20 w-20 rounded-md object-cover" /></a>)}</div>}
