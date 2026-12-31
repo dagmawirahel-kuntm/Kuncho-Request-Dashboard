@@ -66,6 +66,8 @@ export interface MaintMachine {
   kind: string | null; is_tool: boolean; spec: string | null; condition: MachineCondition | null; purchase_date: string | null; to_check: string | null
   holder_staff_id: string | null; holder_name: string | null; held_since: string | null; held_due: string | null
   held_project_id: string | null; held_project_name: string | null
+  // 637: at a repair garage now.
+  garage_trip_id: string | null; garage_name: string | null; garage_since: string | null; garage_due: string | null
 }
 export type MachineCondition = 'new' | 'good' | 'fair' | 'poor'
 export const CONDITION: Record<MachineCondition, { label: string; hint: string }> = {
@@ -308,7 +310,85 @@ export function useMaintCheckRuns(checkId: string | undefined) {
   })
 }
 
+// ── Paying for a repair without purchasing (637) ─────────────────────
+export type PayState = 'waiting' | 'approved' | 'sent' | 'paid' | 'rejected'
+export const PAY_STATE: Record<PayState, { label: string; tone: 'slate' | 'blue' | 'amber' | 'green' | 'red' }> = {
+  waiting: { label: 'Waiting for finance', tone: 'amber' },
+  approved: { label: 'Approved', tone: 'blue' },
+  sent: { label: 'Money sent', tone: 'blue' },
+  paid: { label: 'Paid', tone: 'green' },
+  rejected: { label: 'Not approved', tone: 'red' },
+}
+export const birr = (n: number) => `ETB ${Math.round(n).toLocaleString('en-US')}`
+/** Who is paid: one of our vendors, or a typed name. */
+export interface Shop { vendor_id: string | null; name: string }
+export const hasShop = (s: Shop) => !!s.vendor_id || !!s.name.trim()
+export interface JobPayment {
+  id: string; kind: 'service' | 'part'; what: string; expense_id: string; code: string | null; amount: number | null
+  payee: string | null; by_name: string | null; created_at: string; state: PayState; reason: string | null; can_withdraw: boolean
+}
+export interface GarageItem {
+  id: string; machine_id: string; code: string; name: string; job_id: string; job_code: string; work: string
+  /** The garage said its price. The price itself is hidden from those who don't see costs. */
+  priced: boolean; price: number | null; back_on: string | null; fixed: boolean | null; back_note: string | null; condition: MachineCondition | null
+  expense_id: string | null; expense_code: string | null; pay_state: PayState | null; reason: string | null; paid_back: boolean
+}
+export interface GarageTrip {
+  id: string; code: string; garage: string; phone: string | null; sent_on: string; due_back: string | null; note: string | null; sent_by: string | null
+  items: GarageItem[]
+}
+export const itemsOut = (t: GarageTrip) => t.items.filter(i => !i.back_on)
+/** Finance has not approved the bill it is on, so its price can still change. */
+export const priceOpen = (i: GarageItem) => i.pay_state === null || i.pay_state === 'waiting' || i.pay_state === 'rejected'
+
+export function useGarageTrips() {
+  return useQuery({
+    queryKey: ['maint-garage'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_garage_list')
+      if (error) throw error
+      return (data ?? []) as GarageTrip[]
+    },
+  })
+}
+export function useJobPayments(jobId: string | undefined) {
+  return useQuery({
+    queryKey: ['maint-job-payments', jobId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('maint_job_payments', { p_job: jobId! })
+      if (error) throw error
+      return (data ?? []) as JobPayment[]
+    },
+    enabled: !!jobId,
+  })
+}
+/** The most one repair can take in direct payments; finance sets it. */
+export function useDirectLimit() {
+  return useQuery({
+    queryKey: ['maint-settings'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('maint_settings').select('direct_limit_etb, updated_at, updated_by_name').maybeSingle()
+      if (error) throw error
+      return data as { direct_limit_etb: number; updated_at: string; updated_by_name: string | null } | null
+    },
+  })
+}
+/** Everyone we buy from, the repair shops first. */
+export function useRepairShops() {
+  return useQuery({
+    queryKey: ['maint-repair-shops'],
+    staleTime: 300000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('vendors').select('id, vendor_name, category, phone_contact').eq('active', true).order('vendor_name')
+      if (error) throw error
+      const rows = (data ?? []) as { id: string; vendor_name: string; category: string | null; phone_contact: string | null }[]
+      const repairs = (v: { category: string | null }) => v.category === 'Repairs & Maintenance'
+      return [...rows.filter(repairs), ...rows.filter(v => !repairs(v))]
+    },
+  })
+}
+
 export function refreshMaint(qc: QueryClient, jobId?: string) {
-  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month', 'maint-tool-loans', 'my-tools', 'maint-loose-requests']) qc.invalidateQueries({ queryKey: [k] })
+  for (const k of ['maint-jobs', 'maint-checks', 'maint-machines', 'maint-costs', 'maint-cost-by-month', 'maint-tool-loans', 'my-tools', 'maint-loose-requests', 'maint-garage', 'maint-job-payments', 'expenses']) qc.invalidateQueries({ queryKey: [k] })
   if (jobId) for (const k of ['maint-job', 'maint-time', 'maint-materials', 'maint-job-requests']) qc.invalidateQueries({ queryKey: [k, jobId] })
 }

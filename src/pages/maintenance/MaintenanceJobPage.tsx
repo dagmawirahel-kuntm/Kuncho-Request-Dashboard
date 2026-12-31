@@ -13,13 +13,14 @@ import { PhotoUploader } from '@/components/shared/PhotoUploader'
 import { StockNameInput } from '@/components/stock/StockNameInput'
 import { useStockMatches, type StockMatch } from '@/lib/stockMatch'
 import {
-  JOB_STATUS, PRIORITY, hoursWord, isOpen, maintCard, refreshMaint, tradeOf, useIsMaintManager, useMaintBuckets, useMaintCosts,
+  JOB_STATUS, PRIORITY, hoursWord, isOpen, maintCard, refreshMaint, tradeOf, useGarageTrips, useIsMaintManager, useKeepsMachines, useMaintBuckets, useMaintCosts,
   useMaintJob, useMaintMachines, useMaintMaterials, useMaintPlaces, useMaintTime, useTradePeople,
   type MaintJob, type Priority, type Trade,
 } from '@/lib/maintenance'
 import type { DeliveryPhoto } from '@/types/database'
 import { Label, Sheet, TradePicker } from './MaintParts'
 import { JobPartsCard } from './MaintRequest'
+import { JobNeedsCard } from './MaintPay'
 import {
   AlertOctagon, ArrowLeft, CheckCircle2, Clock, Package, Pause, Pencil, Play, Power, RotateCcw, Send, ShoppingCart, Trash2, User, XCircle,
 } from 'lucide-react'
@@ -44,6 +45,8 @@ export default function MaintenanceJobPage() {
   const { data: directory = [] } = useStaffDirectory()
   const canSeeCosts = hasRole(...COST_ROLES) || isOpsManager
   const { data: costs } = useMaintCosts(canSeeCosts)
+  const { data: keeps = false } = useKeepsMachines()
+  const { data: trips = [] } = useGarageTrips()
   const [prompt, setPrompt] = useState<Prompt>(null)
   const [busy, setBusy] = useState(false)
 
@@ -55,6 +58,8 @@ export default function MaintenanceJobPage() {
   const canWork = manager || onTrade || (!!myId && j.assigned_staff_id === myId)
   const isReporter = !!user && j.reported_by === user.id
   const open = isOpen(j.status)
+  // Away: taking it back from the garage is what moves the job on.
+  const away = trips.some(t => t.items.some(i => i.job_id === j.id && !i.back_on))
   const st = JOB_STATUS[j.status]
   const t = tradeOf(j.trade)
   const cost = costs?.get(j.id)
@@ -127,13 +132,13 @@ export default function MaintenanceJobPage() {
       {/* What to do next */}
       {open && canWork && (
         <div className={`${maintCard} space-y-3 p-4`}>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 empty:hidden">
             {j.status === 'reported' && <Btn tone="brand" icon={Play} disabled={busy} onClick={() => act('start', {}, 'Started')}>Start</Btn>}
-            {j.status === 'on_hold' && <Btn tone="brand" icon={Play} disabled={busy} onClick={() => act('resume', {}, 'Back on it')}>Carry on</Btn>}
+            {j.status === 'on_hold' && !away && <Btn tone="brand" icon={Play} disabled={busy} onClick={() => act('resume', {}, 'Back on it')}>Carry on</Btn>}
             {j.is_down && <Btn tone="green" icon={Power} disabled={busy} onClick={() => act('running', {}, 'Marked as running again')}>Running again</Btn>}
             {j.status !== 'on_hold' && <Btn icon={Pause} disabled={busy} onClick={() => setPrompt('hold')}>Waiting for…</Btn>}
-            <Btn tone="green" icon={CheckCircle2} disabled={busy} onClick={() => setPrompt('done')}>Fixed</Btn>
-            {(manager || isReporter) && j.hours === 0 && j.material_lines === 0 && <Btn icon={XCircle} disabled={busy} onClick={() => setPrompt('cancel')}>Cancel</Btn>}
+            {!away && <Btn tone="green" icon={CheckCircle2} disabled={busy} onClick={() => setPrompt('done')}>Fixed</Btn>}
+            {(manager || isReporter) && !away && j.hours === 0 && j.material_lines === 0 && <Btn icon={XCircle} disabled={busy} onClick={() => setPrompt('cancel')}>Cancel</Btn>}
           </div>
           {j.is_down && <p className="text-xs text-slate-500">“Running again” stops the clock on lost work as soon as people can work, even if the job isn't finished.</p>}
           {manager ? (
@@ -164,6 +169,7 @@ export default function MaintenanceJobPage() {
         </div>
       )}
 
+      <JobNeedsCard job={j} canWork={canWork} keeps={keeps} />
       <JobPartsCard job={j} canWork={canWork} />
       <HoursCard job={j} canWork={canWork} manager={manager} myId={myId} directory={directory} />
       <MaterialsCard job={j} canWork={canWork} isKeeper={hasRole(...STORE_ROLES)} onAdd={setPrompt} />
@@ -171,7 +177,7 @@ export default function MaintenanceJobPage() {
       {canSeeCosts && cost && (
         <div className={`${maintCard} grid grid-cols-3 gap-2 p-4 text-sm`}>
           <div><p className="text-xs text-slate-400">Labour ({Number(cost.hours)} h)</p><p className="font-semibold tabular-nums">{etb(cost.labour)}</p></div>
-          <div><p className="text-xs text-slate-400">Materials</p><p className="font-semibold tabular-nums">{etb(cost.materials)}</p></div>
+          <div><p className="text-xs text-slate-400">Parts and services</p><p className="font-semibold tabular-nums">{etb(cost.materials)}</p></div>
           <div><p className="text-xs text-slate-400">Total</p><p className="font-semibold tabular-nums">{etb(cost.total)}</p></div>
           {cost.unpriced_hours > 0 && <p className="col-span-3 text-xs text-amber-600">{Number(cost.unpriced_hours)} h by people with no day rate set aren't priced.</p>}
         </div>
@@ -379,7 +385,7 @@ function MaterialsCard({ job, canWork, isKeeper, onAdd }: { job: MaintJob; canWo
           {isKeeper && <Btn icon={Package} onClick={() => onAdd('store')}>Give out from the store</Btn>}
         </div>
       )}
-      {canWork && !isKeeper && open(job) && <p className="mt-2 text-xs text-slate-500">Need something? Use Request parts above. What arrives counts here by itself.</p>}
+      {canWork && !isKeeper && open(job) && <p className="mt-2 text-xs text-slate-500">Need something? Use Buy parts above. What arrives counts here by itself.</p>}
     </div>
   )
 }
