@@ -2097,6 +2097,28 @@ export interface CpoBond {
   related_expense_id: string | null
   opportunity_id: string | null
   requested_by: string | null
+  // Asked for as a payment request, with a letter to the bank (635).
+  purpose?: 'retention' | 'bid' | 'performance' | 'advance' | 'other' | null
+  project_id?: string | null
+  contract_id?: string | null
+  beneficiary?: string | null
+  contract_ref?: string | null
+  contract_date?: string | null
+  basis_amount?: number | null
+  percent?: number | null
+  needed_by?: string | null
+  due_back?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+  bank_account_no?: string | null
+  collector_name?: string | null
+  collector_id_no?: string | null
+  letter_note?: string | null
+  enclosures?: string | null
+  letter_no?: string | null
+  cpo_number?: string | null
+  returned_on?: string | null
+  return_note?: string | null
   created_at: string
   updated_at: string
 }

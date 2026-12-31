@@ -183,7 +183,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Contracts', to: '/contracts', icon: FileSignature, roles: ['admin', 'executive', 'finance', 'sales', 'procurement_officer', 'hr_officer', 'project_manager', 'stock_manager', 'logistics_officer', 'design', 'hse_officer', 'operations_manager'], showIfAssignedProjectManager: true },
       // What Kuncho sells, its prices and costs (migration 337).
       { label: 'Services Catalog', to: '/catalog', icon: Package, roles: ['admin', 'executive', 'finance', 'project_manager', 'sales'] },
-      { label: 'CPO Bonds', to: '/cpo-bonds', icon: Shield, roles: ['admin', 'executive', 'finance', 'project_manager', 'sales'] },
+      { label: 'CPOs', to: '/cpo-bonds', icon: Shield, roles: ['admin', 'executive', 'finance', 'project_manager', 'sales'] },
     ],
   },
   {

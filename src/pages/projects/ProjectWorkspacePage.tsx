@@ -24,6 +24,7 @@ import { ProjectMoneyStrip } from '@/components/projects/workspace/ProjectMoneyS
 import { ProjectTodayTab } from '@/components/projects/workspace/ProjectTodayTab'
 import { ProjectSpendingTab, type SpendFilter } from '@/components/projects/workspace/ProjectSpendingTab'
 import { ProjectCrewTab } from '@/components/projects/workspace/ProjectCrewTab'
+import { ProjectCpoPanel } from '@/components/projects/ProjectCpoPanel'
 import { ProjectMoneyTab } from '@/components/projects/workspace/ProjectMoneyTab'
 import { STATUS_META, MONEY_IN_ROLES, daysFromToday, deptKey, deptLabel, useProjectOverview } from '@/lib/projectOverview'
 import type {
@@ -1036,6 +1037,7 @@ export default function ProjectWorkspacePage() {
         <ProjectMoneyTab o={overview} moneyIn={moneyIn}>
           <ProjectClientsPanel projectId={id!} projectName={project.project_name} mainClientId={project.client_id ?? null} />
           <PaymentMilestonesSection projectId={id!} projectManagerId={project.project_manager_id ?? null} mainClientId={project.client_id ?? null} />
+          <ProjectCpoPanel projectId={id!} />
           <div id="project-variations"><ProjectVariationsPanel projectId={id!} projectName={project.project_name} clientId={project.client_id ?? null} /></div>
         </ProjectMoneyTab>
       )}

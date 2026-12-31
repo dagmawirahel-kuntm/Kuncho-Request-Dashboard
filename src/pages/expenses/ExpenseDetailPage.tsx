@@ -31,6 +31,7 @@ import { ISSUE, type ExpenseIssue, vatInside } from '@/lib/expenseQuality'
 import { ExpenseAdminActions, ExpenseAdminHistory } from '@/components/expenses/ExpenseAdminActions'
 import { ExpenseQuestions } from '@/components/expenses/ExpenseQuestions'
 import { ExpenseWorkCard } from '@/components/expenses/ExpenseWorkCard'
+import { CpoCard } from '@/components/expenses/CpoCard'
 import { useExpenseWork } from '@/lib/expenseRouting'
 import { useMarkEntityRead } from '@/lib/notifications'
 import { OpenAdvancesWarning } from '@/components/purchasing/OpenAdvancesWarning'
@@ -53,7 +54,6 @@ type ExpenseWithJoins = Expense & {
   transfers: { transfer_id_code: string | null } | null
   vendor_receipt_facilitation: { record_name: string | null } | null
   properties: { property_name: string; lease_start_date: string | null; lease_end_date: string | null } | null
-  cpo_bonds: { bond_id_ref: string | null; total_bond_amount: number | null; bond_status: string | null } | null
   vehicles: { name: string; plate_number: string | null; vehicle_type: string | null } | null
   sourcing_bundles: {
     bundle_code: string | null; status: string | null; payment_pattern: string | null
@@ -115,7 +115,6 @@ export default function ExpenseDetailPage() {
           transfers:transfer_id ( transfer_id_code ),
           vendor_receipt_facilitation:vendor_receipt_facilitation_id ( record_name ),
           properties:property_id ( property_name, lease_start_date, lease_end_date ),
-          cpo_bonds:cpo_bond_id ( bond_id_ref, total_bond_amount, bond_status ),
           vehicles:vehicle_id ( name, plate_number, vehicle_type ),
           sourcing_bundles:sourcing_bundle_id ( bundle_code, status, payment_pattern, expected_delivery_date, total_value ),
           subcontractor_engagements:subcontractor_engagement_id ( scope_of_work, agreed_amount, percent_complete, status, target_completion_date )
@@ -470,15 +469,6 @@ export default function ExpenseDetailPage() {
               }] : []),
             ],
           } : null
-        case 'cpo_bond':
-          return expense.cpo_bonds ? {
-            label: 'CPO Bond',
-            rows: [
-              { label: 'Bond Ref', value: expense.cpo_bonds.bond_id_ref ?? '—' },
-              ...(expense.cpo_bonds.total_bond_amount != null ? [{ label: 'Total Bond Amount', value: formatCurrency(expense.cpo_bonds.total_bond_amount) }] : []),
-              ...(expense.cpo_bonds.bond_status ? [{ label: 'Status', value: expense.cpo_bonds.bond_status }] : []),
-            ],
-          } : null
         case 'vrf':
           return expense.vendor_receipt_facilitation ? {
             label: 'Vendor Receipt Facilitation',
@@ -802,7 +792,8 @@ export default function ExpenseDetailPage() {
               </button>
             )}
             {/* A bill paid in parts is requested part by part, below. */}
-            {id && prDocument && !expense.in_parts && (
+            {/* A CPO is asked for with a letter to the bank, on its own card. */}
+            {id && prDocument && !expense.in_parts && !expense.cpo_bond_id && (
               <PaymentRequestActions sourceType="expense" sourceId={id} document={prDocument}
                 autoOpen={prqParam === 'issue' || prqParam === 'open' ? prqParam : undefined} />
             )}
@@ -884,6 +875,9 @@ export default function ExpenseDetailPage() {
 
         {/* The job, part and price of a payment for work; a ticket; a move (618). */}
         <ExpenseWorkCard expense={expense} />
+
+        {/* What a CPO guarantees, and its letter to the bank (635). */}
+        {expense.cpo_bond_id && <CpoCard expense={expense} />}
 
         {/* Hero card */}
         <div className="rounded-2xl overflow-hidden" style={{ background: theme.bg }}>
