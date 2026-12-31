@@ -1,9 +1,9 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
-import { useProjects } from '@/hooks/useLookups'
+import { useClients, useProjects } from '@/hooks/useLookups'
 import { useCompanyProfile } from '@/lib/companyProfile'
 import { submitted } from '@/lib/celebrate'
 import { formatCurrency } from '@/lib/utils'
@@ -11,7 +11,7 @@ import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { FormattedNumberInput } from '@/components/shared/FormattedNumberInput'
 import { DocumentFrame } from '@/components/documents/DocumentFrame'
 import { Ask, Choices, fieldCls, KindForm } from '@/components/expenses/FormBits'
-import { accountKey, bankAccounts, CPO_PURPOSES, PURPOSE_HINT, useCpoContracts, type CpoPurpose } from '@/lib/cpo'
+import { accountKey, bankAccounts, CPO_PURPOSES, PURPOSE_HINT, sameName, useCpoContracts, useCpoProjectClient, type CpoPurpose } from '@/lib/cpo'
 import { buildBankLetterHtml, type BankLetter } from '@/lib/documents/bankLetter'
 import type { ExpenseDraft } from '@/lib/expenseRouting'
 
@@ -41,7 +41,7 @@ export default function ExpenseCpoPage() {
   const asked = params.get('purpose')
   const [purpose, setPurpose] = useState<CpoPurpose>(isPurpose(asked) ? asked : params.get('opportunity_id') ? 'bid' : 'retention')
   const [project, setProject] = useState<string | null>(params.get('project_id') ?? draft.project_id ?? null)
-  // Each of these is what was typed; undefined means the contract's own answer stands.
+  // Each of these is what was typed; undefined means the project's or contract's own answer stands.
   const [pickedContract, setContract] = useState<string>()
   const [typedBeneficiary, setBeneficiary] = useState<string>()
   const [typedRef, setRef] = useState<string>()
@@ -57,12 +57,22 @@ export default function ExpenseCpoPage() {
   const [saving, setSaving] = useState(false)
 
   const { data: contracts = [], isFetched } = useCpoContracts(project)
-  const contract = contracts.find(c => c.id === pickedContract) ?? contracts[0] ?? null
+  const { data: projectClient = null, isFetched: clientFetched } = useCpoProjectClient(project)
+  const { data: clients = [] } = useClients()
+  // One contract is the one. Of several, the project's client's; the others (an event's sponsors) are picked by hand.
+  const picked = pickedContract === undefined ? null : contracts.find(c => c.id === pickedContract) ?? null
+  const contract = pickedContract !== undefined ? picked
+    : contracts.length === 1 ? contracts[0] : contracts.find(c => projectClient && sameName(c.client_name, projectClient)) ?? null
   const accounts = bankAccounts(profile?.bank_accounts)
   const account = accounts.find(a => accountKey(a.account_number) === pickedAccount) ?? accounts[0] ?? null
   const projectName = (projects as { id: string; project_name: string | null }[]).find(p => p.id === project)?.project_name?.trim() ?? null
 
-  const beneficiary = typedBeneficiary ?? contract?.client_name ?? ''
+  // A CPO goes to the project's client, unless another client's contract was picked.
+  const beneficiary = typedBeneficiary ?? (purpose === 'bid' ? null : picked?.client_name) ?? projectClient ?? contract?.client_name ?? ''
+  const contractClient = purpose === 'bid' ? null : contract?.client_name ?? null
+  // The names it could be instead of what the box says.
+  const others = [projectClient && { name: projectClient, why: "the project's client" }, contractClient && !sameName(contractClient, projectClient) && { name: contractClient, why: 'on the contract' }]
+    .filter((o): o is { name: string; why: string } => !!o && !sameName(o.name, beneficiary))
   const ref = typedRef ?? (purpose === 'bid' ? '' : contract?.contract_no ?? '')
   const percent = typedPercent !== undefined ? typedPercent : purpose === 'retention' && contract?.retention_percent ? contract.retention_percent : null
   const basis = purpose === 'bid' ? null : contract?.contract_value ?? null
@@ -75,7 +85,7 @@ export default function ExpenseCpoPage() {
 
   const missing: string[] = []
   if (!project && purpose !== 'bid' && purpose !== 'other') missing.push('pick the project')
-  if (!beneficiary.trim()) missing.push('say who the CPO is made out to')
+  if (!beneficiary.trim()) missing.push('say which client the CPO is for')
   if (!amount) missing.push('enter the amount')
   if (dueBack && dueBack < today()) missing.push('the day it comes back is in the past')
   if (!account) missing.push('add a bank account to the company profile')
@@ -131,18 +141,28 @@ export default function ExpenseCpoPage() {
           <SearchableSelect value={project} onChange={pickProject} placeholder="Pick the project"
             options={(projects as { id: string; project_name: string | null; is_internal: boolean | null }[]).filter(p => !p.is_internal || p.id === project).map(p => ({ id: p.id, label: p.project_name?.trim() || 'No name' }))} />
           {project && purpose !== 'bid' && isFetched && !contracts.length && (
-            <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">No contract is recorded on this project. Type the client and the contract number below.</p>
+            <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">No contract is recorded on this project. Type the contract number below.</p>
           )}
           {purpose !== 'bid' && contracts.length > 1 && (
-            <select className={`${fieldCls} mt-2`} value={contract?.id} aria-label="Which contract"
-              onChange={e => { setContract(e.target.value); setBeneficiary(undefined); setRef(undefined); setPercent(undefined); setDueBack(undefined) }}>
-              {contracts.map(c => <option key={c.id} value={c.id}>{[c.contract_no ?? 'No number', c.client_name, c.contract_value != null ? formatCurrency(c.contract_value) : null].filter(Boolean).join(' · ')}</option>)}
-            </select>
+            <div className="mt-2">
+              <SearchableSelect value={contract?.id ?? null} placeholder={`Which of its ${contracts.length} contracts?`}
+                onChange={id => { setContract(id ?? ''); setBeneficiary(undefined); setRef(undefined); setPercent(undefined); setDueBack(undefined) }}
+                options={contracts.map(c => ({ id: c.id, label: c.client_name ?? 'No client', sub: [c.contract_no ?? 'No number', c.contract_value != null ? formatCurrency(c.contract_value) : null].filter(Boolean).join(' · ') }))} />
+            </div>
           )}
         </Ask>
 
         <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
-          <Ask label="Made out to"><input className={fieldCls} value={beneficiary} onChange={e => setBeneficiary(e.target.value)} placeholder="The client's full legal name" aria-label="Made out to" /></Ask>
+          <Ask label="Made out to the client">
+            <input className={fieldCls} value={beneficiary} onChange={e => setBeneficiary(e.target.value)} list="cpo-clients" placeholder="The client's full legal name" aria-label="Made out to the client" />
+            <datalist id="cpo-clients">{(clients as { id: string; client_name: string | null }[]).map(c => c.client_name && <option key={c.id} value={c.client_name.trim()} />)}</datalist>
+            {others.map(o => (
+              <button key={o.name} type="button" onClick={() => setBeneficiary(o.name)} className="mt-1.5 block text-left text-xs font-medium text-brand hover:underline">Use {o.name}, {o.why}</button>
+            ))}
+            {project && clientFetched && !projectClient && !contractClient && (
+              <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">This project has no client yet. Type the name, or <Link to={`/projects/${project}`} className="underline">add the client to the project</Link>.</p>
+            )}
+          </Ask>
           <Ask label={purpose === 'bid' ? 'Tender number or name' : 'Contract number'}><input className={fieldCls} value={ref} onChange={e => setRef(e.target.value)} aria-label={purpose === 'bid' ? 'Tender number or name' : 'Contract number'} /></Ask>
         </div>
 

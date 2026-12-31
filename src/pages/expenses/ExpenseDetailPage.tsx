@@ -714,6 +714,8 @@ export default function ExpenseDetailPage() {
 
   const projectName = expense.projects?.project_name ?? expense.project_name ?? (expense.is_overhead ? 'Company overhead' : null)
   const vendorName  = expense.vendors?.vendor_name ?? expense.vendors_name
+  // A CPO goes to the project's client, not to a vendor (639).
+  const isCpo = expense.expense_type === 'cpo_bond'
   const vendorBank  = vendorPayAccount(expense.vendors, expense.vendors_bank_account).number
 
   const approvalSteps: { label: string; done: boolean; date: string | null; by: string | null }[] = [
@@ -955,7 +957,7 @@ export default function ExpenseDetailPage() {
               <p className="text-white font-bold text-sm truncate">{projectName ?? '—'}</p>
             </div>
             <div className="py-3 px-2">
-              <p className="text-white/50 text-xs uppercase tracking-wide">Vendor</p>
+              <p className="text-white/50 text-xs uppercase tracking-wide">{isCpo ? 'Client' : 'Vendor'}</p>
               <p className="text-white font-bold text-sm truncate">{vendorName ?? '—'}</p>
               <UnverifiedVendorFlag vendorId={expense.vendor_id} compact />
             </div>
@@ -1114,7 +1116,7 @@ export default function ExpenseDetailPage() {
               { label: 'Description',        value: expense.item_service_description,                                          icon: <FileText className="h-3.5 w-3.5" /> },
               { label: 'Amount (ETB)',        value: expense.amount_etb != null ? formatCurrency(expense.amount_etb) : null,   icon: <DollarSign className="h-3.5 w-3.5" /> },
               { label: 'Date',               value: expense.date ? formatDate(expense.date) : null,                           icon: null },
-              { label: 'Vendor',             value: vendorName && !expense.vendor_id && !expense.paid_to_staff_id && ['admin', 'executive', 'finance', 'procurement_officer'].includes(role ?? '')
+              { label: isCpo ? 'Client' : 'Vendor', value: vendorName && !isCpo && !expense.vendor_id && !expense.paid_to_staff_id && ['admin', 'executive', 'finance', 'procurement_officer'].includes(role ?? '')
                   // A typed name, no vendor behind it (562): link it to one.
                   ? <>{vendorName} <Link to={`/vendors/typed?q=${encodeURIComponent(vendorName.replace(/\d{6,}/g, ' ').trim())}`} className="ml-1 text-xs font-medium text-brand hover:underline">typed in — add as a vendor →</Link></>
                   : vendorName,                                                                                                   icon: <Building2 className="h-3.5 w-3.5" /> },

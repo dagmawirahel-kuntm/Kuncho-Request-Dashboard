@@ -565,7 +565,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
       expense_type: 'cpo_bond' as const,
       item_service_description: linkedCpoBond.bond_id_ref ? `CPO Bond ${linkedCpoBond.bond_id_ref}` : undefined,
       amount_etb: linkedCpoBond.total_bond_amount ?? undefined,
-      vendor_id: linkedCpoBond.vendor_id ?? undefined,
+      vendors_name: linkedCpoBond.beneficiary ?? undefined,
     } : {}),
     // pre-fill from a linked subcontractor engagement — the manual
     // "Subcontractor Engagement" picker below already supports this
@@ -605,6 +605,8 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
     const [dupes, setDupes] = useState<Awaited<ReturnType<typeof findPossibleDuplicates>>>([])
 
     // Who is paid: a vendor, a staff member, or a typed name.
+    // A CPO goes to the project's client, never to a vendor (639).
+    const isCpo = form.expense_type === 'cpo_bond'
     type PayeeMode = 'vendor' | 'staff' | 'other'
     const [payeeMode, setPayeeMode] = useState<PayeeMode>(
       form.vendor_id ? 'vendor' : form.paid_to_staff_id ? 'staff' : form.vendors_name ? 'other' : 'vendor')
@@ -747,7 +749,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
       category_id: effectiveCategoryId,
       ...(caught && plainReason.trim() ? { plain_reason: plainReason.trim() } : {}),
       // Only the chosen kind of payee is kept.
-      ...(payeeMode === 'vendor' ? { paid_to_staff_id: null } : payeeMode === 'staff' ? { vendor_id: null, vendors_name: null } : { vendor_id: null, paid_to_staff_id: null }),
+      ...(isCpo ? { vendor_id: null, paid_to_staff_id: null } : payeeMode === 'vendor' ? { paid_to_staff_id: null } : payeeMode === 'staff' ? { vendor_id: null, vendors_name: null } : { vendor_id: null, paid_to_staff_id: null }),
       receipt_available: form.receipt_url ? 'Yes' : form.receipt_available ?? null,
       // The receipt follows the VAT answer when there is one (428).
       receipt_is_vat: form.receipt_url ? (form.vat_included ?? form.receipt_is_vat ?? null) : null,
@@ -1079,16 +1081,23 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
         <p className="text-xs text-slate-500">Type: {EXPENSE_TYPE_LABEL[form.expense_type] ?? form.expense_type}</p>
       )}
 
-      <SectionHeader title="Who is paid" />
-      <div className="flex flex-wrap gap-2">
+      <SectionHeader title={isCpo ? 'Which client is the CPO for?' : 'Who is paid'} />
+      {isCpo && (form.cpo_bond_id ?? record?.cpo_bond_id ? (
+        <p className="text-sm text-slate-700 dark:text-slate-200">{form.vendors_name || 'No client yet'} <span className="block text-xs text-slate-500">The letter to the bank names the client. Change it with “Change the letter” on the payment's page.</span></p>
+      ) : (
+        <Field label="Client *" error={showErrors ? problems.payee : undefined}>
+          <input type="text" className={inputCls} value={form.vendors_name ?? ''} onChange={e => setForm(f => ({ ...f, vendors_name: e.target.value, vendor_id: null, paid_to_staff_id: null }))} placeholder="The client's full legal name" />
+        </Field>
+      ))}
+      {!isCpo && <div className="flex flex-wrap gap-2">
         {([['vendor', 'A vendor'], ['staff', 'A staff member'], ['other', 'Someone else']] as const).map(([k, label]) => (
           <button key={k} type="button" onClick={() => choosePayee(k)}
             className={`rounded-md border px-3 py-1.5 text-xs font-medium ${payeeMode === k ? 'border-brand bg-brand/10 text-brand' : 'text-slate-600 dark:text-slate-300 dark:border-slate-600'}`}>
             {label}
           </button>
         ))}
-      </div>
-      {payeeMode === 'vendor' && (
+      </div>}
+      {!isCpo && payeeMode === 'vendor' && (
         <Field label="Vendor *" error={showErrors ? problems.payee : undefined}>
           <SearchableSelect value={form.vendor_id ?? null} onChange={handleVendorChange} options={vendorOptions} placeholder="Search vendors…" />
           <p className="mt-1 text-[11px] text-slate-400">Not in the list? Procurement adds vendors under Supply Chain → Vendors; meanwhile use "Someone else".</p>
@@ -1096,12 +1105,12 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
             onChange={n => set('vendors_bank_account', n)} />
         </Field>
       )}
-      {payeeMode === 'staff' && (
+      {!isCpo && payeeMode === 'staff' && (
         <Field label="Staff member *" error={showErrors ? problems.payee : undefined}>
           <SearchableSelect value={form.paid_to_staff_id ?? null} onChange={id => set('paid_to_staff_id', id)} options={staffOptions} placeholder="Search staff…" />
         </Field>
       )}
-      {payeeMode === 'other' && (
+      {!isCpo && payeeMode === 'other' && (
         <Field label="Name *" error={showErrors ? problems.payee : undefined}>
           <input type="text" className={inputCls} value={form.vendors_name ?? ''} onChange={e => set('vendors_name', e.target.value)} placeholder="e.g. the driver's or shop's name" />
           {typedNameMatch && (
@@ -1136,7 +1145,7 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
         value={form.vat_included ?? null}
         onChange={v => setForm(f => ({ ...f, vat_included: v, ...(v === false ? { receipt_is_vat: false } : v === true ? { receipt_is_vat: true } : {}) }))}
         total={form.amount_etb ?? null}
-        payeeIsVendor={payeeMode === 'vendor' && !!form.vendor_id}
+        payeeIsVendor={!isCpo && payeeMode === 'vendor' && !!form.vendor_id}
         vendorTin={selectedVendorTin}
         hasReceipt={!!form.receipt_url}
         paid={record?.payment_state === 'paid'}

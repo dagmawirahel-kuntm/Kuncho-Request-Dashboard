@@ -56,6 +56,21 @@ export function useCpoContracts(projectId: string | null) {
   })
 }
 
+/** Who a CPO for this project goes to: the project's own client (639). */
+export function useCpoProjectClient(projectId: string | null) {
+  return useQuery({
+    queryKey: ['cpo-project-client', projectId],
+    enabled: !!projectId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('cpo_project_client', { p_project: projectId! })
+      if (error) throw error
+      return (data ?? null) as string | null
+    },
+  })
+}
+
+export const sameName = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase()
+
 export function useProjectCpos(projectId: string) {
   return useQuery({
     queryKey: ['cpo-bonds', 'project', projectId],
