@@ -33,6 +33,7 @@ import { ExpenseQuestions } from '@/components/expenses/ExpenseQuestions'
 import { ExpenseWorkCard } from '@/components/expenses/ExpenseWorkCard'
 import { CpoCard } from '@/components/expenses/CpoCard'
 import { MaintExpenseCard } from '@/components/expenses/MaintExpenseCard'
+import { RentExpenseCard } from '@/components/expenses/RentExpenseCard'
 import { useExpenseWork } from '@/lib/expenseRouting'
 import { useMarkEntityRead } from '@/lib/notifications'
 import { OpenAdvancesWarning } from '@/components/purchasing/OpenAdvancesWarning'
@@ -897,6 +898,7 @@ export default function ExpenseDetailPage() {
 
         {/* The repairs it is for, when it came from maintenance (637). */}
         <MaintExpenseCard expenseId={expense.id} />
+        {expense.vehicle_id && <RentExpenseCard expenseId={expense.id} />}
 
         {/* Hero card */}
         <div className="rounded-2xl overflow-hidden" style={{ background: theme.bg }}>

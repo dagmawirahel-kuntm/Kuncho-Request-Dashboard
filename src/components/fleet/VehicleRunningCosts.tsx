@@ -7,7 +7,7 @@ import { addDays, isoDay } from '@/lib/labour'
 import { useVehicleChecks } from '@/lib/fleetTrips'
 import { Fuel, Receipt, ArrowRight, AlertTriangle } from 'lucide-react'
 
-type MonthCost = { month: string; fuel_etb: number; fuel_liters: number; repairs_etb: number; penalties_etb: number; papers_etb: number; total_etb: number; trips: number }
+type MonthCost = { month: string; fuel_etb: number; fuel_liters: number; repairs_etb: number; penalties_etb: number; papers_etb: number; total_etb: number; trips: number; rent_etb: number | null }
 type Fill = {
   expense_id: string; expense_code: string | null; date: string; fuel_liters: number | null; amount_etb: number | null
   odometer_km: number | null; km_since_last: number | null; km_per_litre: number | null; etb_per_litre: number | null
@@ -46,6 +46,7 @@ export function VehicleRunningCosts({ vehicleId, isFuel }: { vehicleId: string; 
   const battery = isFuel ? null : checks.find(c => c.vehicle_id === vehicleId) ?? null
 
   const thisMonth = months[0]
+  const rented = months.some(m => Number(m.rent_etb))
   const withEconomy = fills.filter(f => f.km_per_litre != null)
   const avgKmL = withEconomy.length ? withEconomy.reduce((s, f) => s + Number(f.km_per_litre), 0) / withEconomy.length : null
   const avgPrice = fills.filter(f => f.etb_per_litre).slice(0, 5)
@@ -70,14 +71,15 @@ export function VehicleRunningCosts({ vehicleId, isFuel }: { vehicleId: string; 
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:border-slate-700">
-                  <th className="py-2 pr-3">Month</th><th className="px-3 py-2 text-right">Fuel</th><th className="px-3 py-2 text-right">Repairs</th>
+                  <th className="py-2 pr-3">Month</th>{rented && <th className="px-3 py-2 text-right">Rent</th>}<th className="px-3 py-2 text-right">Fuel</th><th className="px-3 py-2 text-right">Repairs</th>
                   <th className="px-3 py-2 text-right">Penalties</th><th className="px-3 py-2 text-right">Papers</th><th className="px-3 py-2 text-right">Total</th><th className="py-2 pl-3 text-right">Trips</th>
                 </tr>
               </thead>
               <tbody className="divide-y tabular-nums dark:divide-slate-700">
                 {months.map(m => (
                   <tr key={m.month}>
-                    <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">{monthName(m.month)}</td>
+                    <td className="whitespace-nowrap py-2 pr-3 text-slate-600 dark:text-slate-300">{monthName(m.month)}</td>
+                    {rented && <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-300">{Number(m.rent_etb) ? etb(Number(m.rent_etb)) : '—'}</td>}
                     <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-300">{Number(m.fuel_etb) ? etb(Number(m.fuel_etb)) : '—'}</td>
                     <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-300">{Number(m.repairs_etb) ? etb(Number(m.repairs_etb)) : '—'}</td>
                     <td className={`px-3 py-2 text-right ${Number(m.penalties_etb) ? 'text-red-600 dark:text-red-400' : 'text-slate-600 dark:text-slate-300'}`}>{Number(m.penalties_etb) ? etb(Number(m.penalties_etb)) : '—'}</td>
