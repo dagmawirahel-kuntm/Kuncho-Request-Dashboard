@@ -197,6 +197,18 @@ export default function SourcingBundleFormPage() {
     },
   })
 
+  // Lines an expense bought directly: offered here again, they'd be bought twice (636).
+  const { data: boughtDirect = new Set<string>() } = useQuery({
+    queryKey: ['order-items-bought-direct'],
+    queryFn: async () => {
+      const data = await fetchAllRows((from, to) => supabase
+        .from('expense_order_items').select('order_item_id, expenses!inner(approval_status, payment_state, is_archived)')
+        .order('expense_id').order('order_item_id').range(from, to))
+      const rows = data as unknown as { order_item_id: string; expenses: { approval_status: string; payment_state: string | null; is_archived: boolean | null } }[]
+      return new Set(rows.filter(r => r.expenses.approval_status !== 'rejected' && r.expenses.payment_state !== 'void' && !r.expenses.is_archived).map(r => r.order_item_id))
+    },
+  })
+
   // How much of each line has actually left the warehouse already
   // (stock_issues is the source of truth for that — order_items.
   // stock_dispatch_qty only holds the *proposed* amount and gets
@@ -340,8 +352,8 @@ export default function SourcingBundleFormPage() {
   }, [itemLedgers, groupOf])
 
   const availableItems = useMemo(() =>
-    allOrderItems.filter(item => !bundledItemIds.has(item.id) && !selectedIds.has(item.id)),
-    [allOrderItems, bundledItemIds, selectedIds]
+    allOrderItems.filter(item => !bundledItemIds.has(item.id) && !selectedIds.has(item.id) && !(item.status === 'sourced' && boughtDirect.has(item.id))),
+    [allOrderItems, bundledItemIds, selectedIds, boughtDirect]
   )
 
   const filteredAvailable = useMemo(() => {

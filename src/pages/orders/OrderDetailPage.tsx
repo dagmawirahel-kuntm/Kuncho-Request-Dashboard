@@ -10,7 +10,7 @@ import { useProjects, useStaff, useUserProfiles } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { canApproveAsExecutive, canApproveAsFinance } from '@/lib/expenseAccess'
-import { formatDate } from '@/lib/utils'
+import { formatCurrency, formatDate } from '@/lib/utils'
 import { FactList, Panel, Pill, RecordHeader, RecordLayout } from '@/components/record/Record'
 import { useCompanyProfile } from '@/lib/companyProfile'
 import { printHtml } from '@/lib/documents/issue'
@@ -23,6 +23,7 @@ import {
   AtSign, ShieldAlert, UserRound,
 } from 'lucide-react'
 import { useMarkEntityRead } from '@/lib/notifications'
+import { expenseStage, useOrderExpenses, type OrderExpense } from '@/lib/orderExpenses'
 
 const ITEM_S: Record<OrderItemStatus, { label: string; bg: string; border: string }> = {
   pending:                { label: 'Pending',       bg: 'text-slate-500 bg-slate-100 dark:bg-slate-700',         border: 'border-l-slate-300 dark:border-l-slate-500' },
@@ -226,6 +227,24 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
     }
     return [...m.values()]
   }, [poLines])
+  // Lines bought directly by an expense, with no purchase order (636).
+  const { data: orderExpenses = [] } = useOrderExpenses(order.id)
+  const expensesByItem = useMemo(() => {
+    const m = new Map<string, OrderExpense[]>()
+    for (const e of orderExpenses) m.set(e.order_item_id, [...(m.get(e.order_item_id) ?? []), e])
+    return m
+  }, [orderExpenses])
+  const directExpenses = useMemo(() => {
+    const m = new Map<string, OrderExpense & { lines: string[] }>()
+    for (const e of orderExpenses) {
+      const x = m.get(e.expense_id) ?? { ...e, lines: [] }
+      x.lines.push(items.find(i => i.id === e.order_item_id)?.item_name ?? 'an item')
+      m.set(e.expense_id, x)
+    }
+    return [...m.values()]
+  }, [orderExpenses, items])
+  const liveExpenses = directExpenses.filter(e => e.approval_status !== 'rejected')
+  const boughtDirect = (itemId: string) => (expensesByItem.get(itemId) ?? []).some(e => e.approval_status !== 'rejected')
   const orderHint = useMemo(() => {
     if (hasBundle === undefined) return null
     const unsourced = items.some(i => i.status === 'pending' || i.status === 'partially_sourced')
@@ -236,9 +255,9 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
       hasItems: items.length > 0,
       hasPendingItems: unsourced,
       allItemsResolved: items.length > 0 && !unsourced,
-      hasBundle: !!hasBundle,
+      hasBundle: !!hasBundle || orderExpenses.length > 0,
     })
-  }, [order, items, hasBundle])
+  }, [order, items, hasBundle, orderExpenses])
 
   function profileName(uid: string | null) {
     if (!uid) return null
@@ -301,7 +320,7 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
     neededBy: order.required_by_date, priority: order.priority, submitted: order.created_at,
     notes: order.notes, vendorNotes: order.vendor_recommendation,
     rejected: approvalStatus === 'rejected' ? { reason: order.rejection_reason ?? null } : null,
-    lines: items.map(i => ({ name: i.item_name, specifications: i.specifications, quantity: i.quantity, unit: i.unit, estUnitPrice: i.unit_price_est, status: `${(ITEM_S[i.status] ?? ITEM_S.pending).label}${poByItem.get(i.id)?.sourcing_bundles ? ` · ${poByItem.get(i.id)!.sourcing_bundles!.bundle_code}` : ''}` })),
+    lines: items.map(i => ({ name: i.item_name, specifications: i.specifications, quantity: i.quantity, unit: i.unit, estUnitPrice: i.unit_price_est, status: `${(ITEM_S[i.status] ?? ITEM_S.pending).label}${poByItem.get(i.id)?.sourcing_bundles ? ` · ${poByItem.get(i.id)!.sourcing_bundles!.bundle_code}` : boughtDirect(i.id) ? ` · ${(expensesByItem.get(i.id) ?? []).filter(e => e.approval_status !== 'rejected').map(e => e.expense_code).join(', ')}` : ''}` })),
   })
   const printRequest = () => printHtml(requestHtml(), requestFileName)
 
@@ -321,6 +340,9 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
         subtitle={order.item_service_description}
         pills={<>
           <FulfillmentChip order={order} f={fulfillment} />
+          {liveExpenses.length > 0 && (liveExpenses.every(e => e.payment_state === 'paid')
+            ? <Pill tone="green" icon={Receipt}>Expense paid</Pill>
+            : <Pill tone="amber" icon={Receipt}>{liveExpenses.some(e => expenseStage(e).label === 'Waiting for approval') ? 'Expense waiting for approval' : 'Expense not paid yet'}</Pill>)}
           {order.priority === 'critical' && <Pill tone="red" icon={AlertCircle}>Critical</Pill>}
           {order.priority && order.priority !== 'normal' && order.priority !== 'critical' && <Pill tone="amber" icon={AlertTriangle}>Urgent</Pill>}
           {order.is_new_item && <Pill tone="amber" icon={Zap}>Market search</Pill>}
@@ -433,12 +455,20 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
                                     {over != null && <span className="inline-flex items-center gap-0.5 font-medium text-amber-600 dark:text-amber-400" title="Ordered price against this line's estimate"><TrendingUp className="h-3 w-3" />{over}% over estimate</span>}
                                   </>
                                 })()}
+                                {(expensesByItem.get(item.id) ?? []).map(e => {
+                                  const st = expenseStage(e)
+                                  const text = <><Receipt className="h-3 w-3" />{e.expense_code ?? 'Expense'} · {st.label}</>
+                                  const cls = `inline-flex items-center gap-0.5 font-medium ${st.tone === 'green' ? 'text-emerald-600 dark:text-emerald-400' : st.tone === 'red' ? 'text-red-600 dark:text-red-400' : st.tone === 'amber' ? 'text-amber-600 dark:text-amber-400' : 'text-sky-700 dark:text-sky-300'}`
+                                  return e.can_open
+                                    ? <Link key={e.expense_id} to={`/expenses/${e.expense_id}`} className={`${cls} hover:underline`}>{text}</Link>
+                                    : <span key={e.expense_id} className={cls}>{text}</span>
+                                })}
                                 {item.specifications && (
                                   <button onClick={() => toggleExpand(item.id)} className="inline-flex items-center gap-0.5 hover:text-brand">
                                     {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}Specs
                                   </button>
                                 )}
-                                {canUpdateItems && !cancelled && (
+                                {canUpdateItems && !cancelled && !(item.status === 'sourced' && boughtDirect(item.id)) && (
                                   <Link to={`/expenses/new?pr_id=${order.id}&line_id=${item.id}`} className="inline-flex items-center gap-0.5 text-brand hover:underline">
                                     <Receipt className="h-3 w-3" />Create expense
                                   </Link>
@@ -526,6 +556,36 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
                 </p>
               )}
             </Panel>
+            {directExpenses.length > 0 && (
+              <Panel title="Expenses" icon={Receipt} count={directExpenses.length}>
+                <ul className="-my-1 divide-y text-sm dark:divide-slate-700">
+                  {directExpenses.map(e => {
+                    const st = expenseStage(e)
+                    const body = <>
+                      <div className="min-w-0">
+                        <p className={`font-mono text-xs font-semibold ${e.can_open ? 'text-brand group-hover:underline' : 'text-slate-600 dark:text-slate-300'}`}>{e.expense_code ?? 'Expense'}</p>
+                        <p className="truncate text-xs text-slate-600 dark:text-slate-300">{e.lines.join(', ')}</p>
+                        <p className="text-[11px] text-slate-400">{[e.amount != null ? formatCurrency(Number(e.amount)) : null, e.payee, e.spent_on ? formatDate(e.spent_on) : null].filter(Boolean).join(' · ')}</p>
+                      </div>
+                      <Pill tone={st.tone}>{st.label}</Pill>
+                    </>
+                    return (
+                      <li key={e.expense_id} className="py-2">
+                        {e.can_open
+                          ? <Link to={`/expenses/${e.expense_id}`} className="group flex items-start justify-between gap-2">{body}</Link>
+                          : <div className="flex items-start justify-between gap-2">{body}</div>}
+                      </li>
+                    )
+                  })}
+                </ul>
+                {items.some(i => (expensesByItem.get(i.id) ?? []).filter(e => e.approval_status !== 'rejected').length > 1) && (
+                  <p className="mt-2 flex items-start gap-1.5 border-t pt-2 text-xs text-amber-700 dark:border-slate-700 dark:text-amber-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> An item here is on more than one expense. Check it isn't being paid twice.
+                  </p>
+                )}
+              </Panel>
+            )}
+            {(purchaseOrders.length > 0 || liveExpenses.length === 0 || fulfillment.fulfilled < fulfillment.total) && (
             <Panel title="Purchase orders" icon={Truck} count={purchaseOrders.length}>
               {purchaseOrders.length === 0 ? (
                 <p className="text-sm text-slate-400">{approvalStatus === 'rejected' ? 'None — rejected.' : 'None yet — procurement puts the lines on a purchase order.'}</p>
@@ -549,6 +609,7 @@ function DetailContent({ order, items }: { order: Order; items: OrderItem[] }) {
                 </ul>
               )}
             </Panel>
+            )}
             <Panel title="Details" icon={ClipboardList}>
               <FactList facts={[
                 { label: 'Project', value: order.project_id ? <Link to={`/projects/${order.project_id}`} className="text-brand hover:underline">{projectName}</Link> : '—' },
