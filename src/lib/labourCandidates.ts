@@ -40,3 +40,21 @@ export function useLabourCandidates(projectId: string | null | undefined, workOr
   })
 }
 
+export type ProjectCasual = { staff_id: string; name: string; trade: string | null; via: 'request' | 'day_sheet' }
+
+/** The casual workers on a project now, by its day sheets or a labour request (640): they can join its work orders. */
+export function useProjectCasuals(projectId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['project-casuals', projectId],
+    enabled: !!projectId,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('project_casuals', { p_project: projectId! })
+      if (error) throw error
+      return (data ?? []) as ProjectCasual[]
+    },
+  })
+}
+
+/** Where to go after a work order whose casual workers still need a labour request. */
+export const askLabourFor = (projectId: string, workOrderId: string) => `/labour/new?project=${projectId}&work_order=${workOrderId}`

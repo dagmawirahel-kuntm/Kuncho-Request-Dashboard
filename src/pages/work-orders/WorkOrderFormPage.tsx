@@ -18,6 +18,8 @@ import { useRoles } from '@/lib/roles'
 import { WORK_PRESETS } from '@/lib/workOrderPresets'
 import { formatDate } from '@/lib/utils'
 import { useJobDepartments } from '@/lib/jobDepartments'
+import { CasualCrew, type CasualPick } from '@/components/labour/CasualCrew'
+import { askLabourFor, useProjectCasuals } from '@/lib/labourCandidates'
 import { PACKAGE_KEYS, STAGE_LABEL, pieceLabel, useProjectPackage, type PackageStage, type WorkshopPiece } from '@/lib/workshopPackages'
 import {
   Plus, X, GripVertical, Save, Hammer, HardHat, ListChecks, Users, CalendarClock, FileText, AlertCircle,
@@ -111,6 +113,11 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
   const [planStage, setPlanStage] = useState<PackageStage | null>(stageParam)
   const stage: PackageStage = planStage ?? (form.work_type === 'workshop' ? 'fabrication' : 'install')
   const [crew, setCrew] = useState<string[]>([])
+  // Casual (tier 2) workers: those on the project join now, the rest go on a labour request (640).
+  const [casuals, setCasuals] = useState<CasualPick[]>([])
+  const { data: here = [] } = useProjectCasuals(form.project_id)
+  const joining = casuals.filter(c => here.some(h => h.staff_id === c.id) && c.id !== form.assigned_lead_staff_id)
+  const toAsk = casuals.filter(c => !here.some(h => h.staff_id === c.id))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -127,7 +134,7 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
 
   // People on this project (assignments and labour allocations) come first
   // in the lead and crew pickers. A casual worker can only join the crew of
-  // a project they're allocated to (enforce_wo_crew_allocation).
+  // a project they're on (enforce_wo_crew_allocation), and has their own list.
   const { data: projectPeople = new Set<string>() } = useQuery({
     queryKey: ['wo-project-people', form.project_id],
     queryFn: async () => {
@@ -140,11 +147,12 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
     enabled: !!form.project_id,
   })
   const peopleOptions = useMemo(() => {
-    const rows = (staff as StaffRow[]).filter(s => s.employment_type !== 'tier_2_casual' || projectPeople.has(s.id))
-    return rows
-      .map(s => ({ id: s.id, label: s.employee_name, sub: [projectPeople.has(s.id) ? 'On this project' : null, s.role].filter(Boolean).join(' · ') || undefined, on: projectPeople.has(s.id) }))
+    const onProject = new Set([...projectPeople, ...here.map(h => h.staff_id)])
+    return (staff as StaffRow[]).filter(s => s.employment_type !== 'tier_2_casual' || onProject.has(s.id) || s.id === form.assigned_lead_staff_id)
+      .map(s => ({ id: s.id, label: s.employee_name, casual: s.employment_type === 'tier_2_casual', on: onProject.has(s.id),
+        sub: [onProject.has(s.id) ? 'On this project' : null, s.employment_type === 'tier_2_casual' ? 'Casual worker' : null, s.role].filter(Boolean).join(' · ') || undefined }))
       .sort((a, b) => Number(b.on) - Number(a.on) || a.label.localeCompare(b.label))
-  }, [staff, projectPeople])
+  }, [staff, projectPeople, here, form.assigned_lead_staff_id])
 
   // The project's current bill of quantities, when it has one — its lines
   // can become this job's parts with their quantities.
@@ -239,8 +247,8 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
       ...rows.filter(r => 'id' in r).map(r => supabase.from('work_order_items').update(r).eq('id', (r as { id: string }).id)),
       rows.some(r => !('id' in r)) ? supabase.from('work_order_items').insert(rows.filter(r => !('id' in r))) : Promise.resolve({ error: null }),
       // The crew picked here joins the new job straight away.
-      !isEdit && crew.length
-        ? supabase.from('work_order_crew').insert(crew.map(s => ({ work_order_id: woId, staff_id: s, assigned_by_staff_id: me?.id ?? null })))
+      !isEdit && crew.length + joining.length
+        ? supabase.from('work_order_crew').insert([...crew, ...joining.map(c => c.id)].map(s => ({ work_order_id: woId, staff_id: s, assigned_by_staff_id: me?.id ?? null })))
         : Promise.resolve({ error: null }),
     ])
     // Raised from an event's work plan: it is the order that takes the event down (615).
@@ -272,10 +280,11 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
     const partErr = results.find(r => r.error)?.error
     if (partErr) toast(`Saved, but: ${partErr.message}`, 'error')
     dropRecordCache(qc, 'work-order', 'staff-ffe-current-scores')
-    for (const k of ['work-orders', 'work-order-board', 'work-order-crew']) qc.invalidateQueries({ queryKey: [k] })
+    for (const k of ['work-orders', 'work-order-board', 'work-order-crew', 'labour-site-work-orders']) qc.invalidateQueries({ queryKey: [k] })
     qc.invalidateQueries({ queryKey: ['work-order-items', woId] })
     toast(isEdit ? 'Work order saved' : 'Work order created', 'success')
-    navigate(dismantlePlan ? `/work-plans/${dismantlePlan}` : `/work-orders/${woId}`)
+    if (!isEdit && toAsk.length) navigate(askLabourFor(form.project_id, woId), { state: { workers: toAsk, scope: title } })
+    else navigate(dismantlePlan ? `/work-plans/${dismantlePlan}` : `/work-orders/${woId}`)
   }
 
   const saveLabel = saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create work order'
@@ -311,7 +320,7 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Project">
-                  <SearchableSelect value={form.project_id ?? null} onChange={v => set('project_id', v ?? undefined)} options={projectOptions} placeholder="Search projects…" />
+                  <SearchableSelect value={form.project_id ?? null} onChange={v => { set('project_id', v ?? undefined); setCasuals([]) }} options={projectOptions} placeholder="Search projects…" />
                 </Field>
                 <Field label="Where">
                   <Segmented value={(form.work_type ?? 'site') as WorkOrderType} onChange={v => set('work_type', v)} ariaLabel="Where"
@@ -473,11 +482,11 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
               )}
               {isEdit ? (
                 <p className="text-xs text-slate-400">The crew is managed on the <Link to={`/work-orders/${id}`} className="text-brand hover:underline">work order page</Link>.</p>
-              ) : (
-                <Field label="Crew" hint={!form.project_id ? 'Pick the project first' : 'Casual workers show once they are allocated to this project'}>
+              ) : (<>
+                <Field label="Our staff" hint={!form.project_id ? 'Pick the project first' : undefined}>
                   <SearchableSelect value={null} disabled={!form.project_id}
                     onChange={v => { if (v && !crew.includes(v) && v !== form.assigned_lead_staff_id) setCrew(c => [...c, v]) }}
-                    options={peopleOptions.filter(o => !crew.includes(o.id) && o.id !== form.assigned_lead_staff_id)} placeholder="Add someone…" />
+                    options={peopleOptions.filter(o => !o.casual && !crew.includes(o.id) && o.id !== form.assigned_lead_staff_id)} placeholder="Add someone…" />
                   {crew.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {crew.map(s => (
@@ -489,7 +498,11 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
                     </div>
                   )}
                 </Field>
-              )}
+                <div>
+                  <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400">Casual workers (tier 2){casuals.length ? ` · ${casuals.length} picked` : ''}</span>
+                  <CasualCrew projectId={form.project_id} here={here} work={form.title ?? ''} picked={casuals} onChange={setCasuals} />
+                </div>
+              </>)}
             </div>
           </Panel>
 
@@ -509,7 +522,7 @@ function WorkOrderFormBody({ id, record, items: savedItems }: { id?: string; rec
             <FactList facts={[
               { label: 'Parts', value: filled.length, hint: filled.length ? `${byAmount} by amount · ${filled.length - byAmount} steps to tick` : 'Add at least one so progress can be tracked', tone: filled.length ? undefined : 'amber' },
               { label: 'Lead', value: form.assigned_lead_staff_id ? staffNameById.get(form.assigned_lead_staff_id) ?? '—' : 'Not set', tone: form.assigned_lead_staff_id ? undefined : 'amber' },
-              ...(!isEdit ? [{ label: 'Crew', value: crew.length ? `${crew.length} ${crew.length === 1 ? 'person' : 'people'}` : 'None yet' }] : []),
+              ...(!isEdit ? [{ label: 'Crew', value: crew.length + casuals.length ? `${crew.length + casuals.length} ${crew.length + casuals.length === 1 ? 'person' : 'people'}` : 'None yet', hint: toAsk.length ? `${toAsk.length} through a labour request` : undefined }] : []),
               { label: 'Due', value: form.target_completion_date ? formatDate(form.target_completion_date) : 'Not set', tone: form.target_completion_date ? undefined : 'amber' },
             ]} />
           </Panel>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -79,6 +79,8 @@ function RequestForm({ seed }: { seed: Seed | null }) {
   const { toast } = useToast()
   const { profile } = useAuth()
   const [params] = useSearchParams()
+  // From a new work order (640): the casual workers picked on it who are not on the project yet.
+  const from = useLocation().state as { workers?: { id: string; name: string }[]; scope?: string } | null
   const { sites, isLoading: sitesLoading } = useLabourSites()
   const { data: vendors = [] } = useVendors()
 
@@ -105,12 +107,12 @@ function RequestForm({ seed }: { seed: Seed | null }) {
   const [workTypeId, setWorkTypeId] = useState<string | null>(seed?.workType ?? null)
   const workType = workTypes.find(t => t.id === workTypeId) ?? null
   const { data: typePrices = [] } = useWorkTypePrices(workTypeId)
-  const [scope, setScope] = useState(seed?.scope ?? '')
+  const [scope, setScope] = useState(seed?.scope ?? from?.scope ?? '')
   const [start, setStart] = useState(isoDay(new Date()))
   const [end, setEnd] = useState('')
   const [cycle, setCycle] = useState<PayCycle>(seed?.cycle ?? 'weekly')
 
-  const [roster, setRoster] = useState<{ id: string; name: string }[]>(seed?.roster ?? [])
+  const [roster, setRoster] = useState<{ id: string; name: string }[]>(seed?.roster ?? from?.workers ?? [])
   const [people, setPeople] = useState<NewPerson[]>([])
   const [draft, setDraft] = useState<NewPerson>({ name: '', phone: '', photo: null, details: {} })
   const [moreDetails, setMoreDetails] = useState(false)
@@ -247,6 +249,12 @@ function RequestForm({ seed }: { seed: Seed | null }) {
       {seed && (
         <p className="mb-4 rounded-xl bg-brand/5 px-3 py-2 text-sm text-slate-700 dark:text-slate-200">
           Started from the earlier request: the same work and pay terms{seed.roster.length ? <>, and <b>{seed.roster.length} worker{seed.roster.length === 1 ? '' : 's'}</b> from that crew</> : ''}. Change whatever is different this time.
+        </p>
+      )}
+
+      {!seed && !!from?.workers?.length && (
+        <p className="mb-4 rounded-xl bg-brand/5 px-3 py-2 text-sm text-slate-700 dark:text-slate-200">
+          The work order is raised. Now agree the pay for <b>{from.workers.map(w => w.name).join(', ')}</b>. They join its crew once this is approved.
         </p>
       )}
 

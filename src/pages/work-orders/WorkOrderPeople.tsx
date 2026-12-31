@@ -6,6 +6,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/contexts/ToastContext'
 import { useMyStaffId } from '@/hooks/useMyStaff'
 import { useStaffDirectory } from '@/hooks/useLookups'
+import { useProjectCasuals } from '@/lib/labourCandidates'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { RosterRequestPickerModal } from '@/components/shared/RosterRequestPickerModal'
 import { Pill } from '@/components/record/Record'
@@ -116,17 +117,18 @@ export function WorkOrderPeopleCard({ workOrderId, projectId, canManage, canAskF
   })
   // Anyone on our staff can join the crew, on this project or not yet (a new
   // site, an event's dismantling): the people already on the project first.
-  // A Tier 2 casual worker joins only once allocated to the project
-  // (enforce_wo_crew_allocation); the others come through "From the roster".
+  // A Tier 2 casual worker joins once on the project, by its day sheet or a
+  // labour request (640); the others come through "From the roster".
+  const { data: casualsHere } = useProjectCasuals(adding ? projectId : null)
   const { data: directory = [] } = useStaffDirectory()
   const candidates = useMemo(() => {
-    const here = new Map(onProject.map(c => [c.id, c.label]))
+    const here = new Map([...onProject.map(c => [c.id, c.label] as const), ...(casualsHere ?? []).map(c => [c.staff_id, c.name] as const)])
     const rows = (directory as { id: string; employee_name: string; role: string | null; employment_type: string | null }[])
       .filter(s => here.has(s.id) || s.employment_type !== 'tier_2_casual')
       .map(s => ({ id: s.id, label: s.employee_name, sub: [here.has(s.id) ? 'On this project' : null, s.role].filter(Boolean).join(' · ') || undefined, on: here.has(s.id) }))
     for (const [id, label] of here) if (!rows.some(r => r.id === id)) rows.push({ id, label, sub: 'On this project', on: true })
     return rows.sort((a, b) => Number(b.on) - Number(a.on) || a.label.localeCompare(b.label))
-  }, [onProject, directory])
+  }, [onProject, casualsHere, directory])
 
   const onCrew = people.filter(p => p.on_crew)
   const onCrewIds = new Set(onCrew.map(p => p.staff_id).filter(Boolean) as string[])
