@@ -611,9 +611,9 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, i
     if (error) { toast(error.message, 'error'); return }
     toast(remove ? 'Taken off the piece' : 'Placed', 'success'); onSaved()
   }
-  // Fabrication, finishing and repair are raised as workshop work orders, which land on the piece; install and dismantle are site work orders.
-  const site = stage === 'install' || stage === 'dismantle'
-  const newHref = site ? `/work-orders/new?project_id=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}` : `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
+  // Install and dismantle are site work orders. Fabrication, finishing and repair can be done in the workshop or on site: the likelier one first.
+  const siteOnly = stage === 'install' || stage === 'dismantle'
+  const newHref = (site: boolean) => site ? `/work-orders/new?project_id=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}` : `/workshop/job/new?project=${projectId}${pieceId ? `&piece=${pieceId}` : ''}&stage=${stage}`
   return (
     <ActionDialog title={placing.wo ? `Move ${placing.wo.code ?? 'work order'}` : same.length ? `Add another ${STAGE_LABEL[stage].toLowerCase()} work order` : 'Add a work order to this piece'}
       description={!placing.wo && same.length ? `It already has ${same.map(w => w.code ?? woName(w)).join(', ')}. Each is its own work order with its own lead, and the stage is done when all of them are.` : undefined}
@@ -623,7 +623,14 @@ function PlaceDialog({ placing, pieces, orders, unplaced, projectId, leadName, i
         <span className={label}>Work order</span>
         {choices.length ? <SearchableSelect value={woId} onChange={setWoId} options={choices} placeholder="Pick a work order on this project" />
           : <p className="text-sm text-slate-500">Every work order on this project is already on a piece.</p>}
-        {!placing.wo && <Link to={newHref} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><Plus className="h-3 w-3" /> Or raise a new {site ? 'site' : 'workshop'} work order for it</Link>}
+        {!placing.wo && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500">Or raise a new one:</span>
+            {(siteOnly ? [true] : onSite ? [true, false] : [false, true]).map(site => (
+              <Link key={String(site)} to={newHref(site)} className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"><Plus className="h-3 w-3" /> {site ? 'On site' : 'In the workshop'}</Link>
+            ))}
+          </div>
+        )}
       </div>
       <div>
         <span className={label}>Piece</span>

@@ -4,9 +4,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Hammer, Loader2, Printer, Save } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useToast } from '@/contexts/ToastContext'
-import { useProjects } from '@/hooks/useLookups'
+import { useProjects, useStaffDirectory } from '@/hooks/useLookups'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import { WorkerTicks } from '@/components/shared/WorkerTicks'
+import { CasualCrew, type CasualPick } from '@/components/labour/CasualCrew'
+import { askLabourFor, useProjectCasuals } from '@/lib/labourCandidates'
 import { useOtCrew, printHtml } from '@/lib/overtimeSheets'
 import { addisToday } from '@/lib/attendance'
 import { jobPrintHtml } from '@/lib/jobSheets'
@@ -31,7 +33,8 @@ export default function WorkshopJobPage() {
   const qc = useQueryClient()
   const { toast } = useToast()
   const { data: projects = [] } = useProjects()
-  const { data: crew = [] } = useOtCrew()
+  const { data: everyone = [] } = useOtCrew()
+  const { data: directory = [] } = useStaffDirectory()
 
   const [title, setTitle] = useState('')
   const [projectId, setProjectId] = useState<string | null>(params.get('project'))
@@ -39,27 +42,39 @@ export default function WorkshopJobPage() {
   const [lead, setLead] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [staff, setStaff] = useState<string[]>([])
+  const [casuals, setCasuals] = useState<CasualPick[]>([])
   const [saving, setSaving] = useState(false)
+  // Our own staff are ticked; casual (tier 2) workers have their own list, by project (640).
+  const crew = useMemo(() => {
+    const casual = new Set((directory as { id: string; employment_type: string | null }[]).filter(s => s.employment_type === 'tier_2_casual').map(s => s.id))
+    return everyone.filter(c => !casual.has(c.id))
+  }, [everyone, directory])
+  const { data: here = [] } = useProjectCasuals(projectId)
+  const joining = casuals.filter(c => here.some(h => h.staff_id === c.id))
+  const toAsk = casuals.filter(c => !joining.includes(c))
+  const pickProject = (id: string | null) => { setProjectId(id); setCasuals([]) }
 
   const projectOptions = useMemo(() => (projects as { id: string; project_name: string; is_internal: boolean; costing_closed_at: string | null }[])
     .filter(p => !p.costing_closed_at && (!p.is_internal || p.project_name.trim() === 'Workshop'))
     .map(p => ({ id: p.id, label: p.is_internal ? 'Workshop — general work' : p.project_name.trim() })), [projects])
-  const leadOptions = useMemo(() => crew.filter(c => c.staff_type === 'Work Shop' || c.staff_type === 'Leather Workshop' || staff.includes(c.id))
-    .map(c => ({ id: c.id, label: c.employee_name, sub: c.role ?? undefined })), [crew, staff])
-  const nameOf = useMemo(() => new Map(crew.map(c => [c.id, c.employee_name])), [crew])
+  const leadOptions = [
+    ...crew.filter(c => c.staff_type === 'Work Shop' || c.staff_type === 'Leather Workshop' || staff.includes(c.id)).map(c => ({ id: c.id, label: c.employee_name, sub: c.role ?? undefined })),
+    ...joining.map(c => ({ id: c.id, label: c.name, sub: 'Casual worker' })),
+  ]
+  const nameOf = useMemo(() => new Map(everyone.map(c => [c.id, c.employee_name])), [everyone])
 
-  const problem = !title.trim() ? 'Say what the job is' : !projectId ? 'Pick the project' : !note.trim() ? 'Explain the work in the note' : !staff.length ? 'Tick who will work on it' : null
+  const problem = !title.trim() ? 'Say what the job is' : !projectId ? 'Pick the project' : !note.trim() ? 'Explain the work in the note' : !staff.length && !casuals.length ? 'Tick who will work on it' : null
 
   function card(ref: string | null) {
     const p = projectOptions.find(o => o.id === projectId)?.label ?? ''
-    return jobPrintHtml({ ref, title: title.trim(), project: p, due, lead: lead ? nameOf.get(lead) ?? '' : '', note: note.trim(), crew: staff.map(s => nameOf.get(s) ?? '') }, { card: true, store: true })
+    return jobPrintHtml({ ref, title: title.trim(), project: p, due, lead: lead ? nameOf.get(lead) ?? '' : '', note: note.trim(), crew: [...staff.map(s => nameOf.get(s) ?? ''), ...casuals.map(c => c.name)] }, { card: true, store: true })
   }
 
   async function save(andPrint: boolean) {
     if (problem) { toast(problem, 'error'); return }
     setSaving(true)
     const { data, error } = await supabase.rpc('register_workshop_job', {
-      p_project: projectId, p_title: title.trim(), p_note: note.trim(), p_due: due || null, p_lead: lead, p_staff: staff,
+      p_project: projectId, p_title: title.trim(), p_note: note.trim(), p_due: due || null, p_lead: lead, p_staff: [...staff, ...joining.map(c => c.id)],
     })
     setSaving(false)
     if (error) { toast(error.message, 'error'); return }
@@ -69,10 +84,11 @@ export default function WorkshopJobPage() {
       if (placed.error) toast(`Registered, but not put on the piece: ${placed.error.message}`, 'error')
       for (const k of ['workshop-packages', 'workshop-package']) qc.invalidateQueries({ queryKey: [k] })
     }
-    for (const k of ['work-orders', 'work-order-board', 'work-order-crew', 'open-work-orders']) qc.invalidateQueries({ queryKey: [k] })
+    for (const k of ['work-orders', 'work-order-board', 'work-order-crew', 'open-work-orders', 'labour-site-work-orders']) qc.invalidateQueries({ queryKey: [k] })
     toast(`Workshop job ${code ?? ''} registered`, 'success')
     if (andPrint && !printHtml(card(code))) toast('Allow pop-ups to print the work order card and store sheet', 'error')
-    navigate(`/work-orders/${woId}`)
+    if (toAsk.length) navigate(askLabourFor(projectId!, woId), { state: { workers: toAsk, scope: title.trim() } })
+    else navigate(`/work-orders/${woId}`)
   }
 
   return (
@@ -95,7 +111,7 @@ export default function WorkshopJobPage() {
           </div>
           <div>
             <span className={label}>Project</span>
-            <SearchableSelect value={projectId} onChange={setProjectId} options={projectOptions} placeholder="Which project?" />
+            <SearchableSelect value={projectId} onChange={pickProject} options={projectOptions} placeholder="Which project?" />
           </div>
           <div>
             <span className={label}>Due</span>
@@ -116,7 +132,11 @@ export default function WorkshopJobPage() {
               placeholder="What to make, sizes and finish, materials to use, where the drawings are, anything the crew must know." />
           </div>
         </div>
-        <WorkerTicks crew={crew} picked={staff} onChange={setStaff} title="Crew" />
+        <WorkerTicks crew={crew} picked={staff} onChange={setStaff} title="Our staff" />
+        <div className="border-t px-4 py-3 dark:border-slate-700">
+          <span className="mb-2 block text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Casual workers (tier 2) · {casuals.length} picked</span>
+          <CasualCrew projectId={projectId} here={here} work={title} picked={casuals} onChange={setCasuals} />
+        </div>
       </section>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
