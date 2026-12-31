@@ -19,6 +19,8 @@ export interface PaymentRequest {
   expense_type: ExpenseType | null
   project_id: string | null
   is_overhead: boolean | null
+  /** Typed or copied name; the only place a CPO says its project (635). */
+  project_name: string | null
   vendors_name: string | null
   purchaser_user_id: string | null
   approval_status: string
@@ -33,7 +35,7 @@ export interface PaymentRequest {
   bundle: { bundle_code: string | null; procurement_officer_id: string | null } | null
 }
 
-const COLS = 'id, expense_code, item_service_description, amount_etb, date, created_at, expense_type, project_id, is_overhead, '
+const COLS = 'id, expense_code, item_service_description, amount_etb, date, created_at, expense_type, project_id, is_overhead, project_name, '
   + 'vendors_name, purchaser_user_id, approval_status, rejection_reason, finance_approved_at, payment_state, payment_state_changed_at, '
   + 'paid_date, payment_method, projects(project_name), vendors(vendor_name), '
 // expenses and sourcing_bundles point at each other, so the key is named.
@@ -154,6 +156,7 @@ export function waitsFor(r: PaymentRequest, now: number, x: {
     const how = r.payment_method === 'cash' ? 'in cash ' : r.payment_method === 'transfer' || r.payment_method === 'batch_wire' ? 'by bank transfer ' : ''
     return `Sent ${how}${on ? `on ${on}` : ''}. It turns to Paid when ${how.includes('bank') ? 'the bank confirms it' : 'finance confirms it'}.`
   }
+  if (at === 1 && r.expense_type === 'cpo_bond') return `Approved. The letter to the bank is ready to print.`
   if (at === 1) return `Approved. Waiting for finance to send the money.${nothing}`
   if (x.need === 'project') {
     return x.mine ? 'Finance can’t approve this until it has a project. Which one is it for?' : `No project yet, so it can’t be approved. ${x.requester ?? 'Whoever raised it'} can pick it, or pick it here.`

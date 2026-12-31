@@ -2,7 +2,7 @@ import QRCode from 'qrcode'
 import { supabase } from '@/lib/supabase'
 import type { VerifyInfo } from '@/lib/documentTheme'
 
-export type IssuedDocType = 'proforma' | 'invoice' | 'client_payment_request' | 'purchase_order' | 'contract' | 'variation'
+export type IssuedDocType = 'proforma' | 'invoice' | 'client_payment_request' | 'purchase_order' | 'contract' | 'variation' | 'bank_letter'
 
 export interface IssuedDocument {
   id: string

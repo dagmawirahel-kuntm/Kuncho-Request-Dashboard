@@ -114,7 +114,7 @@ function Requests({ scope, me, finance, onRecords }: { scope: 'mine' | 'all'; me
 
   const needle = q.trim().toLowerCase()
   const found = rows.filter(r => (!type || (r.expense_type ?? 'general') === type)
-    && (!needle || `${r.expense_code ?? ''} ${r.item_service_description ?? ''} ${r.projects?.project_name ?? ''} ${r.vendors?.vendor_name ?? r.vendors_name ?? ''} ${ctx.get(r.id)?.requester ?? ''} ${r.bundle?.bundle_code ?? ''}`.toLowerCase().includes(needle)))
+    && (!needle || `${r.expense_code ?? ''} ${r.item_service_description ?? ''} ${r.projects?.project_name ?? r.project_name ?? ''} ${r.vendors?.vendor_name ?? r.vendors_name ?? ''} ${ctx.get(r.id)?.requester ?? ''} ${r.bundle?.bundle_code ?? ''}`.toLowerCase().includes(needle)))
   const isOpen = (r: PaymentRequest) => !isRejected(r) && stepOf(r) < 3
   const sets: Record<Filter, PaymentRequest[]> = {
     open: found.filter(isOpen),

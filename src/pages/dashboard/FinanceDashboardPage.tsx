@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { CreditCard, TrendingUp, Shield, DollarSign } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { isOut } from '@/lib/cpo'
 import { formatCurrency, buildMonthlyTrend } from '@/lib/utils'
 import { KpiCard } from '@/components/shared/KpiCard'
 import { BreakdownBarList } from '@/components/shared/BreakdownBarList'
@@ -35,7 +36,7 @@ export default function FinanceDashboardPage() {
   const bonds = data?.bonds ?? []
 
   const totalSales = sales.reduce((sum, s) => sum + (s.amount ?? 0), 0)
-  const activeBondAmount = bonds.filter(b => b.bond_status !== 'Released' && b.bond_status !== 'Closed').reduce((sum, b) => sum + (b.total_bond_amount ?? 0), 0)
+  const activeBondAmount = bonds.filter(isOut).reduce((sum, b) => sum + (b.total_bond_amount ?? 0), 0)
 
   const accountStatusCounts = new Map<string, number>()
   for (const a of accounts) {
@@ -61,7 +62,7 @@ export default function FinanceDashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Accounts" value={accounts.length} sub="financial accounts" icon={CreditCard} color="bg-blue-50 text-blue-500" to="/accounts" />
         <KpiCard label="Total Sales" value={formatCurrency(totalSales)} sub={`${sales.length} sales records`} icon={TrendingUp} color="bg-emerald-50 text-emerald-500" to="/sales" />
-        <KpiCard label="Active CPO Bonds" value={formatCurrency(activeBondAmount)} sub="outstanding bond value" icon={Shield} color="bg-purple-50 text-purple-500" to="/cpo-bonds" />
+        <KpiCard label="CPOs with clients" value={formatCurrency(activeBondAmount)} sub="our money held as guarantees" icon={Shield} color="bg-purple-50 text-purple-500" to="/cpo-bonds" />
         <KpiCard label="Batch Payments" value={data?.batchCount ?? '—'} sub="batches processed" icon={DollarSign} color="bg-orange-50 text-orange-500" to="/batch-payments" />
       </div>
 

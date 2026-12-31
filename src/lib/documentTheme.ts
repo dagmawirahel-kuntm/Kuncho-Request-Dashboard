@@ -487,8 +487,12 @@ ${bgLogo()}
 
 // Centered letterhead for formal/legal documents — Vendor Contract and
 // the BD contract print view.
-export function renderCenteredLetterhead(p: { subtitle?: string; gradient: DocumentGradientKey; date?: string | Date | null }): string {
-  const festive = festiveFor(p.date)
+export function renderCenteredLetterhead(p: {
+  subtitle?: string; gradient: DocumentGradientKey; date?: string | Date | null
+  /** No season's mark: a letter to a bank stays formal all year. */
+  formal?: boolean
+}): string {
+  const festive = p.formal ? null : festiveFor(p.date)
   const acc = accentOf(p.gradient)
   const accent = current.print_style === 'plain' ? INK : acc
   return `

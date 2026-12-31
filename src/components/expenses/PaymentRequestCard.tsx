@@ -137,7 +137,7 @@ export function PaymentRequestCard({ r, x, now, suggested, canPlace }: {
             <span className="shrink-0 text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100 lg:hidden">{formatCurrency(r.amount_etb)}</span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {r.projects?.project_name ?? (r.is_overhead ? 'Company overhead' : noProject && (x.need === 'project' || !r.bundle)
+            {r.projects?.project_name ?? (r.expense_type === 'cpo_bond' ? r.project_name ?? 'CPO' : r.is_overhead ? 'Company overhead' : noProject && (x.need === 'project' || !r.bundle)
               ? <span className="font-medium text-amber-700 dark:text-amber-400">No project</span> : 'Projects on the order')}
             {payee ? ` · ${payee}` : ''}
             {!x.mine && ` · ${x.requester ?? EXPENSE_TYPE_THEME[r.expense_type ?? 'general']?.label ?? 'Expense'}`}

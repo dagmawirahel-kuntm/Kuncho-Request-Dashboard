@@ -43,6 +43,7 @@ const NewExpensePage = lazyPage(() => import('@/pages/expenses/NewExpensePage'))
 const ExpenseWorkPage = lazyPage(() => import('@/pages/expenses/ExpenseWorkPage'))
 const ExpenseMovingPage = lazyPage(() => import('@/pages/expenses/ExpenseMovingPage'))
 const ExpensePersonalPage = lazyPage(() => import('@/pages/expenses/ExpensePersonalPage'))
+const ExpenseCpoPage = lazyPage(() => import('@/pages/expenses/ExpenseCpoPage'))
 const ExpenseSortPage = lazyPage(() => import('@/pages/expenses/ExpenseSortPage'))
 const ExpenseDetailPage = lazyPage(() => import('@/pages/expenses/ExpenseDetailPage'))
 const FuelRequestFormPage = lazyPage(() => import('@/pages/expenses/FuelRequestFormPage'))
@@ -359,6 +360,7 @@ export const router = createBrowserRouter([
           { path: 'expenses/new/work', element: <ExpenseWorkPage /> },
           { path: 'expenses/new/moving', element: <ExpenseMovingPage /> },
           { path: 'expenses/new/personal', element: <ExpensePersonalPage /> },
+          { path: 'expenses/new/cpo', element: <ExpenseCpoPage /> },
           { path: 'expenses/fuel/new', element: <FuelRequestFormPage /> },
           {
             // Finance's queue and record fixer (395); executive sees both.
@@ -829,7 +831,7 @@ export const router = createBrowserRouter([
             element: <ProtectedRoute allowedRoles={['admin', 'executive', 'finance', 'project_manager', 'sales']} />,
             children: [
               { path: 'cpo-bonds', element: <CpoBondsPage /> },
-              { path: 'cpo-bonds/new', element: <CpoBondFormPage /> },
+              { path: 'cpo-bonds/new', element: <ExpenseCpoPage /> },
               { path: 'cpo-bonds/:id/edit', element: <CpoBondFormPage /> },
             ],
           },

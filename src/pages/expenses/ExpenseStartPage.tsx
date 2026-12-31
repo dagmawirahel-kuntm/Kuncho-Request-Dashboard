@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Boxes, HardHat, Landmark, PenLine, Truck, UserRound, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Boxes, HardHat, Landmark, PenLine, ShieldCheck, Truck, UserRound, Wrench, type LucideIcon } from 'lucide-react'
 import { guessKind, KIND_PATH, useExpenseFormRules, type SpendKind } from '@/lib/expenseRouting'
 
 // The first question of a new expense (618): what is it for? Each answer opens
@@ -13,6 +13,7 @@ const CHOICES: { kind: SpendKind; icon: LucideIcon; title: string; eg: string; a
   { kind: 'service', icon: Wrench, title: 'A service', eg: 'Printing, veneer sticking, repairs, rentals', ask: 'what was done, size or count, invoice' },
   { kind: 'personal', icon: UserRound, title: 'Personal', eg: "An owner's withdrawal, or money you spent for work", ask: 'whose it is, and who is paid back' },
   { kind: 'fees', icon: Landmark, title: 'Taxes, fees and refunds', eg: 'Tax transfers, insurance, bank fees, money returned', ask: 'for which month or payment, and the paper' },
+  { kind: 'cpo', icon: ShieldCheck, title: 'CPO for a guarantee', eg: 'Retention on a project, a bid, a performance guarantee', ask: 'project, client, amount, bank. It writes the letter to the bank' },
 ]
 
 export default function ExpenseStartPage() {
@@ -46,7 +47,7 @@ export default function ExpenseStartPage() {
       </form>
       {text.trim().length > 2 && (
         <p className="-mt-2 text-sm text-slate-600 dark:text-slate-300" aria-live="polite">
-          {guess ? <>This sounds like <b>{CHOICES.find(c => c.kind === guess)!.title.toLowerCase()}</b>. If not, pick below and what you typed comes along.</> : 'Pick the closest one below. What you typed comes along.'}
+          {guess ? <>This sounds like <b>{CHOICES.find(c => c.kind === guess)!.title.toLowerCase().replace(/^cpo/, 'CPO')}</b>. If not, pick below and what you typed comes along.</> : 'Pick the closest one below. What you typed comes along.'}
         </p>
       )}
 

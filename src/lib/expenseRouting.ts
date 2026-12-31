@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 
-export type SpendKind = 'work' | 'moving' | 'materials' | 'service' | 'personal' | 'fees' | 'other'
+export type SpendKind = 'work' | 'moving' | 'materials' | 'service' | 'personal' | 'fees' | 'cpo' | 'other'
 
 /** Same words as expense_reads_like() in the database, which has the last say. */
 const WORK = [
@@ -30,6 +30,7 @@ export function readsLike(text: string | null | undefined, categoryName?: string
 export function guessKind(text: string): SpendKind | null {
   const t = text.toLowerCase().trim()
   if (t.length < 3) return null
+  if (/\b(cpo|guarantee|retention|bid (bond|security)|performance bond)\b/.test(t)) return 'cpo'
   const hard = readsLike(t)
   if (hard === 'labour') return 'work'
   if (hard === 'transport') return 'moving'
@@ -62,6 +63,7 @@ export const KIND_PATH: Record<SpendKind, string> = {
   materials: '/expenses/new?kind=materials',
   service: '/expenses/new?kind=service',
   fees: '/expenses/new?kind=fees',
+  cpo: '/expenses/new/cpo',
   other: '/expenses/new?kind=other',
 }
 

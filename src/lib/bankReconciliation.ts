@@ -114,6 +114,7 @@ export const CLASSIFICATIONS: Record<LineDirection, { value: string; label: stri
     { value: 'owner_injection', label: 'Owner contribution', hint: 'Money put in by the owners' },
     { value: 'loan_received', label: 'Loan received', hint: 'A loan paid into the account' },
     { value: 'vendor_refund', label: 'Refund from a vendor', hint: 'A supplier paying money back' },
+    { value: 'cpo_returned', label: 'CPO money returned', hint: 'A CPO came back and the bank credited it' },
     { value: 'wht_refund', label: 'Withholding tax refund', hint: 'WHT returned to Kuncho' },
     { value: 'refund_owed', label: 'Received by mistake', hint: 'A wrong payer or a double payment, to be paid back — held as a refund owed' },
   ],
