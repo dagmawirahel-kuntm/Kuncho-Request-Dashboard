@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { dropRecordCache } from '@/lib/queryCache'
 import { useTaxPeriodLabel } from '@/hooks/useTaxPeriod'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCanManageVendors } from '@/lib/vendors'
 import { QuickAddVendor } from '@/components/vendors/QuickAddVendor'
 import { VendorAccountChoice } from '@/components/vendors/VendorAccountChoice'
@@ -716,7 +716,16 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
     go(KIND_PATH[k], { state: { draft: moved } })
   }
 
+  // The duplicate check takes a moment, so a second tap is stopped here and not
+  // by the button alone: one tap too many recorded the same expense twice.
+  const inFlight = useRef(false)
   async function handleSave(duplicateConfirmed = false) {
+    if (inFlight.current) return
+    inFlight.current = true
+    try { await save(duplicateConfirmed) } finally { inFlight.current = false }
+  }
+
+  async function save(duplicateConfirmed: boolean) {
     setError('')
     if (stopped) { setShowErrors(true); setError(caught === 'labour' ? "This is someone's work. Move it to the work form, or say below why it isn't." : "This is transport. Move it to the transport form, or say below why it isn't."); return }
     const firstProblem = Object.values(problems)[0]
@@ -757,12 +766,14 @@ function ExpenseFormPageBody({ id, record, returnTo = '/expenses', onLeave, link
       expenseId = (data as any).id
       // Link to PR line item if this expense was created from a purchase request
       if (linkedLineItem && expenseId) {
-        await supabase.from('expense_order_items').insert([{
+        const { error: lineErr } = await supabase.from('expense_order_items').insert([{
           expense_id: expenseId,
           order_item_id: linkedLineItem.id,
           quantity_covered: linkedLineItem.quantity,
           notes: null,
         }])
+        if (lineErr) toast(`Expense saved, but the purchase request doesn't show it: ${lineErr.message}`, 'error')
+        for (const key of ['order', 'orders', 'order-items', 'order-item-counts', 'order-expenses', 'order-items-for-sourcing']) qc.invalidateQueries({ queryKey: [key] })
       }
       // Link back to the Purchase Order this expense pays for, so its
       // "Reconciled Expense" reflects this automatically

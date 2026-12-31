@@ -243,6 +243,19 @@ export default function ExpenseDetailPage() {
     enabled: !!expense?.sourcing_bundle_id && expense?.expense_type === 'purchase_order',
   })
 
+  // The purchase request it bought something for, without a purchase order (636).
+  const { data: boughtFor = [] } = useQuery({
+    queryKey: ['expense-bought-for', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('expense_order_items')
+        .select('order_items:order_item_id ( item_name, orders:order_id ( id, request_code ) )').eq('expense_id', id!)
+      if (error) throw error
+      return ((data ?? []) as unknown as { order_items: { item_name: string | null; orders: { id: string; request_code: string | null } | null } | null }[])
+        .flatMap(r => r.order_items?.orders ? [{ item: r.order_items.item_name, ...r.order_items.orders }] : [])
+    },
+    enabled: !!id,
+  })
+
   // Maintenance links back the same way transport does
   // (vehicle_maintenance_requests.expense_id), and carries the estimate the
   // job was approved against — worth printing next to what is being paid.
@@ -1103,6 +1116,7 @@ export default function ExpenseDetailPage() {
                   : vendorName,                                                                                                   icon: <Building2 className="h-3.5 w-3.5" /> },
               { label: 'Vendor Bank Account',value: vendorBank,                                                                icon: null },
               { label: 'Project',            value: projectName,                                                               icon: <FolderKanban className="h-3.5 w-3.5" /> },
+              { label: 'Purchase request',   value: boughtFor.length ? <>{boughtFor.map((b, i) => <span key={i}>{i > 0 && ', '}<Link to={`/purchase-requests/${b.id}`} className="text-brand hover:underline">{b.request_code ?? 'Request'}</Link>{b.item ? ` · ${b.item}` : ''}</span>)}</> : null, icon: null },
               { label: 'Account',            value: expense.accounts?.account_name ?? null,                                   icon: null },
               { label: 'Category',           value: expense.categories?.category_name
                   ? expense.categories.category_name + ((expense.category_source === 'grn' || expense.category_source === 'sdn') && expense.category_source_ref ? ` — from ${expense.category_source_ref}` : '')
