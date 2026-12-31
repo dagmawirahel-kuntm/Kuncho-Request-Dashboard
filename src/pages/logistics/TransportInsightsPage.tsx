@@ -304,6 +304,8 @@ function Routes({ routes, loading }: { routes: RouteCost[]; loading: boolean }) 
 }
 
 // ── Own vehicle or hire ──────────────────────────────────────────────
+const rentOf = (r: FleetMonth) => Math.round(Number(r.running_cost) - Number(r.fuel_etb) - Number(r.repairs_etb) - Number(r.other_etb) - Number(r.driver_etb))
+
 function FleetVsHire({ fleet, unassigned }: { fleet: FleetMonth[]; unassigned: JobRow[] }) {
   const { toast } = useToast()
   const qc = useQueryClient()
@@ -350,7 +352,7 @@ function FleetVsHire({ fleet, unassigned }: { fleet: FleetMonth[]; unassigned: J
                 <thead className="text-[10px] uppercase tracking-wide text-slate-400"><tr><th className="py-1 text-left font-medium">Month</th><th className="text-right font-medium">Trips</th><th className="text-right font-medium">Run cost</th><th className="text-right font-medium">Per trip</th><th className="text-right font-medium">Hiring</th></tr></thead>
                 <tbody className="divide-y dark:divide-slate-700">
                   {rows.map(r => (
-                    <tr key={r.month} title={`Fuel ${etb(r.fuel_etb)} · repairs ${etb(r.repairs_etb)} · other ${etb(r.other_etb)} · driver ${etb(r.driver_etb)}`}>
+                    <tr key={r.month} title={`Fuel ${etb(r.fuel_etb)} · repairs ${etb(r.repairs_etb)} · other ${etb(r.other_etb)}${rentOf(r) > 0 ? ` · rent ${etb(rentOf(r))}` : ''} · driver ${etb(r.driver_etb)}`}>
                       <td className="py-1.5 text-slate-600 dark:text-slate-300">{ec(r.month)}</td>
                       <td className="text-right tabular-nums">{r.trips}</td>
                       <td className="text-right tabular-nums">{etb(r.running_cost)}</td>

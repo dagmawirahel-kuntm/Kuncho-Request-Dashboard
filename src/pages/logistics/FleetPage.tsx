@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useVehicleRentals, type VehicleRental } from '@/lib/vehicleRental'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { formatCurrency, formatDate } from '@/lib/utils'
@@ -13,7 +14,7 @@ import { DriverBadge, PaperSticker } from '@/components/fleet/VehiclePhotoBits'
 import { FuelEstimateLine } from '@/components/fleet/FuelEstimate'
 import { useOdometerPoints } from '@/hooks/useOdometerPoints'
 import { estimateFuel, homeState, type FuelEstimate } from '@/lib/fuelEstimate'
-import { Car, Truck, Bike, Plus, BookOpen, BookX, ArrowRight, MapPin, Camera, UserCircle2, ChevronRight, FileText, Route, Wrench, ShieldAlert, Home } from 'lucide-react'
+import { Car, Truck, Bike, Plus, BookOpen, BookX, ArrowRight, MapPin, Camera, UserCircle2, ChevronRight, FileText, Route, Wrench, ShieldAlert, Home, KeyRound } from 'lucide-react'
 
 const STATUS_META: Record<VehicleStatus, { label: string; cls: string; dot: string }> = {
   available:   { label: 'Available',   cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300', dot: '#10B981' },
@@ -57,8 +58,9 @@ function StatCard({ label, value, sub, tone }: { label: string; value: string | 
 
 function VehicleCard({
   vehicle, jobs, canManage, onStatusChange, onImageSaved, driverOptions, driverName, driverPhoto, workshopSince, onDriverChange, papers, month, lastMonthTotal,
-  fuel, home,
+  fuel, home, rental,
 }: {
+  rental: VehicleRental | null
   fuel: FuelEstimate | null
   home: { kind: 'left_home' | 'parked_home'; at: string } | null
   driverPhoto: string | null
@@ -290,7 +292,9 @@ function VehicleCard({
               : lastMonthTotal > 0 ? <>Nothing yet this month · last month {etb(lastMonthTotal)}</> : 'No costs this month'}
           </span>
           <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px]">
-            {vehicle.recognized_in_books
+            {rental
+              ? <><KeyRound className="h-3 w-3 text-violet-500" /> Rented{rental.ends_on ? ` until ${new Date(rental.ends_on + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}</>
+              : vehicle.recognized_in_books
               ? <><BookOpen className="h-3 w-3 text-emerald-500" /> On the books</>
               : <><BookX className="h-3 w-3" /> Off-books</>}
           </span>
@@ -352,6 +356,8 @@ export default function FleetPage() {
   const driverNameById = new Map((allStaff as any[]).map(s => [s.id, s.employee_name]))
   const driverPhotoById = new Map<string, string | null>((allStaff as any[]).map(s => [s.id, s.photo_url ?? null]))
   /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  const { data: rentals = [] } = useVehicleRentals(null, canManage || role === 'finance' || role === 'operations_manager')
 
   // Active jobs per vehicle (assigned or in progress)
   const { data: papers = [] } = useQuery({
@@ -466,7 +472,7 @@ export default function FleetPage() {
               </span>
             )}
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Own vehicles, live availability, and what each is doing right now</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Our own and rented vehicles, live availability, and what each is doing right now</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/logistics/vehicle-log" className={secondaryBtn}>
@@ -608,6 +614,7 @@ export default function FleetPage() {
               driverPhoto={v.assigned_driver_id ? (driverPhotoById.get(v.assigned_driver_id) ?? null) : null}
               workshopSince={openMaintenance.find(m => m.vehicle_id === v.id)?.created_at ?? null}
               fuel={estimateFuel(odoPoints.filter(p => p.vehicle_id === v.id), v)}
+              rental={rentals.find(r => r.vehicle_id === v.id && !r.returned_on) ?? null}
               home={homeState(odoPoints.filter(p => p.vehicle_id === v.id))}
               onDriverChange={setDriver}
             />

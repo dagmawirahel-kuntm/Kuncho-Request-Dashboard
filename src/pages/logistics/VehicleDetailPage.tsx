@@ -23,6 +23,8 @@ type JobRow = Pick<TransportationRequest,
 
 import { VehicleEnergyGauge } from '@/components/fleet/VehicleEnergyGauge'
 import { VehiclePapers } from '@/components/fleet/VehiclePapers'
+import { VehicleRentalCard } from '@/components/fleet/VehicleRentalCard'
+import { useVehicleRentals } from '@/lib/vehicleRental'
 import { VehicleRunningCosts } from '@/components/fleet/VehicleRunningCosts'
 import { VehicleConditionLog } from '@/components/fleet/VehicleConditionLog'
 import { VehicleHomeLog } from '@/components/fleet/VehicleHomeLog'
@@ -125,6 +127,9 @@ export default function VehicleDetailPage() {
   const { data: allOdoPoints = [] } = useOdometerPoints(id ? [id] : [])
   const odoPoints = allOdoPoints.filter(p => p.vehicle_id === id)
   const { data: myStaff } = useMyStaffId()
+  const seesRental = canManage || role === 'finance' || role === 'operations_manager'
+  const { data: rentals = [] } = useVehicleRentals(id ?? null, !!id && seesRental)
+  const rented = rentals.some(r => !r.returned_on)
   const staffNameById = new Map((allStaff as { id: string; employee_name: string }[]).map(s => [s.id, s.employee_name]))
 
   async function setDriver(driverId: string | null) {
@@ -165,7 +170,6 @@ export default function VehicleDetailPage() {
   const meta = STATUS_META[vehicle.status]
   const fuelGuess = estimateFuel(odoPoints, vehicle)
   const ownDriverView = !!myStaff?.id && myStaff.id === vehicle.assigned_driver_id && role !== 'admin' && role !== 'executive'
-  const seesFleetDetail = canManage || role === 'finance' || role === 'operations_manager'
   const driver = driverOptions.find(d => d.id === vehicle.assigned_driver_id) ?? null
   const driverName = driver?.employee_name ?? null
   const driverPhoto = driver?.photo_url ?? null
@@ -231,6 +235,7 @@ export default function VehicleDetailPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">{vehicle.name}</h1>
               <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${meta.cls}`}>{meta.label}</span>
+              {rented && <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">Rented</span>}
             </div>
             <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400 capitalize">
               {vehicle.vehicle_type}{vehicle.plate_number ? ` · ${vehicle.plate_number}` : ''}
@@ -248,7 +253,7 @@ export default function VehicleDetailPage() {
               <Archive className="h-3.5 w-3.5" />
               {linkedFixedAsset ? `Registered as ${linkedFixedAsset.asset_code} · ${formatCurrency(linkedFixedAsset.current_book_value)} book value` : 'Registered on the fixed asset register'}
             </Link>
-          ) : canManage && (
+          ) : canManage && !rented && (
             <Link to="/finance/fixed-assets/new" className="flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-brand w-fit">
               <Archive className="h-3.5 w-3.5" /> Not on the fixed asset register — register for depreciation
             </Link>
@@ -429,7 +434,7 @@ export default function VehicleDetailPage() {
               unless they run the company. */}
           {ownDriverView ? (
             fuelGuess && <Panel title="Fuel" icon={Fuel}><DriverFuelCard estimate={fuelGuess} vehicleId={vehicle.id} /></Panel>
-          ) : seesFleetDetail && (
+          ) : seesRental && (
             <VehicleHomeLog points={odoPoints} estimate={fuelGuess} isFuel={vehicle.energy_type === 'fuel'} tankLiters={vehicle.fuel_tank_liters}
               staffName={sid => (sid ? staffNameById.get(sid) ?? null : null)} />
           )}
@@ -437,6 +442,7 @@ export default function VehicleDetailPage() {
             driverName={driverOptions.find(d => d.id === vehicle.assigned_driver_id)?.employee_name ?? null} />
         </div>
         <div className="space-y-5">
+          {seesRental && <VehicleRentalCard vehicleId={vehicle.id} vehicleName={vehicle.name} ours={!!vehicle.fixed_asset_id} />}
           <VehicleRunningCosts vehicleId={vehicle.id} isFuel={vehicle.energy_type === 'fuel'} />
         </div>
       </div>
