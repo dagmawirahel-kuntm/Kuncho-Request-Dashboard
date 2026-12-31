@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { FormPage } from '@/components/shared/FormPage'
 import { SearchableSelect } from '@/components/shared/SearchableSelect'
 import type { CpoBond, CpoBondInsert } from '@/types/database'
-import { useVendors, useAccounts, useExpensesList, useOpportunities } from '@/hooks/useLookups'
+import { useAccounts, useClients, useExpensesList, useOpportunities } from '@/hooks/useLookups'
 import { useToast } from '@/contexts/ToastContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Target } from 'lucide-react'
@@ -51,11 +51,10 @@ function CpoBondFormPageBody({ id, record }: { id?: string; record?: CpoBond }) 
     const { toast } = useToast()
     const qc = useQueryClient()
     const { user, role } = useAuth()
-    const { data: vendors = [] } = useVendors()
+    const { data: clients = [] } = useClients()
     const { data: accounts = [] } = useAccounts()
     const { data: expenses = [] } = useExpensesList()
     const { data: opportunities = [] } = useOpportunities()
-    const vendorOptions = useMemo(() => vendors.map((v: any) => ({ id: v.id, label: v.vendor_name })), [vendors])
     const accountOptions = useMemo(() => accounts.map((a: any) => ({ id: a.id, label: a.account_name, sub: a.account_number ?? undefined })), [accounts])
     const expenseOptions = useMemo(() => expenses.map((e: any) => ({ id: e.id, label: e.item_service_description ?? e.expense_code ?? e.id })), [expenses])
     const opportunityOptions = useMemo(() => opportunities.map((o: any) => ({ id: o.id, label: o.title, sub: o.stage ?? undefined })), [opportunities])
@@ -73,7 +72,7 @@ function CpoBondFormPageBody({ id, record }: { id?: string; record?: CpoBond }) 
         total_bond_amount: record.total_bond_amount ?? undefined,
         bond_status: record.bond_status,
         notes: record.notes,
-        vendor_id: record.vendor_id,
+        beneficiary: record.beneficiary,
         paid_from_id: record.paid_from_id,
         related_expense_id: record.related_expense_id,
         opportunity_id: record.opportunity_id,
@@ -139,8 +138,9 @@ function CpoBondFormPageBody({ id, record }: { id?: string; record?: CpoBond }) 
       <Field label="Total Bond Amount (ETB)">
         <input type="number" step="0.01" className={inputCls} value={form.total_bond_amount ?? ''} onChange={e => set('total_bond_amount', e.target.value ? parseFloat(e.target.value) : null)} />
       </Field>
-      <Field label="Vendor">
-        <SearchableSelect value={form.vendor_id ?? null} onChange={id => set('vendor_id', id)} options={vendorOptions} placeholder="Select vendor…" />
+      <Field label="Client it is made out to">
+        <input type="text" className={inputCls} list="cpo-clients" value={form.beneficiary ?? ''} onChange={e => set('beneficiary', e.target.value || null)} placeholder="The client's full legal name" />
+        <datalist id="cpo-clients">{(clients as { id: string; client_name: string | null }[]).map(c => c.client_name && <option key={c.id} value={c.client_name.trim()} />)}</datalist>
       </Field>
       {!isSalesRequester && (
         <>

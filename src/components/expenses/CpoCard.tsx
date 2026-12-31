@@ -44,7 +44,7 @@ export function CpoCard({ expense }: { expense: Expense }) {
   const facts: [string, React.ReactNode][] = [
     ['For', [purposeLabel(b.purpose), b.percent ? `${Number(b.percent)}% of the contract` : null].filter(Boolean).join(', ') || '—'],
     ['Project', b.project_id ? <Link to={`/projects/${b.project_id}`} className="text-brand hover:underline">{b.project}</Link> : b.project || '—'],
-    ['Made out to', b.beneficiary || expense.vendors_name || '—'],
+    ['Client', b.beneficiary || expense.vendors_name || '—'],
     ['Contract', [b.contract_ref, b.basis_amount ? formatCurrency(Number(b.basis_amount)) : null].filter(Boolean).join(' · ') || '—'],
     ['Bank', [b.bank_name, b.bank_branch, b.bank_account_no].filter(Boolean).join(' · ') || '—'],
     ['Needed by', day(b.needed_by) ?? 'No date'],
@@ -155,7 +155,7 @@ function EditLetter({ b, sent, onClose }: { b: CpoBond; sent: boolean; onClose: 
   return (
     <ActionDialog title="Change the letter" description="The amount and what it is for stay as they were asked for." confirmLabel="Save" busy={busy} canConfirm={!!f.beneficiary.trim()}
       onClose={onClose} onConfirm={() => run('save_cpo_letter', { p_bond: b.id, p: f }, 'Letter changed')}>
-      <Ask label="Made out to" hint={sent ? 'The bank already has it, so this stays.' : undefined}><input className={fieldCls} value={f.beneficiary} disabled={sent} onChange={set('beneficiary')} aria-label="Made out to" /></Ask>
+      <Ask label="Made out to the client" hint={sent ? 'The bank already has it, so this stays.' : undefined}><input className={fieldCls} value={f.beneficiary} disabled={sent} onChange={set('beneficiary')} aria-label="Made out to the client" /></Ask>
       <Ask label="Bank account to debit">
         <select className={fieldCls} value={f.bank_account_no} onChange={e => pick(e.target.value)} aria-label="Bank account to debit">
           {!accounts.some(a => accountKey(a.account_number) === f.bank_account_no) && <option value={f.bank_account_no}>{f.bank_account_no || 'Pick the account'}</option>}

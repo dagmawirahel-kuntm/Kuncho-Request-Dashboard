@@ -55,7 +55,7 @@ export default function CpoBondsPage() {
     },
     { id: 'purpose', header: 'For', accessorFn: b => purposeLabel(b.purpose) ?? '—' },
     { accessorKey: 'project', header: 'Project', cell: ({ row: { original: b } }) => (b.project_id ? <Link to={`/projects/${b.project_id}`} className="hover:text-brand hover:underline">{b.project}</Link> : b.project ?? '—') },
-    { id: 'holder', header: 'Made out to', accessorFn: b => b.beneficiary ?? b.vendors?.vendor_name ?? '—' },
+    { id: 'holder', header: 'Client', accessorFn: b => b.beneficiary ?? b.vendors?.vendor_name ?? '—' },
     { accessorKey: 'total_bond_amount', header: 'Amount', cell: ({ getValue }) => <span className="tabular-nums">{formatCurrency(getValue() as number)}</span> },
     { id: 'bank', header: 'Bank', accessorFn: b => b.bank_name ?? b.accounts?.account_name ?? '—' },
     {
